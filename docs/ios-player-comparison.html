@@ -92,6 +92,7 @@ small.src{color:#64748b;font-size:12px}
     <li><a href="#s10">代码质量与已知取舍</a></li>
     <li><a href="#s11">可借鉴点</a></li>
     <li><a href="#s12">证据索引</a></li>
+    <li><a href="#s13">专题：UI 显隐与手势时序</a></li>
   </ol>
 </nav>
 
@@ -370,6 +371,98 @@ struct PlayerPagingScrollView: UIViewRepresentable {
     <li><code>PlayerFullscreenController.swift:104-108,302-397,401+,765-773,856-915,931-975</code></li>
     <li><code>PlaybackQueueService.swift:12,67-90,141,152-157,176-193,199-232</code></li>
     <li><code>PlayerOrientationTrigger.swift:34-41,97-104,124</code>、<code>PlaybackModels.swift:68-75</code>、<code>PlayerBrightnessVolume.swift:13-14,28-36,58</code></li>
+  </ol>
+</section>
+
+<section id="s13">
+  <h2><span class="no">13</span>专题：咪咕播放器 UI 显隐、进度条动画与手势时序</h2>
+  <p class="lead">这一节只回答具体时序问题：进度条什么时候出现/消失、动画怎么做、拖动的每一步发生什么、亮度音量与控件自动隐藏的秒数。路径别名：<code>P</code> = <code>~/Desktop/migu_workspace/source_code/ios/miguvideo/Pods/</code>。</p>
+
+  <h3>13.1 关键时间常数</h3>
+  <table>
+    <thead><tr><th style="width:30%">行为</th><th style="width:22%">数值</th><th>证据</th></tr></thead>
+    <tbody>
+      <tr><td class="dim">控制栏出现/消失</td><td><b>0.3s 位移动画</b></td><td><code>P/MGSBaseModel/.../Player/View/MGSPlayerUIConstant.h:16</code>：<code>MGSPlayerViewAnimationDuration .3f</code>；<code>MGSPlayerPlayCompController+Layout.m:553/641/707/730</code> 的 top/bottom/left/right 全用它做 frame/margin 位移。</td></tr>
+      <tr><td class="dim">边区控件自动隐藏</td><td><b>5.0s</b>（另有 5.3s / 2.0s / 60s 特例）</td><td><code>+Function.m:27</code>：<code>4.7f + .3f</code>；<code>MGSComp.m:16</code>：<code>_edgeCompAutoDismissTime = 5.0f</code>；<code>MGSPlayerSingletonManager.m:777,779,1898</code> 有 60s / 5.3s 分支。</td></tr>
+      <tr><td class="dim">暂停/播放/锁屏后重置</td><td><b>5.0 × 0.7 = 3.5s</b></td><td><code>+Event.m:90-98 resetAutoDismissEdgeAreaTime:(edgeCompAutoDismissTime * .7f)</code>。</td></tr>
+      <tr><td class="dim">拖动中拦截自动隐藏</td><td><b>2.5s 后重试</b></td><td><code>+Function.m:234-236</code>：<code>igroneEdgeAreaAutoDismiss</code> 为真时改 <code>MGSPlayerAutoDismissEdgeDuration/2</code>。</td></tr>
+      <tr><td class="dim">短视频进度条拖动后恢复</td><td><b>3s</b></td><td><code>MGSShortNormalSlider.m:220,264,909</code>：<code>performSelector:@selector(draggingActionEnd) afterDelay:3</code>。</td></tr>
+      <tr><td class="dim">亮度/音量 HUD</td><td>立即显示，<b>1s 后 0.5s 淡出</b></td><td><code>MGSPlayerVolumeBrightnessManager.m:170-207</code>：设 alpha=1、去掉旧动画后 <code>afterDelay:1</code>，再 <code>animateWithDuration:0.5</code> alpha→0。</td></tr>
+      <tr><td class="dim">快滑预览 toast</td><td><b>0.5s 后 0.5s 淡出</b></td><td><code>MGSPlayerPlaySeekToastView.m:129-138</code>。</td></tr>
+    </tbody>
+  </table>
+
+  <h3>13.2 进度条什么时候出现、什么时候消失</h3>
+  <h4><span class="tag migu">全屏控制层</span> 随底栏整体位移</h4>
+  <ul>
+    <li>进度条 <code>MGSPlayItemIdentifierSXSlider</code> 是底栏组件之一。显示时底栏 <code>marginBottom = MGSPlayerBottomHatMinHeight</code>；隐藏时 <code>marginBottom = -bottomBar.height</code>（<code>+Layout.m:586-700</code>，底栏动画在 <code>:641</code>）。同步发 <code>MGDisplayBottomBar</code> 与弹幕透明度通知（<code>:623-639</code>）。</li>
+    <li><b>隐藏时仍留一条细进度条</b>：<code>+Function.m:313-339 setExtraProgressHiddenIfNeed</code> 有两种模式——全屏锁屏且有 AllControlBar 但无 Bottom 时显示（<code>MGSPlayerExtraProgressModeLockWhenFullScreen</code>），默认样式底栏隐藏时显示（<code>AlwayWhenDefault</code>）。细条 <code>MGSPlayerExtraBtmProgressView.m:40-68</code> 颜色渐变 <code>0x00ACFF → 0x00CEFF</code>，数据 RAC 绑定 slider 的 <code>firstTrackValue</code>。</li>
+  </ul>
+  <h4><span class="tag migu">竖屏短视频</span> 进度条一直都在，变的是轨道状态</h4>
+  <pre><code>// MGSShortNormalSlider.m
+拖动开始 : changeSilderStatueWithHeight:5.f   thumb 显示，轨道 5pt，色 #008DFF
+拖动中   : 只更新 firstTrackValue / seekTime，发 DragBegin/Draging
+松手     : 轨道变 3pt → performSelector(draggingActionEnd) afterDelay:3
+3 秒后   : thumb 隐藏、轨道回 1pt、颜色回默认白 0.4</code></pre>
+  <ul>
+    <li>初始化时进度条本身高 15pt、默认轨道 1pt、thumb 隐藏（<code>:110-130,267-280</code>）。所以「消失」不是把 view 隐藏，而是回到 1pt 细线 + 隐藏 thumb。</li>
+    <li>拖动期间发 <code>kMGSPlayerSliderDragBegin/Draging/Ended</code>（<code>:197,222,247</code>）；接收端 <code>MGSShortDetailViewController+Observe.m:534-555</code>：begin/draging 调 <code>shortVideoHideOrShowSubView:false</code>（隐藏其它 UI、显示时间浮层），<b>ended 才调 <code>playShortVideoSeekTo:</code> 真正 seek</b>。</li>
+    <li>时间浮层出现在 slider 上方（<code>MGSShortDetailViewController.m:4145-4200</code>），显示 <code>当前 / 总时长</code>，拖动结束再恢复其它视图。</li>
+  </ul>
+
+  <h3>13.3 显示/隐藏动画与「第一下点按」</h3>
+  <ul>
+    <li><b>不是 alpha，而是 frame/margin 位移</b>：<code>+Layout.m:553,641,707,730,770</code> 统一 <code>UIView animateWithDuration:(animation ? 0.3 : 0)</code> 改 padding/margin；源码注释写「竖屏左右为渐变、满屏为位移」（<code>:706,729</code>），但生效实现都是位移。</li>
+    <li>单击只切控件显隐：<code>+Event.m:140-154 handleTapEvent</code> 根据 <code>visibleOfCurrentClickPlayCompTypes</code> 决定 Dismiss 或 DisplayIgnoreUpdate；播放/暂停由双击负责（<code>MGSPlayerUsualShellController+Seek.m:277-338 hanleDoubleTapEvent</code>）。</li>
+    <li><b>「第一下只呼出控件」的等价保证</b>：双击处理里发 <code>MGSPauseUI_Msg_Responed_Button withInfo:@(isPlaying &amp;&amp; playItem.display)</code>（<code>+Seek.m:296</code>），控件未呼出时 <code>display=NO</code>，接收端据此不显示暂停层（<code>MGSPlayerUsualShellController+NativeAd.m:474-484</code>）。没有找到字面注释的专门补丁。</li>
+    <li>锁屏态：控件集合切成 <code>displayPlayCompTylesWhenLockClick</code>（<code>MGSPlayerPlayCompController.m:501-503</code>），JSON 一般只留解锁钮（<code>mg_player_singleton.json:61-63</code>）；亮度/音量手势在 lock 时直接 return（<code>MGSPlayerViewController+Event.m:75,81</code>）。</li>
+    <li>拖动中不会被自动隐藏打断：<code>+Event.m:51-63</code> 设 <code>igroneEdgeAreaAutoDismiss=YES</code>，结束置 NO；隐藏前先 <code>cancelPreviousPerformRequestsWithTarget</code>（<code>+Function.m:206-215,233-261</code>）。</li>
+  </ul>
+
+  <h3>13.4 拖动的每一步与预览浮层</h3>
+  <table>
+    <thead><tr><th style="width:14%">阶段</th><th>全屏控制层</th><th>竖屏短视频</th></tr></thead>
+    <tbody>
+      <tr><td class="dim">开始</td><td><code>trackingBegin</code>（<code>+Seek.m:406-456</code>）：<code>seeking=YES</code>、算 <code>seekCurTime/seekDuration</code>、发取缩略图请求、显示 <code>ProgressFloatView</code>。</td><td>slider 高度 5pt、thumb 显示、色 <code>#008DFF</code>、发 DragBegin、<code>setCanCancelContentTouches:NO</code> 禁用祖先 pan（<code>MGSShortNormalSlider.m:246,684-690</code>）。</td></tr>
+      <tr><td class="dim">拖动中</td><td><code>tracking</code>（<code>:458-491</code>）只更新 <code>seekTime</code> 与时间文本，<b>不调用任何 seek</b>。</td><td>按位移百分比算 <code>seekTime</code> 并更新 <code>firstTrackValue</code>，发 Draging（<code>:188-199</code>）；同样不 seek。</td></tr>
+      <tr><td class="dim">松手</td><td><code>trackingEnded</code>（<code>:493-560</code>）：点播 <code>MGSPlay_Action_SeekTo</code>、直播 <code>SeekOrShiftTo</code>、投屏 <code>seekTo:</code>；随后 dismiss 浮层。</td><td>轨道 3pt，发 DragEnded → <code>playShortVideoSeekTo:</code>，3s 后回 1pt。</td></tr>
+      <tr><td class="dim">取消</td><td><code>:562-570</code> 只收尾不 seek。</td><td><code>progressSliderChangeValueCanceled:</code> 恢复 <code>setCanCancelContentTouches:YES</code>（<code>:706-709</code>）。</td></tr>
+    </tbody>
+  </table>
+  <p class="small-note">预览浮层：全屏 <code>MGSPlayerProgressFloatView.m:130-156</code> 拼 <code>当前/总时长</code> + 缩略图；横屏容器 208×144、进度条宽 <code>width-180</code>、top 偏移 113，竖屏 <code>centerY*0.85</code>、宽 203、top 偏移 12（<code>:239-257</code>）。</p>
+
+  <h3>13.5 手势仲裁与反馈</h3>
+  <ul>
+    <li>注册与优先级 <code>MGSPlayerPlayCompContainer.m:71-106</code>：单击 tap；双击 <code>numberOfTapsRequired=2</code> 且 <code>tap requireGestureRecognizerToFail:double</code>；pan 限 1 指；pinch 只认 Ended；长按 <code>minimumPressDuration=0.7f</code>、<code>allowableMovement=20.f</code>，且 <code>pan requireGestureRecognizerToFail:longPress</code>。</li>
+    <li><code>shouldReceiveTouch :474-480</code> 仅 <code>touch.view == self</code> 才响应，注释写「避免双击导致子视图点击延迟」；pan 可与 table/scroll 共存，VR 禁 pan 时返回 NO。</li>
+    <li>亮度/音量：垂直 pan 路由左右事件（<code>+Container.m:266-307</code>）；<b>x 与 y 都小于 20pt 不响应</b>（<code>:258-263</code>）；用 <code>velocityInView.y</code>，亮度 <code>-offset/8000</code>、音量 <code>-offset/10000</code>（<code>+Event.m:153,187</code>）；pan 期间把 top bar alpha 从 1 降到 0.4（<code>:82-88,192-202</code>）。</li>
+    <li>短视频上滑时控件按位移淡出：<code>MGShortFlowViewController.m:67</code> 定义 <code>AlphaLimitScale = 屏高/4</code>，<code>:1252-1282</code> 用 <code>alpha = 1 - scale/(AlphaLimitScale) + 0.3</code>，停稳恢复 1。</li>
+    <li>长按反馈 <code>+Container.m:390-425</code>：左侧且 <code>MGSRewindSwitchState=YES</code> 为快退，否则快进；上下滑阈值横屏 80pt / 竖屏 64pt。</li>
+  </ul>
+
+  <h3>13.6 与本项目对照（只看时序/动画）</h3>
+  <table>
+    <thead><tr><th style="width:20%">项</th><th>咪咕</th><th>本项目</th></tr></thead>
+    <tbody>
+      <tr><td class="dim">松手才 seek</td><td>两边一致，短视频与全屏都是 <code>.changed</code> 不 seek、<code>ended</code> 才发 <code>SeekTo</code>。</td><td><code>PlayerPagingScrollView.swift:308-360</code>：<code>.changed</code> 只 <code>scrubPreview</code>，<code>.ended</code> 才 <code>commitScrubThenEndGesture</code>。</td></tr>
+      <tr><td class="dim">控件自动隐藏</td><td>默认 5s，暂停/锁屏后 3.5s，拖动中 2.5s 重试。</td><td><code>PlayerFullscreenControlsView.swift:433-441</code>：3s <code>showTransient</code> 定时收起。</td></tr>
+      <tr><td class="dim">显隐动画</td><td>0.3s frame/margin 位移，不是 alpha。</td><td><code>:477-508</code> 用 <code>UIView.animate(withDuration:0.2)</code> 改 alpha。</td></tr>
+      <tr><td class="dim">拖动预览</td><td>ProgressFloatView（缩略图 + 当前/总时长），快滑另有 0.5s toast。</td><td><code>scrubPreviewFraction/Text</code> + HUD 松手后停留 800ms（<code>DramaPlayerViewModel.swift:872,903</code>）。</td></tr>
+      <tr><td class="dim">亮度/音量 HUD</td><td>立即显示，1s 后 0.5s 淡出；位移用 velocity，非位移量。</td><td><code>adjustPill</code> 0.25s 淡出 + 0.7s 收尾（<code>PlayerFullscreenControlsView.swift:423-426</code>）。</td></tr>
+      <tr><td class="dim">隐藏时保留进度</td><td>有专门的 ExtraBtmProgressView，清屏/锁屏仍留细条。</td><td>清屏态第一次点按只呼出控件；进度 HUD 由 <code>isScrubbing</code> 驱动，无独立常驻细条。</td></tr>
+      <tr><td class="dim">仲裁手段</td><td><code>requireGestureRecognizerToFail</code> + 45°/20pt/0.7s 阈值 + delegate 链。</td><td>panLock + 轴锁定 6pt + 250ms 吞单击窗 + 代际令牌。</td></tr>
+    </tbody>
+  </table>
+  <div class="callout"><b>最值得对照的一点：</b>两边都独立收敛到「松手才 seek」，说明这是短视频/播放器交互的稳定解。差异在参数：咪咕用较长自动隐藏（5s/3.5s）和 0.3s 位移动画，本项目用 3s + 0.2s alpha；咪咕控件隐藏后还专门保留细进度条，本项目没有对应的常驻细条。</div>
+
+  <h4>本节证据索引（P 别名见本节开头）</h4>
+  <ol class="evidence">
+    <li><code>MGSBaseModel/MGSBaseModel/Player/View/MGSPlayerUIConstant.h:16</code>、<code>MGSBaseModel/.../Player/View/MGSComp.m:16</code></li>
+    <li><code>MGSPlayerViewController/.../Views/playComp/MGSPlayerPlayCompController+Function.m:27,206-261,313-339</code>、<code>+Layout.m:553,586-700,707,730,770</code>、<code>+Event.m:51-63,90-98,140-154</code>、<code>MGSPlayerPlayCompController.m:499-511</code></li>
+    <li><code>MGSPlayerViewController/.../Views/ViewElements/ViewComponent/MGSPlayerSXSlider.m:772-842</code>、<code>.../FloatViews/MGSPlayerProgressFloatView.m:62-70,130-156,239-277</code>、<code>.../PlayCompView/MGSPlayerExtraBtmProgressView.m:40-68</code>、<code>MGSPlayerPlaySeekToastView.m:129-138</code></li>
+    <li><code>MGSPlayer/MGSPlayer/Source/Controller/Usual/MGSPlayerUsualShellController+Seek.m:277-338,406-456,458-491,493-570</code>、<code>...+NativeAd.m:474-484</code>、<code>MGSPlayerSingletonManager.m:777-779,1898</code></li>
+    <li><code>MGSPlayerViewController/.../Views/playComp/MGSPlayerPlayCompContainer.m:71-106,241-307,356-365,390-480</code>、<code>.../ViewController/MGSPlayerViewController+Event.m:73-88,144-207</code>、<code>.../FloatViews/MGSPlayerVolumeBrightnessManager.m:170-207</code></li>
+    <li><code>MGSquare/MGSquare/Class/MGShortVideo/View/MGSShortNormalSlider.m:110-130,160-280,684-709,875-940</code>、<code>.../VC/MGSShortDetailViewController.m:4145-4200,3487-3502</code>、<code>.../VC/MGSShortDetailViewController+Observe.m:534-555</code>、<code>.../VC/MGShortFlowViewController.m:67,1252-1282</code></li>
   </ol>
 </section>
 
