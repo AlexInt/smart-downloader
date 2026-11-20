@@ -9,8 +9,8 @@ import Foundation
 //
 // 节奏（用户 2026-11-20 拍板）：
 //   - 只查收藏；单轮最多 30 部
-//   - 每次进 App / 回前台都查（10s 防抖：冷启动 onAppear 与 scenePhase 可能同时触发，
-//     只吸收这种重复，不是「每天只查一次」的节流）
+//   - 每次进 App / 回前台都查。冷启动 onAppear 与 scenePhase 双触发靠 `running`
+//     在飞标志吸收；不再按时间戳防抖——那会连用户真实的快速回前台一起挡掉
 //   - 串行请求 + 200~500ms 抖动（站点 WAF 对高频敏感）
 //   - 失败的剧按 6h / 24h / 72h 退避（避免每次进 App 都去撞同一部坏剧）
 //   - 连续两个连接层失败（离线 / 蜂窝被墙）直接中止本轮，不把 30 部全打满
@@ -28,12 +28,10 @@ final class DramaUpdateChecker {
 
     /// 单轮上限（用户拍板 30 部；收藏更多时按「最久没检查」轮转）
     static let maxPerRound = 30
-    /// 重复触发防抖：冷启动 onAppear 与 scenePhase 变 active 可能前后脚各来一次，
-    /// 这个窗口只吸收这种重复，不是「隔多久才查一次」的节流（用户 2026-11-20：
-    /// 每次进 App / 回前台都要查）。
-    private static let duplicateTriggerGap: TimeInterval = 10
-    private static let lastRoundKey = "DramaUpdateChecker.lastRoundAt"
 
+    /// 冷启动 onAppear 与 scenePhase 变 active 可能前后脚各来一次：
+    /// 用「在飞标志」吸收重复即可。不能按时间戳防抖——用户要求每次回前台都查，
+    /// 时间窗会把真实的快速回前台也一起挡掉（2026-11-20 审查修）。
     private var running = false
     private var pending: [DramaUpdateStore.Candidate] = []
     private var checkedCount = 0
@@ -45,7 +43,7 @@ final class DramaUpdateChecker {
 
     private init() {}
 
-    /// 入口：进 App / 回前台调用（重复调用安全，内部在飞保护 + 10s 防抖）
+    /// 入口：进 App / 回前台调用（重复调用安全，靠在飞标志吸收冷启动双触发）
     func checkIfNeeded(reason: String) {
         guard Thread.isMainThread else {
             DispatchQueue.main.async { [weak self] in self?.checkIfNeeded(reason: reason) }
@@ -59,17 +57,10 @@ final class DramaUpdateChecker {
             print("PLAYER_DBG [Update] skip reason=alreadyRunning trigger=\(reason)")
             return
         }
-        let last = UserDefaults.standard.double(forKey: Self.lastRoundKey)
-        let sinceLast = Date().timeIntervalSince1970 - last
-        if last > 0, sinceLast < Self.duplicateTriggerGap {
-            print("PLAYER_DBG [Update] skip reason=duplicateTrigger wait=\(Int(sinceLast))s<\(Int(Self.duplicateTriggerGap))s trigger=\(reason)")
-            return
-        }
 
         let all = DramaUpdateStore.candidates()
         let eligible = all.filter { isEligible($0) }
         let picked = Array(eligible.prefix(Self.maxPerRound))
-        UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: Self.lastRoundKey)
         guard !picked.isEmpty else {
             print("PLAYER_DBG [Update] skip reason=noCandidates favorites=\(all.count) trigger=\(reason)")
             return

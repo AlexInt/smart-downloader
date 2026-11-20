@@ -197,6 +197,11 @@ final class LocalMediaServer {
 final class HTTPConnectionHandler {
     private let connection: NWConnection
     private let root: URL
+    /// 单连接的所有回调（state / receive / send completion）必须串在同一队列上：
+    /// 此前把连接挂在 `DispatchQueue.global()`（并发队列）上，而 buffer / fileHandle /
+    /// isFinished 被多个回调共享，注释写的「串行回调」与代码不符。改用私有串行队列，
+    /// 既符合 Network.framework 的常规做法，也天然消除这些竞态。
+    private let callbackQueue = DispatchQueue(label: "LocalMediaServer.connection")
     private var buffer = Data()
     private var fileHandle: FileHandle?
     /// finish 防重入：send 失败路径与 connection state .failed/.cancelled 路径都会触发，
@@ -218,7 +223,7 @@ final class HTTPConnectionHandler {
                 break
             }
         }
-        connection.start(queue: DispatchQueue.global())
+        connection.start(queue: callbackQueue)
         receive()
     }
 

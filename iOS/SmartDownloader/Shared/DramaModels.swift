@@ -70,6 +70,10 @@ enum DramaError: LocalizedError {
     case configMissing
     case badRequest
     case badResponse
+    /// 接口返回了合法的空集列表（广告集过滤后为空 / 站点临时半截响应）。
+    /// 不能当成功：否则批量更新检查会把 latest 写成 0、错误清掉用户的更新红点，
+    /// 剧集页 SWR 也会把本地集列表整批删掉。
+    case emptyEpisodes
     case apiError(String)
     case episodeMissing
     case noVideoURL
@@ -84,6 +88,7 @@ enum DramaError: LocalizedError {
         case .configMissing: return "站点配置缺失（App 包内未找到 video_auto.py）"
         case .badRequest: return "接口地址无效"
         case .badResponse: return "接口响应缺少字段"
+        case .emptyEpisodes: return "接口返回的剧集列表为空，已保留本地数据"
         case .apiError(let snippet): return "接口错误: \(snippet)"
         case .episodeMissing: return "接口未返回该集信息"
         case .noVideoURL: return "接口未返回播放地址"

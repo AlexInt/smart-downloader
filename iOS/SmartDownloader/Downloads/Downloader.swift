@@ -12,8 +12,23 @@ final class DownloadTask: ObservableObject, Identifiable {
     @Published var title: String
     /// 所属剧名（选集下载时非空；nil = 散装单条目）。落盘到 Downloads/<剧名>/<集>/
     let seriesName: String?
-    /// 用户删除进行中任务时置位，引擎在切片间隙/保存前检查，避免删了还继续落盘产生幽灵文件
-    var isCancelled = false
+    /// 用户删除进行中任务时置位，引擎在切片间隙/保存前检查，避免删了还继续落盘产生幽灵文件。
+    /// 主线程（删除路径）写、后台下载管线读，必须同步：此前是裸 Bool，属于跨线程数据竞争，
+    /// 可能读到旧值导致删除后仍落盘。用锁包住读写（不挂 @Published：UI 不绑定这个标志）。
+    private let cancelLock = NSLock()
+    private var cancelledFlag = false
+    var isCancelled: Bool {
+        get {
+            cancelLock.lock()
+            defer { cancelLock.unlock() }
+            return cancelledFlag
+        }
+        set {
+            cancelLock.lock()
+            cancelledFlag = newValue
+            cancelLock.unlock()
+        }
+    }
     @Published var state: TaskState = .waiting
     @Published var current = 0
     @Published var total = 0
@@ -1031,7 +1046,10 @@ final class DownloadEngine {
     /// 解析 #EXT-X-BYTERANGE:<n>[@<o>]
     private static func parseByteRange(_ raw: Substring) -> ByteRange? {
         let parts = raw.split(separator: "@")
-        guard let length = Int(parts[0].trimmingCharacters(in: .whitespaces)), length > 0 else { return nil }
+        // 空值（如 "#EXT-X-BYTERANGE:" 后什么都没有）split 结果是空数组，
+        // 直接 parts[0] 会越界崩溃——站点/测试流给畸形 m3u8 时现实可达（审查复现）。
+        guard let first = parts.first,
+              let length = Int(first.trimmingCharacters(in: .whitespaces)), length > 0 else { return nil }
         var offset: Int?
         if parts.count > 1 {
             offset = Int(parts[1].trimmingCharacters(in: .whitespaces))

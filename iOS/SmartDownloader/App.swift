@@ -149,7 +149,7 @@ struct SmartDownloaderApp: App {
                 }
             }
             .onChange(of: scenePhase) { _, phase in
-                // 每次回前台都补查一次（与冷启动同一入口，10s 防抖吸收重复触发）
+                // 每次回前台都补查一次（与冷启动同一入口，在飞标志吸收冷启动双触发）
                 if phase == .active {
                     print("PLAYER_DBG [Update] trigger foreground")
                     DramaUpdateChecker.shared.checkIfNeeded(reason: "foreground")
@@ -158,7 +158,7 @@ struct SmartDownloaderApp: App {
             .onAppear {
                 Self.runDeviceAutoTest(manager: manager)
                 Self.startStallProbeIfNeeded()
-                // 收藏更新检查（后台串行，不阻塞首屏；每次进 App 都查，10s 防抖 + 样张模式跳过）
+                // 收藏更新检查（后台串行，不阻塞首屏；每次进 App 都查，样张模式跳过）
                 DramaUpdateChecker.shared.checkIfNeeded(reason: "launch")
                 // 键盘显隐 → tab bar 收起/恢复（Service 统一入口，View 只做可见性）
                 if keyboardCancel == nil {

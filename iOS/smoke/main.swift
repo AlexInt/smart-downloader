@@ -80,7 +80,21 @@ func runLibraryCheck() {
         ok3 = ok3 && entry.episodes.count == 3 && ep11?.downloaded == true
             && ep13?.downloaded == false && entry.updateStatus == "完结"
     } else { ok3 = false }
-    print(ok3 ? "RESULT: DONE" : "RESULT: FAILED (缓存 round-trip 失败)")
+
+    // 回归（2026-11-20 审查）：空 BYTERANGE 值曾让 parseByteRange 的 parts[0] 越界崩溃。
+    // 现在应把它当作「没有 byteRange」的普通切片，解析正常完成。
+    var okParse = false
+    do {
+        let parsed = try DownloadEngine.parseMediaPlaylist(
+            text: "#EXTM3U\n#EXT-X-BYTERANGE:\nseg_000000.ts\n",
+            base: URL(string: "https://smoke.test/live.m3u8")!)
+        okParse = parsed.segments.count == 1 && parsed.segments[0].byteRange == nil
+    } catch {
+        okParse = false
+    }
+    print(okParse ? "PARSE: DONE (空 BYTERANGE 被忽略)" : "PARSE: FAILED (期望空 BYTERANGE 被忽略)")
+    ok3 = ok3 && okParse
+    print(ok3 ? "RESULT: DONE" : "RESULT: FAILED (缓存 round-trip / m3u8 解析失败)")
     finished = true
 }
 

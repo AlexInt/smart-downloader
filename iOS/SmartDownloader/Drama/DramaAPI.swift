@@ -58,6 +58,12 @@ final class DramaSession {
                                                     playable: canPlay)
                             }
                         print("PLAYER_DBG [CHECK] fetchInfo \(name) access [\(accessNotes.joined(separator: " "))]")
+                        // 空集列表按失败处理：调用方（批量更新检查 / SWR 对账）会保留本地数据，
+                        // 绝不能拿它去覆盖 latest_sort 或删掉 drama_episodes 里的已下载集
+                        guard !episodes.isEmpty else {
+                            print("PLAYER_DBG [CHECK] fetchInfo FAIL reason=emptyEpisodes name=\(name) raw=\(episodeAll.count)")
+                            return .failure(DramaError.emptyEpisodes)
+                        }
                         return .success(DramaInfo(name: name, updateStatus: data["update_status"] as? String, episodes: episodes))
                     })
                 }
@@ -226,6 +232,10 @@ final class DramaSession {
                                  delegate: DownloadEngine.TrustAllSessionDelegate(),
                                  delegateQueue: nil)
         session.dataTask(with: request) { data, response, error in
+            // 每个请求一个 ephemeral session：用完必须显式 invalidate，
+            // 否则按 Apple 文档 session 会持有 delegate 直到 App 退出（批量检查下会持续累积）。
+            // finishTasksAndInvalidate 让当前 task 正常收尾后再失效，不影响本次回调。
+            session.finishTasksAndInvalidate()
             // 网络层的原始事实先落日志：状态码 / 类型 / 长度 / 传输错误。
             // 「未能读取数据，因为它的格式不正确」这类系统文案只有配上这些才有排障价值
             let http = response as? HTTPURLResponse

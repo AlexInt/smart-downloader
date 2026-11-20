@@ -22,11 +22,20 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 - **我的域**：四分类分页左右滑 · 海报网格（PosterGrid 三处共用）· 滑动返回不卡顿（后台装配 + 代际令牌）
 - **数据**：SQLite 三表 + DramaDatabase 单入口迁移 · 播放进度 / 剧级收藏入库 · 续播位置正确 · 同集只有一条记录
 
+- **审查修复 6 条**（2026-11-20 本轮）：
+  ① `DownloadTask.isCancelled` 由裸 Bool 改 NSLock 包裹的读写属性（主线程删除 / 后台管线读，消除数据竞争）；
+  ② `DramaAPI.fetchInfo` 把「广告集过滤后为空」按 `DramaError.emptyEpisodes` 失败处理，不再让批量检查把 `latest_sort` 写成 0、也不让 SWR 删掉本地集；
+  ③ `DramaUpdateChecker` 删掉 10 秒时间戳防抖，改靠 `running` 在飞标志吸收冷启动双触发——每次回前台都真查；
+  ④ `DownloadEngine.parseByteRange` 空值不再 `parts[0]` 越界（曾复现 SIGTRAP），`coretest --library` 加回归断言；
+  ⑤ `HTTPConnectionHandler` 的 NWConnection 从 `DispatchQueue.global()` 改私有串行队列，回调不再并发碰 `buffer`/`fileHandle`/`isFinished`；
+  ⑥ `DramaAPI.apiPost` 请求回调开头调 `finishTasksAndInvalidate()`，避免 ephemeral session 持有 delegate 到 App 退出。
+- 验证：Release build + analyze 通过；`coretest --library`（含新增 PARSE 断言）与 `deduptest` 5/5 全通过；畸形 BYTERANGE 最小复现退出码 133 → 0。
+
 ### 已完成代码、待真机验证（2026-11-20：收藏更新提示）
 
 - **收藏更新检查**（本轮）：
   - 数据：`DramaDatabase` v4 新增 `drama_update_state`（`baseline_sort` = 用户已确认集号、`latest_sort` = 线上集号、`checked_at` / `fail_count`）；红点 = `latest > baseline` 现算，不落列。逻辑在 `Drama/DramaUpdateStore.swift`（读写）+ `Drama/DramaUpdateChecker.swift`（编排）。
-  - 时机：`App.swift` 冷启动 `onAppear` + `scenePhase == .active`，**每次进 App / 回前台都查**（10s 防抖吸收冷启动双触发），单轮最多 30 部、串行 + 200~500ms 抖动；单剧失败 6/24/72h 退避，连续两次连接层失败中止本轮；样张模式（`-dramaPreview` / `-playerPreview`）零网络。
+  - 时机：`App.swift` 冷启动 `onAppear` + `scenePhase == .active`，**每次进 App / 回前台都查**，靠 `running` 在飞标志吸收冷启动双触发，单轮最多 30 部、串行 + 200~500ms 抖动；单剧失败 6/24/72h 退避，连续两次连接层失败中止本轮；样张模式（`-dramaPreview` / `-playerPreview`）零网络。
   - 边界：**只查收藏**；**只读不写 `drama_cache`**（批量接口偶发半截集列表，走 `saveInfo` 会删掉本地已下载集）；已完结剧跳过（沿用追更口径）。
   - 「已读」：进剧集页（缓存展示 / revalidate 成功 / 手动刷新成功）与点收藏时抬 `baseline`；取消收藏删状态行；`ProfileViewModel` 收藏分类批量读状态，`PosterCardModel.showsUpdateDot` 在封面右上角画朱砂点（纸白描边）。
   - 验收锚点：`PLAYER_DBG [Update]` 全链路日志（round begin / request / success / failure / backoff / abort / round end / acknowledge）；红点出现与进页消失需真机（要真实站点收藏）。
