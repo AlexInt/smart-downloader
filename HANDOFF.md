@@ -33,7 +33,7 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 
 ### 文档产出（2026-11-20）
 
-- `docs/ios-player-comparison.html`：咪咕视频短视频播放器（`Pods/MGSquare` + `MGPlayerSDK` 头文件）与本项目 `player/` 的只读对比，覆盖架构/分页/播放器持有/手势/全屏/清晰度/数据/日志/取舍，并附逐条源码行号索引。仅事实对照，改进候选需逐项拍板。
+- `docs/ios-player-comparison.html`：咪咕视频短视频播放器（`Pods/MGSquare` + `MGPublicUI` 分页 + `MGPlayerSDK` 头文件）与本项目 `player/` 的只读对比，覆盖架构/分页/播放器持有/手势/全屏/清晰度/数据/日志/取舍，并附逐条源码行号索引。分页容器、预加载条数与去重短路均回源码二次核对。仅事实对照，改进候选需逐项拍板。
 
 ### 已完成代码、待真机验证（2026-11-20：收藏更新提示）
 

@@ -138,10 +138,10 @@ small.src{color:#64748b;font-size:12px}
   <table>
     <thead><tr><th style="width:15%">维度</th><th style="width:42%">咪咕视频</th><th>SmartDownloader</th></tr></thead>
     <tbody>
-      <tr><td class="dim">分页容器</td><td>外部 <code>MGPlayerPageViewController</code>，纵向，开启预加载与连续滑动</td><td>自实现 <code>PlayerPagingScrollView</code>，<code>UIScrollView.isPagingEnabled</code> + <code>UIHostingController</code></td></tr>
+      <tr><td class="dim">分页容器</td><td><code>MGPublicUI</code> 内自研 <code>MGPlayerPageViewController</code>：<code>UIScrollView</code> 分页，纵向，只保留 current/pre/next 3 页</td><td>自实现 <code>PlayerPagingScrollView</code>，<code>UIScrollView.isPagingEnabled</code> + <code>UIHostingController</code></td></tr>
       <tr><td class="dim">播放器实例</td><td>每页详情 VC 各自持有一个播放器；切集先 <code>realShutdown</code> 再重建</td><td><code>PlaybackPlayerService</code> 单例 <code>AVPlayer</code> 常驻，切集仅 <code>replaceCurrentItem</code></td></tr>
       <tr><td class="dim">停稳策略</td><td>连续滑动 0.12s debounce 合并起播；全局静态 pending 标记</td><td>150ms 防抖 + 代际令牌丢弃迟到回调，停稳才切 item</td></tr>
-      <tr><td class="dim">预加载</td><td>页面池 + 列表预取；剩余 ≤4 条加载更多，最多预取 10 条；SDK 缓存接口</td><td>相邻集资产预热池 <code>asset.load(.isPlayable)</code>，带端口校验与在飞标记</td></tr>
+      <tr><td class="dim">预加载</td><td>VC 复用池 + 列表预取；剩余不足 5 条触发加载更多（DataManager 阈值 4），预取循环上限 10 条</td><td>相邻集资产预热池 <code>asset.load(.isPlayable)</code>，带端口校验与在飞标记</td></tr>
       <tr><td class="dim">手势仲裁</td><td>4 个 delegate + 45° 角度阈值；tap 需 fail double/long；全局静态 debounce</td><td>UIKit recognizer + panLock + 轴锁定 + 250ms 吞单击窗 + 代际令牌</td></tr>
       <tr><td class="dim">横滑进度</td><td><code>atan2</code> 判角，≥45° 交给进度条，否则交回 scrollView</td><td>相对映射，<code>.changed</code> 只预览、<code>.ended</code> 才 seek</td></tr>
       <tr><td class="dim">全屏旋转</td><td>系统旋转，转发到当前页 VC；切屏 <code>reloadDataAndSelectPage</code> 重建</td><td>App 锁竖屏，容器 transform 旋转 + 搬运 videoLayer 到 keyWindow</td></tr>
@@ -174,7 +174,7 @@ small.src{color:#64748b;font-size:12px}
 
 <section id="s4">
   <h2><span class="no">04</span>分页容器与播放器持有</h2>
-  <h3><span class="tag migu">咪咕</span> 外部 pageVC + 每页一个播放器</h3>
+  <h3><span class="tag migu">咪咕</span> 自研 UIScrollView 分页 + 每页一个播放器</h3>
   <pre><code>// MGSquareFlowPlayerViewController.m:1245-1269
 _pageVC = [[MGPlayerPageViewController alloc] init];
 _pageVC.scrollDirection = MGPlayerPageVCScrollDirectionVertical;
@@ -182,10 +182,12 @@ _pageVC.preloadEnable = YES;
 _pageVC.continuousScrollEnabled = continuousScroll;
 _pageVC.fastScrollLimit = !continuousScroll;</code></pre>
   <ul>
+    <li>容器本体是 <code>MGPublicUI/Source/MGPublicUI/MGPlayerPage/MGPlayerPageViewController.m:113-115</code> 的 <code>UIScrollView</code> 子类；<code>:566-609 reloadContentSize</code> 按方向排布 frame，<code>:1620-1660</code> 设 <code>pagingEnabled = YES</code> 与连续滑动的 <code>decelerationRate</code>。</li>
+    <li>只保留 3 页：<code>current/pre/next</code>（<code>MGPlayerPageViewController.m:396-408 displayViewController</code>）；离页时回收 VC（<code>MGSquareFlowPlayerViewController.m:1021-1025</code>）。</li>
     <li><code>MGSShortDetailViewController.m:1428-1449 loadPlayer:</code>：若已有 <code>_playerController</code>，先 <code>removeFromSuperview</code> + <code>realShutdown</code> + 置 nil，再按 needDelay 决定是否 <code>performSelector:afterDelay:0.5</code> 创建。</li>
     <li>SDK 侧 <code>MGPlayerEngine.h:22/27/32/37</code> 提供单例 <code>getInstance</code>、<code>getPlayer</code>、<code>recycle</code>、<code>playerReuse</code>，但短视频链路走 <code>startProcessContID:</code>，未使用引擎复用。</li>
     <li>连续滑动状态机 <code>MGShortFlowContinuousScrollPlayback.m:20</code>：<code>kPlayDebounceInterval = 0.12</code>，<code>g_playDebounceBlock</code> / <code>g_pendingPlayPage</code> 为全局静态；<code>:172-194</code> 离页 pause，<code>:237-260</code> 停稳 resume。</li>
-    <li>列表预取：<code>MGSquareFlowPlayerVCVM+Preload.m:117-194</code>，剩余少于 5 条触发，向后最多 10 条，经 <code>preloadCachePushInContIDs</code> 交给 SDK 缓存；<code>MGShortFlowDataManager.m:61</code> 阈值 4。</li>
+    <li>列表预取：<code>MGSquareFlowPlayerVCVM+Preload.m:117-147 preloadNextWithIndex:</code>，剩余不足 5 条触发加载更多（<code>MGShortFlowDataManager.m:135-160</code>，阈值 4）；预取循环注释写「向后取 5 条」，但 <code>mArr.count &gt;= 10</code> 才 break，实际上限 10 条，状态机 <code>MGSquarePreloadState</code> 有 7 态（<code>+Preload.h:10-17</code>）。预加载的是播放 URL + 封面，不是整片落盘。</li>
     <li>VC 复用池：<code>MGShortFlowVCManager.m:414-500</code> 按 dataType 分 6 类池取，<code>:525-539</code> 回收。</li>
   </ul>
   <h3><span class="tag ours">本项目</span> 原生分页 + 单播放器常驻</h3>
@@ -209,10 +211,11 @@ struct PlayerPagingScrollView: UIViewRepresentable {
   <h2><span class="no">05</span>手势体系与冲突仲裁</h2>
   <h3><span class="tag migu">咪咕</span> 四 delegate + 角度阈值</h3>
   <ul>
-    <li><code>MGSShortDetailViewController.m:1299-1322 addDetailViewGesture</code>：tap / double / long / leftSwipe；<code>tap requireGestureRecognizerToFail: double 和 long</code>（<code>:1309,1314</code>）。</li>
-    <li>横滑进度 <code>:5606-5670</code> 转给 <code>MGSShortNormalSlider handlePan</code>，用 <code>atan2(|vx|,|vy|)*180/π</code>，<b>≥45° 归进度</b>，&lt;45° 让给 scrollView。</li>
+    <li><code>MGSShortDetailViewController.m:1299-1322 addDetailViewGesture</code>：tap / double / long / leftSwipe；<code>tap requireGestureRecognizerToFail: double 和 long</code>（<code>:1309,1314</code>）。双击：横屏播放/暂停，竖屏点赞（<code>:3202-3227</code>）。</li>
+    <li>长按倍速 <code>:3352-3423 longGestureAction:</code>：竖屏热区 <code>x ≤ 34% 或 ≥ 66%</code>，横屏走 <code>handleLongPressOnLandscape</code>；左侧长按快退由 <code>NSUserDefaults MGSRewindSwitchState</code> 控制（<code>:3242-3260</code>）。短视频 VC 自身不直接改亮度/音量。</li>
+    <li>横滑进度 <code>:5606-5670</code> 转给 <code>MGSShortNormalSlider.m:178-229 handlePan:</code>，用 <code>atan2(|vx|,|vy|)*180/π</code>，<b>≥45° 归进度</b>，&lt;45° 让给 scrollView；slider 发 <code>kMGSPlayerSliderDraging/DragEnded</code>。</li>
     <li>仲裁集中在 4 个 delegate：<code>gestureRecognizerShouldBegin :5464-5490</code>、<code>shouldReceiveTouch :5492-5523</code>、<code>shouldRecognizeSimultaneously :5526-5554</code>、<code>shouldRequireFailureOf/BeRequiredToFailBy :5557-5602</code>；另有 <code>scrollEnable :4629-4631</code> 按 7 种弹层状态禁滑。</li>
-    <li>亮度/音量不在短视频目录，而在 <code>MGSPlayerViewController+Event.m:144-177</code>，分别改 <code>UIScreen.brightness</code> 与 <code>volumeBrightnessManager</code>。</li>
+    <li>亮度/音量不在 <code>MGShortVideo</code> 目录，而在 <code>Pods/MGSPlayerViewController/.../MGSPlayerViewController+Event.m:144-177</code>：<code>handleBrightnessWithOffset</code> 改 <code>UIScreen.brightness</code> 并同步 <code>volumeBrightnessManager</code>，<code>handleVolumeWithOffset</code> 同位置；对短视频业务层不可观测。</li>
     <li>缺点：45° 阈值多处重复；高频 pan 日志噪声大；连滑 debounce 是全局静态，多实例会互相踩。</li>
   </ul>
   <h3><span class="tag ours">本项目</span> 先起者独占 + 显式状态机</h3>
@@ -267,7 +270,8 @@ struct PlayerPagingScrollView: UIViewRepresentable {
   <h3><span class="tag migu">咪咕</span> 双数据源 + 复用池</h3>
   <ul>
     <li><code>MGShortFlowDataManager.m</code> 维护竖/横双数据源；<code>currentIndex :629-632</code> 由 <code>showDataList indexOfObject:playingModel</code> 计算。</li>
-    <li><code>fetchNextData :135-163</code>：剩余 ≤4 条触发，<code>isFetchingNextData</code> 防重；<code>insertPushData :486-503</code> 直接在 <code>currentIndex+1</code> 插入，未见按 pID 去重。</li>
+    <li><code>fetchNextData :135-163</code>：剩余 ≤4 条触发，<code>isFetchingNextData</code> 防重；<code>insertPushData :486-503</code> 直接在 <code>currentIndex+1</code> 插入。</li>
+    <li><b>去重实际失效</b>：<code>DataScene/MGShortFlowDataScene.m:235 filterDuplicateDatas:</code> 调用 <code>checkFusionDatasHasSamePId:</code>（<code>:246</code>），但该方法第二行就是 <code>return NO;</code>（<code>:247</code>），后面的 <code>pIdSet/tempPIdSet</code> 逻辑（<code>:297/305</code>）全部不可达。</li>
     <li>VC 复用池 <code>MGShortFlowVCManager.m:414-500</code> 按 dataType 分 6 类；<code>insertAdData :252</code> 插入广告步；重复剔除由各 DataScene 实现。</li>
     <li>反射式取播放器状态：<code>valueForKey:@"_playerController"</code> / <code>@"playing"</code> 配 <code>@try/@catch</code>（<code>:138-159</code>）。</li>
   </ul>
@@ -309,7 +313,8 @@ struct PlayerPagingScrollView: UIViewRepresentable {
     <li>巨型类：<code>MGSShortDetailViewController</code> 5680 行、<code>MGSPlayerShortDetailController</code> 2205 行；75 个 View 用字符串 ID 取，无类型安全。</li>
     <li>VC 复用但播放器不复用：每次 <code>loadPlayer</code> 先 <code>realShutdown</code> 再新建，SDK 的 <code>playerReuse</code> 在短视频链路闲置。</li>
     <li>连滑 debounce 用全局静态 <code>g_playDebounceBlock/g_pendingPlayPage</code>，多流实例并存会互相踩。</li>
-    <li>反射 + <code>@try/@catch</code> 取私有状态；<code>iPhone 12 Pro Max</code> 设备特判；dataType 魔数 <code>8/2/10/3</code> 散落三处。</li>
+    <li><code>MGShortFlowDataScene.m:247</code> 的 <code>return NO</code> 让 pId 去重整套短路；<code>SG/Disable/</code> 还留着整份旧播放器实现，与现行代码双份维护。</li>
+    <li>反射 + <code>@try/@catch</code> 取私有状态；<code>iPhone 12 Pro Max</code> 设备特判（<code>MGSShortDetailViewController.m:4265</code>）；dataType 魔数 <code>8/2/10/3</code> 散落三处。</li>
     <li>横竖屏双数据源手工同步，切屏 <code>reloadDataAndSelectPage</code> 整页重建。</li>
     <li>手势规则散落 4 个 delegate + <code>handlePan</code>，45° 阈值重复；高频 pan 日志噪声大。</li>
   </ol>
@@ -343,11 +348,14 @@ struct PlayerPagingScrollView: UIViewRepresentable {
   <h2><span class="no">12</span>证据索引</h2>
   <h4>咪咕视频（根目录 <code>~/Desktop/migu_workspace/source_code/ios/miguvideo/Pods/</code>）</h4>
   <ol class="evidence">
-    <li><code>MGSquare/MGSquare/Class/Discorvy/MGSquareFlowPlayerViewController.m:1163-1176,1193-1206,1216-1243,1245-1269,237-247,954-990</code></li>
-    <li><code>MGSquare/MGSquare/Class/MGShortVideo/VC/MGSShortDetailViewController.m:1299-1322,1340-1373,1428-1449,3179-3227,3263-3352,4229-4298,4556-4573,4600-4700,5021-5059,5464-5602,5606-5676</code></li>
+    <li><code>MGPublicUI/Source/MGPublicUI/MGPlayerPage/MGPlayerPageViewController.m:113-115,396-408,566-609,1620-1660</code>（自研 UIScrollView 分页，保留 3 页）</li>
+    <li><code>MGSquare/MGSquare/Class/Discorvy/MGSquareFlowPlayerViewController.m:1163-1176,1193-1206,1216-1243,1245-1269,237-247,954-1026</code></li>
+    <li><code>MGSquare/MGSquare/Class/MGShortVideo/VC/MGSShortDetailViewController.m:1299-1322,1340-1373,1428-1449,3179-3227,3242-3260,3352-3423,4229-4298,4265,4556-4573,4986-5063,5464-5602,5606-5676</code></li>
     <li><code>MGSquare/MGSquare/Class/MGShortVideo/ViewModel/MGShortFlowContinuousScrollPlayback.m:20-22,79-135,172-194,237-260</code></li>
-    <li><code>MGSquare/MGSquare/Class/MGShortVideo/ViewModel/MGSquareFlowPlayerVCVM+Preload.m:106-194</code></li>
+    <li><code>MGSquare/MGSquare/Class/MGShortVideo/ViewModel/MGSquareFlowPlayerVCVM+Preload.m:106-147</code>、<code>+Preload.h:10-17</code></li>
     <li><code>MGSquare/MGSquare/Class/MGShortVideo/ViewModel/MGShortFlowDataManager.m:61,135-163,486-503,564-579,629-632</code></li>
+    <li><code>MGSquare/MGSquare/Class/MGShortVideo/ViewModel/DataScene/MGShortFlowDataScene.m:235-247,297,305</code>（pId 去重短路）</li>
+    <li><code>MGSPlayerViewController/MGSPlayerViewController/Source/ViewController/MGSPlayerViewController+Event.m:144-177</code>（亮度/音量在独立 pod）</li>
     <li><code>MGSquare/MGSquare/Class/MGShortVideo/ViewModel/MGShortFlowVCManager.m:414-500,525-539</code></li>
     <li><code>MGSquare/MGSquare/Class/MGShortVideo/VC/MGSShortDetailViewController+Observe.m:403-435,810-828</code></li>
     <li><code>MGPlayerSDK/MGPlayerSDK/MGMediaFramework.framework/Headers/MGMediaPlayer.h:445-449,646,1632-1674,1724</code></li>
