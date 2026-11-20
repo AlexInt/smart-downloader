@@ -316,6 +316,16 @@ final class DramaPageViewModel: ObservableObject {
     func toggleFavorite() {
         isFavorite.toggle()
         favorites.setFavorite(isFavorite, site: target.site, dramaID: target.dramaID)
+        if isFavorite {
+            // 加入收藏当场把「已确认集号」钉成当前看到的集号：收藏本身不算「有更新」
+            DramaUpdateStore.acknowledge(site: target.site, dramaID: target.dramaID,
+                                         sort: info?.episodes.map(\.sort).max() ?? 0)
+            // 清掉整轮节流：下次进前台就能把这部新收藏纳入检查（不在这里发请求）
+            DramaUpdateChecker.shared.invalidateRoundThrottle()
+        } else {
+            // 取消收藏后状态行没有意义，留着还会和将来重新收藏的旧基线串味
+            DramaUpdateStore.remove(site: target.site, dramaID: target.dramaID)
+        }
         AppHaptics.light()   // 收藏切换：动作确认（行业惯例）
         showToast(isFavorite ? "已加入收藏" : "已取消收藏")
     }
@@ -508,6 +518,7 @@ final class DramaPageViewModel: ObservableObject {
            let info = DramaCache.dramaInfo(from: entry) {
             self.info = info
             fromCache = true
+            acknowledgeUpdates(seen: info)
             applyLibraryState(for: info)
             harvestIfNeeded()
             revalidateIfNeeded()
@@ -515,6 +526,15 @@ final class DramaPageViewModel: ObservableObject {
             return
         }
         fetchAndCache()
+    }
+
+    /// 收藏更新提示的「已读」回执：用户进了剧集页并看到集列表，就把 baseline 抬到
+    /// 当前看到的集号。缓存分支先抬到缓存集号（可能仍低于线上），revalidate 成功后
+    /// 再抬到线上最新——红点在这两步之间只会缩短、不会误清。
+    private func acknowledgeUpdates(seen info: DramaInfo) {
+        guard favorites.isFavorite(site: target.site, dramaID: target.dramaID),
+              let latest = info.episodes.map(\.sort).max() else { return }
+        DramaUpdateStore.acknowledge(site: target.site, dramaID: target.dramaID, sort: latest)
     }
 
     /// SWR 后台对账：进页即用缓存展示，同时拉下载接口（集列表/可播标记/剧名）——
@@ -537,6 +557,8 @@ final class DramaPageViewModel: ObservableObject {
                 // 归一化：把本地下载状态并进 fresh，对比才是「远端是否真的有变化」
                 //（fresh 自接口来，downloaded/folder 恒为空，不并集则每次都假 diff）
                 let merged = self.mergedWithLocalState(fresh)
+                // 已读回执：不管有没有集数变化，用户此刻已经看到最新列表
+                self.acknowledgeUpdates(seen: merged)
                 guard merged != self.info else {
                     print("PLAYER_DBG [Entry] revalidate NO-DIFF episodes=\(fresh.episodes.count)")
                     return
@@ -613,6 +635,8 @@ final class DramaPageViewModel: ObservableObject {
                 self.fromCache = false
                 self.lastRevalidatedAt = Date()   // 刚与服务器对过账，同实例 60s 内不再重复拉
                 DramaCache.saveInfo(site: self.target.site, dramaID: self.target.dramaID, info: info)
+                // 已读回执：本页展示的列表已经是最新，收藏红点应当消失
+                self.acknowledgeUpdates(seen: info)
                 self.applyLibraryState(for: info)
                 self.refreshRecommendations()
                 self.harvestIfNeeded(force: forceHarvest)

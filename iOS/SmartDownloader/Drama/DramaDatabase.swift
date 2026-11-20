@@ -12,6 +12,8 @@ import SQLite3
 //   v2  详情接口整包落库：drama_cache 加 api_detail 与提升列、drama_episodes 加每集元数据列、新增 drama_related
 //   v3  剧级收藏入库：新增 drama_favorites（键 site+drama_id，created_at 供最近收藏排序），
 //       旧 UserDefaults 收割迁入（独立标记门控，读路径永远走库）
+//   v4  收藏更新提示：新增 drama_update_state（baseline_sort = 用户已确认集号，
+//       latest_sort = 最近一次批量检查看到的线上集号；hasUpdate 由两者现算，不落列）
 //
 // 幂等策略：建表一律 CREATE IF NOT EXISTS；加列先查 PRAGMA table_info 再 ALTER（不靠版本号判断列是否存在），
 // 这样即使旧库版本号被别的入口提前抬高，缺的列也补得上。
@@ -24,7 +26,7 @@ let SQLITE_TRANSIENT = unsafeBitCast(OpaquePointer(bitPattern: -1), to: sqlite3_
 
 enum DramaDatabase {
 
-    static let schemaVersion = 3
+    static let schemaVersion = 4
     private static var migrated = false
     /// 迁移标记锁：2026-11-14 起批量读走后台队列，开库不再只在主线程发生——
     /// 首次开库（跑迁移）可能发生在任意线程，标记读写必须互斥
@@ -128,6 +130,20 @@ enum DramaDatabase {
             site TEXT NOT NULL,
             drama_id TEXT NOT NULL,
             created_at TEXT,
+            PRIMARY KEY (site, drama_id)
+        );
+        -- v4：收藏剧的更新提示状态。
+        -- baseline_sort = 用户已确认到的集号（进剧集页 / 收藏时抬高）
+        -- latest_sort   = 最近一次批量检查看到的线上集号（nil = 还没检查成功过）
+        -- hasUpdate 不存列：latest > baseline 现算，避免两处真相漂移。
+        CREATE TABLE IF NOT EXISTS drama_update_state (
+            site TEXT NOT NULL,
+            drama_id TEXT NOT NULL,
+            baseline_sort INTEGER NOT NULL DEFAULT 0,
+            latest_sort INTEGER,
+            latest_status TEXT,
+            checked_at TEXT,
+            fail_count INTEGER NOT NULL DEFAULT 0,
             PRIMARY KEY (site, drama_id)
         );
         """

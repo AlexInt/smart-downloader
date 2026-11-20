@@ -32,6 +32,8 @@ struct SmartDownloaderApp: App {
     @State private var keyboardVisible = KeyboardObserver.shared.isVisible
     /// 键盘订阅取消闭包（App 生命周期内不用摘，留着便于将来热重载/测试）
     @State private var keyboardCancel: (() -> Void)?
+    /// 前后台切换：回前台时顺带补一次收藏更新检查（冷启动走 onAppear）
+    @Environment(\.scenePhase) private var scenePhase
     /// 防止 onAppear 重复触发自动冒烟（主线程约定，GCD 版无线程标注）
     private static var autoTestStarted = false
     private static var stallProbeStarted = false
@@ -146,9 +148,18 @@ struct SmartDownloaderApp: App {
                     profileDetailActive = false
                 }
             }
+            .onChange(of: scenePhase) { _, phase in
+                // 回前台补一次：冷启动那次若在后台被挂起/距上一轮已超 6h，这里自然补上
+                if phase == .active {
+                    print("PLAYER_DBG [Update] trigger foreground")
+                    DramaUpdateChecker.shared.checkIfNeeded(reason: "foreground")
+                }
+            }
             .onAppear {
                 Self.runDeviceAutoTest(manager: manager)
                 Self.startStallProbeIfNeeded()
+                // 收藏更新检查（后台串行，不阻塞首屏；6h 节流 + 样张模式跳过）
+                DramaUpdateChecker.shared.checkIfNeeded(reason: "launch")
                 // 键盘显隐 → tab bar 收起/恢复（Service 统一入口，View 只做可见性）
                 if keyboardCancel == nil {
                     keyboardCancel = KeyboardObserver.shared.observe { visible in

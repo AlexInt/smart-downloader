@@ -14,8 +14,13 @@ final class ProfileViewModel: ObservableObject {
         let coverURL: URL?
         /// 主文案（画布「7集 / 127集」位）：按分类给不同口径
         let progress: String
+        /// 收藏更新提示（封面右上角朱砂点）：只有「收藏」分类会置位，
+        /// 由 drama_update_state 的 latest > baseline 现算（DramaUpdateStore）
+        var hasUpdate: Bool = false
 
-        static func == (lhs: Item, rhs: Item) -> Bool { lhs.id == rhs.id }
+        static func == (lhs: Item, rhs: Item) -> Bool {
+            lhs.id == rhs.id && lhs.progress == rhs.progress && lhs.hasUpdate == rhs.hasUpdate
+        }
     }
 
     /// 分类（画布 19:180：历史/收藏/追更/点赞）
@@ -140,6 +145,8 @@ final class ProfileViewModel: ObservableObject {
     private func favoriteItems() -> LoadResult {
         let favs = DramaFavorites().favoriteDramas()
         let entries = DramaCache.rows(for: favs.map { ($0.site, $0.dramaID) })
+        // 更新状态一次批量读：hasUpdate = 线上集号 > 用户已确认集号（没检查过 = 无红点）
+        let states = DramaUpdateStore.states(for: favs.map { ($0.site, $0.dramaID) })
         var finished: [String: Bool] = [:]
         let items: [Item] = favs.compactMap { fav in
             let id = "\(fav.site)#\(fav.dramaID)"
@@ -150,7 +157,8 @@ final class ProfileViewModel: ObservableObject {
                         target: DramaTarget(site: fav.site, dramaID: fav.dramaID),
                         name: name,
                         coverURL: coverURL(site: fav.site, dramaID: fav.dramaID, remote: entry.cover),
-                        progress: total > 0 ? "\(total)集" : "")
+                        progress: total > 0 ? "\(total)集" : "",
+                        hasUpdate: states[id]?.hasUpdate ?? false)
         }
         return LoadResult(items: items, finished: finished)
     }

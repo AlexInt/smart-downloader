@@ -75,6 +75,12 @@ struct ProfileView: View {
             // 同时在场），不重读的话滑到那一页看到的还是离开前的旧数据。
             if empty { viewModel.reload() }
         }
+        // 后台更新检查结束（DramaUpdateChecker）：红点状态可能变了，正在看这一页就当场重读。
+        // 不在这一页时无需处理——onAppear 会读最新库。
+        .onReceive(NotificationCenter.default.publisher(for: .dramaUpdatesDidChange)) { _ in
+            print("PROFILE_DBG updates changed → reload")
+            viewModel.reload()
+        }
         .onAppear {
             // tab 被销毁重建（切走再切回）时把隐藏状态复位，防 bar 永久消失
             detailActive = !path.isEmpty
@@ -279,7 +285,8 @@ struct ProfileView: View {
             title: item.name,
             subtitle: item.progress,
             stat: viewModel.statusText(for: category),
-            cover: coverSource(item.coverURL)
+            cover: coverSource(item.coverURL),
+            showsUpdateDot: item.hasUpdate
         )
     }
 

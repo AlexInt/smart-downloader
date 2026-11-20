@@ -2,7 +2,7 @@
 
 > 给接手的 AI 编码代理：**先读 `AGENTS.md`**（硬性禁止 + 架构/日志/网络/并发约定，最高优先级）。本文只讲「做到哪了 / 还剩什么 / 怎么验」。**实现细节与防回归约束在 AGENTS 与代码注释里，完整过程在 git 历史**，本文不重复每个 build 日志。
 > 
-> 最后更新：2026-11-16 · 审查第一批止血 + 手势 A 档已提交，新增验证点待真机回归（见 §2 末）· 此前 30 个验证点 82 处已全部销账（用户逐一确认通过）· `feat/drama-page-paper` 已合并至 `main`，后续修复直接在 `main` 上提交 · 基准提交见 `git log -1`
+> 最后更新：2026-11-20 · 收藏更新提示（启动批量检查 + 红点）已完成代码、待真机验证（见 §2 首条）· 此前 30 个验证点 82 处已全部销账（用户逐一确认通过）· `feat/drama-page-paper` 已合并至 `main`，后续修复直接在 `main` 上提交 · 基准提交见 `git log -1`
 
 ## 1. 项目一览
 
@@ -21,6 +21,15 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 - **播放域**：竖屏流（分页切集 / 横滑相对 seek / 长按 2x / 点按暂停 / 清屏 / 边界提示 / 选集面板与下载打通）· 横屏全屏（容器自转 / 切集冻帧不黑闪 / 锁定三重锁 / 控制层）· 秒开三件套 · 后台回来自愈 · 播放/暂停图标单视图重绘
 - **我的域**：四分类分页左右滑 · 海报网格（PosterGrid 三处共用）· 滑动返回不卡顿（后台装配 + 代际令牌）
 - **数据**：SQLite 三表 + DramaDatabase 单入口迁移 · 播放进度 / 剧级收藏入库 · 续播位置正确 · 同集只有一条记录
+
+### 已完成代码、待真机验证（2026-11-20：收藏更新提示）
+
+- **收藏更新检查**（本轮）：
+  - 数据：`DramaDatabase` v4 新增 `drama_update_state`（`baseline_sort` = 用户已确认集号、`latest_sort` = 线上集号、`checked_at` / `fail_count`）；红点 = `latest > baseline` 现算，不落列。逻辑在 `Drama/DramaUpdateStore.swift`（读写）+ `Drama/DramaUpdateChecker.swift`（编排）。
+  - 时机：`App.swift` 冷启动 `onAppear` + `scenePhase == .active`；6h 整轮节流（`DramaUpdateChecker.roundInterval`），单轮最多 30 部、串行 + 200~500ms 抖动；单剧失败 6/24/72h 退避，连续两次连接层失败中止本轮；样张模式（`-dramaPreview` / `-playerPreview`）零网络。
+  - 边界：**只查收藏**；**只读不写 `drama_cache`**（批量接口偶发半截集列表，走 `saveInfo` 会删掉本地已下载集）；已完结剧跳过（沿用追更口径）。
+  - 「已读」：进剧集页（缓存展示 / revalidate 成功 / 手动刷新成功）与点收藏时抬 `baseline`；取消收藏删状态行；`ProfileViewModel` 收藏分类批量读状态，`PosterCardModel.showsUpdateDot` 在封面右上角画朱砂点（纸白描边）。
+  - 验收锚点：`PLAYER_DBG [Update]` 全链路日志（round begin / request / success / failure / backoff / abort / round end / acknowledge）；红点出现与进页消失需真机（要真实站点收藏）。
 
 ### 已完成代码、待真机验证（2026-11-16 本批：审查第一批 + 手势 A 档）
 
@@ -45,7 +54,6 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 - **三机型快照首跑**（`docs` 提交，2026-11-16）：新建 SE 3 代 iOS 26.5 模拟器「SE3-快照」（iOS 26.5 无预置 SE，`simctl create`），矩阵脚本固化 `iOS/smoke/snapshot3.sh`（样张源自动发现 + install 后灌样张——重装 App 换数据容器清样张的坑写在脚本头），5 态 × 3 机型 15 张全 PASS、零布局问题，明细见 §5 第 5 项。
 
 ### 已完成代码 + 已真机验证（2026-11-16 本批：手势回归修复 + 竖屏布局改版 + B 档，用户确认「问题这批全收尾」）
-
 - **真机回归反馈四修**：① 横滑起步圆点先向左缩——`pendingSeekFraction` 在飞目标锁，performSeek 置锁、seek 完成回调清锁，`syncTime` 锁期间显示锁定目标（tick 旧 media time 不回落），load/stop 清防遗留（`26392e6`）；② 连续横滑误触 2x——长按识别前最大位移收紧 44pt（竖屏 SwiftUI `maximumDistance` + 全屏 `allowableMovement`；当年放开是为保「2x 期间漂移不断」，漂移超限后 pan .changed 不再被 2x 独占挡、自然转拖动 seek，旧痛点在新架构下闭环，两侧同改 `8da2bfe`）；③ 静音时右半屏竖滑不再响应音量手势（用户拍板：静音下调音量听不到、浮层刷新无意义，`3568533`）；④ 亮度按钮删「一键最亮」action（用户拍板：行业无此交互，亮度由左半屏竖滑承担；icon/按钮保留等用户接其它用途，`03b7cd9`）
 - **竖屏画面与选集区上下排布**（`d4de1eb`）：surface 高度改「选集胶囊顶部（画布 y=770）+ 画布纵向居中偏移」，画面不再铺到屏幕底；分页滚动层背景 .clear → `DWColor.background` 垫墨带（全屏宽、翻页连续，DramaPlayerView 零改动）；公式抽纯函数 `surfaceHeight(width:height:)` 供悬浮条/按钮共用
 - **全屏入口按钮**（B 档，`2a79899`/`7a9d2e8`/`bb7befa`/`e1cb401`）：横屏片源时画面正下方居中、距底边 ~7pt，icon+「点击全屏」文字胶囊（墨底 0.30 + 白 0.45 描边）；`OverlayFullscreenGlyph` 斜向双箭头与「画面适配」四角框拉开形态距离；清屏态保留（用户拍板）；点击走 `enterFullscreen` 现有链路；竖屏片源/全屏中不显示。**旋转全屏保留**（用户拍板：重力自动进出与按钮共存，OrientationTrigger 不退役）
