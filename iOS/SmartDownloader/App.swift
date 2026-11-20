@@ -160,6 +160,16 @@ struct SmartDownloaderApp: App {
                 Self.startStallProbeIfNeeded()
                 // 收藏更新检查（后台串行，不阻塞首屏；每次进 App 都查，样张模式跳过）
                 DramaUpdateChecker.shared.checkIfNeeded(reason: "launch")
+                // 启动清理：15 天 + 从未播放的已下载集自动移除（样张/定帧模式跳过，免得清掉样张）
+                let args = ProcessInfo.processInfo.arguments
+                if !args.contains("-dramaPreview"), !args.contains("-playerPreview"),
+                   !args.contains("-downloadsSeries") {
+                    let downloadManager = manager
+                    DispatchQueue.global(qos: .utility).async {
+                        let stale = StaleDownloadService.candidates(olderThanDays: 15)
+                        DispatchQueue.main.async { downloadManager.removeStaleDownloads(stale) }
+                    }
+                }
                 // 键盘显隐 → tab bar 收起/恢复（Service 统一入口，View 只做可见性）
                 if keyboardCancel == nil {
                     keyboardCancel = KeyboardObserver.shared.observe { visible in

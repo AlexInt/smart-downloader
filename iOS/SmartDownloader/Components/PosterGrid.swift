@@ -34,8 +34,8 @@ struct PosterCardModel: Identifiable {
     var statTrailing: String? = nil
     var badge: String? = nil
     var cover: PosterCoverSource = .none
-    /// 收藏更新提示：封面右上角朱砂点（「我的 · 收藏」专用，其它调用方默认不显示）
-    var showsUpdateDot: Bool = false
+    /// 收藏更新提示：整卡朱砂描边（「我的 · 收藏」专用，其它调用方默认不显示）
+    var showsUpdateBorder: Bool = false
 }
 
 /// 卡片度量（画布 22:163 / 30:104 / 19:200）
@@ -86,7 +86,10 @@ struct PosterCardView: View {
         .clipShape(RoundedRectangle(cornerRadius: PosterCardMetrics.cornerRadius))
         .overlay {
             RoundedRectangle(cornerRadius: PosterCardMetrics.cornerRadius)
-                .strokeBorder(DWColor.paperRule, lineWidth: 0.5)
+                // 有更新时整卡换朱砂细边（用户 2026-11-20 拍板，替代封面角红点）。
+                // 仍是同一张纸卡、同一个 r8，只换描边色与宽度，不额外加层。
+                .strokeBorder(model.showsUpdateBorder ? DWColor.paperCinnabar : DWColor.paperRule,
+                              lineWidth: model.showsUpdateBorder ? 1.5 : 0.5)
         }
         .contentShape(RoundedRectangle(cornerRadius: PosterCardMetrics.cornerRadius))
     }
@@ -114,27 +117,11 @@ struct PosterCardView: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
-                // 右上角并排：更新红点 / 编辑勾选圈（互不遮挡，编辑模式也保留红点）
-                HStack(spacing: 6) {
-                    if model.showsUpdateDot {
-                        updateDot
-                    }
-                    if let selection {
-                        selectionMark(selection)
-                    }
+                if let selection {
+                    selectionMark(selection)
+                        .padding(8)
                 }
-                .padding(8)
             }
-    }
-
-    /// 更新提示点：纸白描边 + 朱砂内芯（封面明暗不定，单色点会被吞）。
-    /// 纯展示，不参与点击/无障碍朗读（状态由剧集页与红点本身表达）。
-    private var updateDot: some View {
-        ZStack {
-            Circle().fill(DWColor.paper).frame(width: 12, height: 12)
-            Circle().fill(DWColor.paperCinnabar).frame(width: 8, height: 8)
-        }
-        .accessibilityHidden(true)
     }
 
     @ViewBuilder

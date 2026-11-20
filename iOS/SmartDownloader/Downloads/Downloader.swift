@@ -279,6 +279,30 @@ final class DownloadManager: ObservableObject {
         }
     }
 
+    /// 启动清理：把 StaleDownloadService 给的候选映射到任务，统一走 deleteTasks 删除。
+    /// Service 只产候选、Manager 只管删除，文件 / tasks / 行为数据三处一次收口。
+    /// 只删 .done 且有对应任务的集；没有任务在册的残留目录不碰，避免误删用户的散装文件。
+    func removeStaleDownloads(_ candidates: [StaleDownloadService.Candidate]) {
+        guard !candidates.isEmpty else { return }
+        var ids = Set<UUID>()
+        var freed: Int64 = 0
+        for candidate in candidates {
+            let path = candidate.folderURL.standardizedFileURL.path
+            guard let task = tasks.first(where: {
+                $0.outputURL?.deletingLastPathComponent().standardizedFileURL.path == path
+            }), task.state == .done else {
+                print("LIBRARY: 启动清理 SKIP reason=noDoneTask \(candidate.seriesName)/第\(candidate.sort)集")
+                continue
+            }
+            ids.insert(task.id)
+            freed += candidate.bytes
+        }
+        guard !ids.isEmpty else { return }
+        deleteTasks(ids: ids)
+        print("LIBRARY: 启动清理从未播放旧集 removed=\(ids.count) freed=\(DiskUsageService.formatted(freed)) "
+              + "series=\(Set(candidates.map(\.seriesName)).prefix(3))")
+    }
+
     /// 选集面板「已下载」检测：文件系统就是账本（不引入数据库）。
     /// 剧目录下含 playlist.m3u8 的子目录算已下载，集号从目录名（第NN集[ (n) ]）解析；
     /// 残缺目录（无 playlist.m3u8，下载中断产物）不算已下载，可重下。

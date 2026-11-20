@@ -31,6 +31,11 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
   ⑥ `DramaAPI.apiPost` 请求回调开头调 `finishTasksAndInvalidate()`，避免 ephemeral session 持有 delegate 到 App 退出。
 - 验证：Release build + analyze 通过；`coretest --library`（含新增 PARSE 断言）与 `deduptest` 5/5 全通过；畸形 BYTERANGE 最小复现退出码 133 → 0。
 
+### 已完成代码、待真机验证（2026-11-20：更新红边 + 旧集自动清理）
+
+- **收藏更新提示改红边**：`PosterCardModel.showsUpdateBorder` 替换 `showsUpdateDot`，整卡描边从 0.5pt `paperRule` 换成 1.5pt `paperCinnabar` 朱砂细边；封面角红点移除。纸本单轨 token 不变，模拟器定帧截图已确认外观。
+- **启动清理旧集**：新增 `Downloads/StaleDownloadService.swift`，后台扫描「落盘超过 15 天 + 从未播放（无进度、未点赞/收藏）」的已下载集；主线程由 `DownloadManager.removeStaleDownloads` 调既有 `deleteTasks(ids:)` 一次删文件 / 任务 / 行为数据。样张参数（`-dramaPreview` / `-playerPreview` / `-downloadsSeries`）跳过。冒烟：20 天未播集候选 1，落一次播放进度后候选 0。
+
 ### 文档产出（2026-11-20）
 
 - `docs/ios-player-comparison.html`：咪咕视频短视频播放器（`Pods/MGSquare` + `MGPublicUI` 分页 + `MGPlayerSDK` 头文件）与本项目 `player/` 的只读对比，覆盖架构/分页/播放器持有/手势/全屏/清晰度/数据/日志/取舍，并附逐条源码行号索引。分页容器、预加载条数与去重短路均回源码二次核对。仅事实对照，改进候选需逐项拍板。

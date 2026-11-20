@@ -286,7 +286,7 @@ struct ProfileView: View {
             subtitle: item.progress,
             stat: viewModel.statusText(for: category),
             cover: coverSource(item.coverURL),
-            showsUpdateDot: item.hasUpdate
+            showsUpdateBorder: item.hasUpdate
         )
     }
 
