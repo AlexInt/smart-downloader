@@ -320,8 +320,6 @@ final class DramaPageViewModel: ObservableObject {
             // 加入收藏当场把「已确认集号」钉成当前看到的集号：收藏本身不算「有更新」
             DramaUpdateStore.acknowledge(site: target.site, dramaID: target.dramaID,
                                          sort: info?.episodes.map(\.sort).max() ?? 0)
-            // 清掉整轮节流：下次进前台就能把这部新收藏纳入检查（不在这里发请求）
-            DramaUpdateChecker.shared.invalidateRoundThrottle()
         } else {
             // 取消收藏后状态行没有意义，留着还会和将来重新收藏的旧基线串味
             DramaUpdateStore.remove(site: target.site, dramaID: target.dramaID)

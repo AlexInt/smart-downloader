@@ -26,7 +26,7 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 
 - **收藏更新检查**（本轮）：
   - 数据：`DramaDatabase` v4 新增 `drama_update_state`（`baseline_sort` = 用户已确认集号、`latest_sort` = 线上集号、`checked_at` / `fail_count`）；红点 = `latest > baseline` 现算，不落列。逻辑在 `Drama/DramaUpdateStore.swift`（读写）+ `Drama/DramaUpdateChecker.swift`（编排）。
-  - 时机：`App.swift` 冷启动 `onAppear` + `scenePhase == .active`；6h 整轮节流（`DramaUpdateChecker.roundInterval`），单轮最多 30 部、串行 + 200~500ms 抖动；单剧失败 6/24/72h 退避，连续两次连接层失败中止本轮；样张模式（`-dramaPreview` / `-playerPreview`）零网络。
+  - 时机：`App.swift` 冷启动 `onAppear` + `scenePhase == .active`，**每次进 App / 回前台都查**（10s 防抖吸收冷启动双触发），单轮最多 30 部、串行 + 200~500ms 抖动；单剧失败 6/24/72h 退避，连续两次连接层失败中止本轮；样张模式（`-dramaPreview` / `-playerPreview`）零网络。
   - 边界：**只查收藏**；**只读不写 `drama_cache`**（批量接口偶发半截集列表，走 `saveInfo` 会删掉本地已下载集）；已完结剧跳过（沿用追更口径）。
   - 「已读」：进剧集页（缓存展示 / revalidate 成功 / 手动刷新成功）与点收藏时抬 `baseline`；取消收藏删状态行；`ProfileViewModel` 收藏分类批量读状态，`PosterCardModel.showsUpdateDot` 在封面右上角画朱砂点（纸白描边）。
   - 验收锚点：`PLAYER_DBG [Update]` 全链路日志（round begin / request / success / failure / backoff / abort / round end / acknowledge）；红点出现与进页消失需真机（要真实站点收藏）。

@@ -9,8 +9,10 @@ import Foundation
 //
 // 节奏（用户 2026-11-20 拍板）：
 //   - 只查收藏；单轮最多 30 部
+//   - 每次进 App / 回前台都查（10s 防抖：冷启动 onAppear 与 scenePhase 可能同时触发，
+//     只吸收这种重复，不是「每天只查一次」的节流）
 //   - 串行请求 + 200~500ms 抖动（站点 WAF 对高频敏感）
-//   - 整轮 6 小时内不重复；失败的剧按 6h / 24h / 72h 退避
+//   - 失败的剧按 6h / 24h / 72h 退避（避免每次进 App 都去撞同一部坏剧）
 //   - 连续两个连接层失败（离线 / 蜂窝被墙）直接中止本轮，不把 30 部全打满
 //
 // 线程：与 DramaSession 一致，状态只在主线程访问；请求回调本来就回主线程。
@@ -26,8 +28,10 @@ final class DramaUpdateChecker {
 
     /// 单轮上限（用户拍板 30 部；收藏更多时按「最久没检查」轮转）
     static let maxPerRound = 30
-    /// 整轮最小间隔：防止频繁冷启动/切前台反复打站点
-    static let roundInterval: TimeInterval = 6 * 3600
+    /// 重复触发防抖：冷启动 onAppear 与 scenePhase 变 active 可能前后脚各来一次，
+    /// 这个窗口只吸收这种重复，不是「隔多久才查一次」的节流（用户 2026-11-20：
+    /// 每次进 App / 回前台都要查）。
+    private static let duplicateTriggerGap: TimeInterval = 10
     private static let lastRoundKey = "DramaUpdateChecker.lastRoundAt"
 
     private var running = false
@@ -41,7 +45,7 @@ final class DramaUpdateChecker {
 
     private init() {}
 
-    /// 入口：进 App / 回前台调用（重复调用安全，内部节流 + 在飞保护）
+    /// 入口：进 App / 回前台调用（重复调用安全，内部在飞保护 + 10s 防抖）
     func checkIfNeeded(reason: String) {
         guard Thread.isMainThread else {
             DispatchQueue.main.async { [weak self] in self?.checkIfNeeded(reason: reason) }
@@ -56,10 +60,9 @@ final class DramaUpdateChecker {
             return
         }
         let last = UserDefaults.standard.double(forKey: Self.lastRoundKey)
-        let elapsed = Date().timeIntervalSince1970 - last
-        if last > 0, elapsed < Self.roundInterval {
-            let left = Int((Self.roundInterval - elapsed) / 60)
-            print("PLAYER_DBG [Update] skip reason=interval left=\(left)m<\(Int(Self.roundInterval / 3600))h trigger=\(reason)")
+        let sinceLast = Date().timeIntervalSince1970 - last
+        if last > 0, sinceLast < Self.duplicateTriggerGap {
+            print("PLAYER_DBG [Update] skip reason=duplicateTrigger wait=\(Int(sinceLast))s<\(Int(Self.duplicateTriggerGap))s trigger=\(reason)")
             return
         }
 
@@ -83,13 +86,6 @@ final class DramaUpdateChecker {
         print("PLAYER_DBG [Update] round begin trigger=\(reason) favorites=\(all.count) "
               + "eligible=\(eligible.count) picked=\(picked.count)")
         runNext()
-    }
-
-    /// 新增收藏后调用：清掉整轮节流，让下一次进前台立刻把新收藏纳入检查
-    ///（不在这里直接发请求——收藏动作本身不应该被网络拖慢）
-    func invalidateRoundThrottle() {
-        UserDefaults.standard.set(0.0, forKey: Self.lastRoundKey)
-        print("PLAYER_DBG [Update] throttle cleared reason=favoriteAdded")
     }
 
     // MARK: 候选筛选（退避）
