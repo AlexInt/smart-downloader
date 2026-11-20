@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iOS 播放器实现对比 · 咪咕视频 vs SmartDownloader</title>
+<style>
+:root{
+  --bg:#f6f7f9; --card:#fff; --ink:#16181d; --muted:#5b6472; --line:#e3e6ea;
+  --accent:#2f6feb; --migu:#7c3aed; --ours:#0f766e; --warn:#b91c1c;
+  --ok:#0f766e; --code:#eef1f5; --soft:#f8fafc; --migu-bg:#f5f3ff; --ours-bg:#ecfdf5;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font:15px/1.72 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif}
+code,kbd,pre,.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:.92em;word-break:break-all}
+pre{background:#12151b;color:#e6edf3;padding:14px 16px;border-radius:8px;overflow:auto;font-size:12.6px;line-height:1.6}
+pre code{background:none;color:inherit;padding:0}
+.wrap{max-width:1240px;margin:0 auto;padding:28px 20px 80px}
+header.hero{background:linear-gradient(135deg,#1f2937,#111827);color:#f9fafb;border-radius:14px;padding:26px 28px;margin-bottom:22px}
+header.hero h1{margin:0 0 6px;font-size:26px;letter-spacing:.3px}
+header.hero p{margin:6px 0;color:#cbd5e1}
+.facts{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.fact{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:8px;padding:8px 12px;font-size:13px}
+.fact b{display:block;color:#fff;font-size:14px;margin-bottom:2px}
+.fact span{color:#cbd5e1}
+nav.toc{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px;margin-bottom:22px}
+nav.toc ol{margin:6px 0 0;padding-left:22px;columns:2;column-gap:34px}
+nav.toc a{color:var(--accent);text-decoration:none}
+nav.toc a:hover{text-decoration:underline}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px 24px;margin-bottom:20px}
+h2{font-size:20px;margin:0 0 4px;padding-bottom:10px;border-bottom:2px solid var(--line)}
+h2 .no{color:var(--accent);font-family:ui-monospace,monospace;margin-right:8px}
+h3{font-size:16px;margin:22px 0 8px}
+h4{font-size:14px;margin:16px 0 6px;color:var(--muted)}
+p.lead{color:var(--muted);margin:10px 0 16px}
+table{width:100%;border-collapse:collapse;margin:12px 0;font-size:13.3px}
+th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{background:#f2f4f7;font-weight:600;white-space:nowrap}
+tr:nth-child(even) td{background:#fcfcfd}
+td.dim{font-weight:600;white-space:nowrap;background:#fafbfc}
+.tag{display:inline-block;border-radius:999px;padding:2px 9px;font-size:11.5px;font-weight:600;line-height:1.6}
+.tag.migu{background:var(--migu-bg);color:var(--migu)}
+.tag.ours{background:var(--ours-bg);color:var(--ours)}
+.tag.neutral{background:#eef2ff;color:#3730a3}
+.tag.warn{background:#fef2f2;color:var(--warn)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin:14px 0}
+.panel{border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.panel.migu{background:var(--migu-bg);border-color:#ddd6fe}
+.panel.ours{background:var(--ours-bg);border-color:#a7f3d0}
+.panel h4{margin-top:0;color:inherit}
+.panel ul{margin:8px 0 0;padding-left:20px}
+.panel li{margin:5px 0}
+.callout{border-left:4px solid var(--accent);background:#f8fafc;border-radius:0 8px 8px 0;padding:12px 16px;margin:14px 0;color:#334155}
+.callout.warn{border-color:var(--warn);background:#fff7f7}
+.callout b{color:var(--ink)}
+ol.evidence{padding-left:22px;font-size:13px;color:#334155}
+ol.evidence li{margin:5px 0}
+small.src{color:#64748b;font-size:12px}
+.small-note{font-size:12.5px;color:var(--muted)}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="hero">
+  <h1>iOS 播放器实现对比</h1>
+  <p>咪咕视频短视频播放器 <span class="tag neutral">对照对象</span> vs SmartDownloader iOS 播放器 <span class="tag neutral">本项目</span></p>
+  <p>只读源码对比报告 · 生成日期：2026-11-20 · 不包含任何页面截图，未修改任何工程代码</p>
+  <div class="facts">
+    <div class="fact"><b>咪咕侧</b><span>Pods/MGSquare + MGPlayerSDK 头文件</span></div>
+    <div class="fact"><b>本项目侧</b><span>iOS/SmartDownloader/player/ 25 个 Swift 文件</span></div>
+    <div class="fact"><b>对比口径</b><span>短视频上下滑播放器，而非长视频/直播全链路</span></div>
+    <div class="fact"><b>结论性质</b><span>事实对照 + 可借鉴点，改进需逐项拍板</span></div>
+  </div>
+</header>
+
+<nav class="toc">
+  <b>目录</b>
+  <ol>
+    <li><a href="#s0">结论摘要</a></li>
+    <li><a href="#s1">对比范围与证据口径</a></li>
+    <li><a href="#s2">总览对照表</a></li>
+    <li><a href="#s3">整体架构与规模</a></li>
+    <li><a href="#s4">分页容器与播放器持有</a></li>
+    <li><a href="#s5">手势体系与冲突仲裁</a></li>
+    <li><a href="#s6">全屏与旋转</a></li>
+    <li><a href="#s7">播放源 / 清晰度 / DRM / 缓存</a></li>
+    <li><a href="#s8">数据、状态与连播</a></li>
+    <li><a href="#s9">可观测性</a></li>
+    <li><a href="#s10">代码质量与已知取舍</a></li>
+    <li><a href="#s11">可借鉴点</a></li>
+    <li><a href="#s12">证据索引</a></li>
+  </ol>
+</nav>
+
+<section id="s0">
+  <h2><span class="no">00</span>结论摘要</h2>
+  <p class="lead">两个播放器解决的是同一类交互问题（上下滑短视频），但技术路线明显不同：咪咕走「系统能力 + 商业 SDK + 每页独立播放器」的工业化路线；本项目走「单播放器常驻 + 精细化手势 + 本地离线 HLS」的轻量可控路线。</p>
+  <div class="two">
+    <div class="panel migu">
+      <h4><span class="tag migu">咪咕</span> 强项</h4>
+      <ul>
+        <li>SDK 级能力完整：多清晰度切换模式、DRM、HLS 缓存、DNS 缓存、起播缓冲阈值、断点续传。</li>
+        <li>首帧封面遮罩避免切集闪黑；系统化上下滑加载更多与页面复用池。</li>
+        <li>使用系统旋转，天然适配系统返回/旋转等标准行为。</li>
+        <li>有埋点体系与分段耗时诊断（取 playUrl → 取地址 → 首帧）。</li>
+      </ul>
+    </div>
+    <div class="panel ours">
+      <h4><span class="tag ours">本项目</span> 强项</h4>
+      <ul>
+        <li><b>单 AVPlayer 常驻</b>，切集只换 item，避免每页重建播放器与重复起播成本。</li>
+        <li>手势仲裁规则显式且可追溯：横滑松手才 seek、panLock、轴锁定、吞单击窗、左缘返回。</li>
+        <li>缓存/预热池带端口一致性校验，停稳时对账磁盘，避免「显示已下载但播不了」。</li>
+        <li><code>PLAYER_DBG [CHECK]</code> 是可判读的断言式日志，排障无需追问。</li>
+      </ul>
+    </div>
+  </div>
+  <div class="callout"><b>一句话判断：</b>本项目在「交互确定性、音视频单实例复用、日志可排障性」上更清晰；咪咕在「商业媒体能力广度、系统旋转与埋点体系」上更完整，但代价是巨型类、字符串 ID 取 View、全局静态状态和大量魔法数。</div>
+</section>
+
+<section id="s1">
+  <h2><span class="no">01</span>对比范围与证据口径</h2>
+  <ul>
+    <li>咪咕侧根目录：<code>~/Desktop/migu_workspace/source_code/ios/miguvideo</code>。主 App 源码目录 <code>MiguVideo/</code> 只剩少量文件，播放器实现主要在 <code>Pods/MGSquare/</code> 与 <code>Pods/MGPlayerSDK/</code>。</li>
+    <li>MGPlayerSDK 为二进制 framework，只有公开头文件可读；清晰度选择 UI 在可读代码中未找到，报告中标为「未找到」而不推测。</li>
+    <li>本项目侧：<code>iOS/SmartDownloader/player/</code> 全部 25 个 Swift 文件，约 8189 行。</li>
+    <li>对比聚焦「短视频/上下滑播放器」；咪咕的长视频、直播、投屏、AI 能力不在本报告主线。</li>
+    <li>每条结论尽量给出文件路径与行号；行号索引集中在 §12。</li>
+  </ul>
+  <p class="small-note">注意：本报告只描述事实，不构成自动排期。任何改动都需单独拍板。</p>
+</section>
+
+<section id="s2">
+  <h2><span class="no">02</span>总览对照表</h2>
+  <table>
+    <thead><tr><th style="width:15%">维度</th><th style="width:42%">咪咕视频</th><th>SmartDownloader</th></tr></thead>
+    <tbody>
+      <tr><td class="dim">分页容器</td><td>外部 <code>MGPlayerPageViewController</code>，纵向，开启预加载与连续滑动</td><td>自实现 <code>PlayerPagingScrollView</code>，<code>UIScrollView.isPagingEnabled</code> + <code>UIHostingController</code></td></tr>
+      <tr><td class="dim">播放器实例</td><td>每页详情 VC 各自持有一个播放器；切集先 <code>realShutdown</code> 再重建</td><td><code>PlaybackPlayerService</code> 单例 <code>AVPlayer</code> 常驻，切集仅 <code>replaceCurrentItem</code></td></tr>
+      <tr><td class="dim">停稳策略</td><td>连续滑动 0.12s debounce 合并起播；全局静态 pending 标记</td><td>150ms 防抖 + 代际令牌丢弃迟到回调，停稳才切 item</td></tr>
+      <tr><td class="dim">预加载</td><td>页面池 + 列表预取；剩余 ≤4 条加载更多，最多预取 10 条；SDK 缓存接口</td><td>相邻集资产预热池 <code>asset.load(.isPlayable)</code>，带端口校验与在飞标记</td></tr>
+      <tr><td class="dim">手势仲裁</td><td>4 个 delegate + 45° 角度阈值；tap 需 fail double/long；全局静态 debounce</td><td>UIKit recognizer + panLock + 轴锁定 + 250ms 吞单击窗 + 代际令牌</td></tr>
+      <tr><td class="dim">横滑进度</td><td><code>atan2</code> 判角，≥45° 交给进度条，否则交回 scrollView</td><td>相对映射，<code>.changed</code> 只预览、<code>.ended</code> 才 seek</td></tr>
+      <tr><td class="dim">全屏旋转</td><td>系统旋转，转发到当前页 VC；切屏 <code>reloadDataAndSelectPage</code> 重建</td><td>App 锁竖屏，容器 transform 旋转 + 搬运 videoLayer 到 keyWindow</td></tr>
+      <tr><td class="dim">清晰度 / DRM</td><td>SDK 提供 <code>changeToQuality</code> 三种模式、DRM key 缓存、H.265/AVS 能力探测</td><td>本地片源只有原始清晰度；按钮只弹提示，无在线码率切换</td></tr>
+      <tr><td class="dim">进度落库</td><td>SDK 缓存管理 + 业务埋点，报告中未见细粒度每集进度模型</td><td><code>PlaybackProgressTracker</code> 1Hz 内存攒 + 关键时机 flush 进 SQLite</td></tr>
+      <tr><td class="dim">日志</td><td><code>NSLog</code>、调试宏、事件埋点、分段耗时上报</td><td><code>PLAYER_DBG [CHECK]</code> 断言式日志，带输入值与判定依据</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section id="s3">
+  <h2><span class="no">03</span>整体架构与规模</h2>
+  <h3><span class="tag migu">咪咕</span> 工业化分层，但巨型类集中</h3>
+  <ul>
+    <li><code>MGShortVideo/</code> 共 146 个文件、约 32107 行：VC 18 / ViewModel 42 / View 75 / Manager 2 / Model 9 / DataService 12 / DataScene 14。</li>
+    <li>页面容器 <code>MGSquareFlowPlayerViewController.m</code> 1462 行；详情宿主 <code>MGSShortDetailViewController.m</code> 5680 行；真正播放器 <code>MGSPlayerShortDetailController.m</code> 2205 行。</li>
+    <li>VM/Service：<code>MGSquareFlowPlayerVCVM.m</code> 697 行 + <code>+Preload.m</code> 473 行；<code>MGShortFlowDataManager.m</code> 下挂 12 个 DataService 与 14 个 DataScene 策略类。</li>
+    <li>并非严格 MVVM：<code>MGConfigViewManager</code> 通过字符串 ID 取 View（如 <code>getElementById:@"MGSShortNormalSlider"</code>），无编译期约束。</li>
+  </ul>
+  <h3><span class="tag ours">本项目</span> MVVM + Service，单向依赖</h3>
+  <ul>
+    <li><code>player/</code> 25 个 Swift 文件、约 8189 行、约 67 个类型；最大文件 <code>DramaPlayerViewModel.swift</code> 1024 行。</li>
+    <li>组装根 <code>DramaPlayerContainer.swift:9-38</code> 只做依赖注入；View 不写业务判断。</li>
+    <li>两个 VM：<code>PlayerFeedViewModel</code>（列表、停稳、面板、连播）与 <code>DramaPlayerViewModel</code>（单集状态机）。</li>
+    <li>Service 不持有 UIKit/SwiftUI 状态：<code>PlaybackQueueService</code>（槽位）、<code>PlaybackPlayerService</code>（唯一播放器）、<code>PlaybackProgressTracker</code>、<code>EpisodePanelService</code>、<code>PlayerBrightnessVolume</code> 等。</li>
+    <li>UIKit 桥接层独立：<code>PlayerPagingScrollView</code>、<code>PlayerSurfaceContainer</code>、<code>PlayerFullscreenController</code>、<code>PlayerFullscreenControlsView</code>。</li>
+  </ul>
+  <div class="callout"><b>差异本质：</b>咪咕用大量策略类 + 字符串配置把业务铺开，换来了扩展位但牺牲了类型安全与可追踪性；本项目用较少类型 + 强约束注释把复杂度集中在少数文件，换来了可审计性但单文件偏大。</div>
+</section>
+
+<section id="s4">
+  <h2><span class="no">04</span>分页容器与播放器持有</h2>
+  <h3><span class="tag migu">咪咕</span> 外部 pageVC + 每页一个播放器</h3>
+  <pre><code>// MGSquareFlowPlayerViewController.m:1245-1269
+_pageVC = [[MGPlayerPageViewController alloc] init];
+_pageVC.scrollDirection = MGPlayerPageVCScrollDirectionVertical;
+_pageVC.preloadEnable = YES;
+_pageVC.continuousScrollEnabled = continuousScroll;
+_pageVC.fastScrollLimit = !continuousScroll;</code></pre>
+  <ul>
+    <li><code>MGSShortDetailViewController.m:1428-1449 loadPlayer:</code>：若已有 <code>_playerController</code>，先 <code>removeFromSuperview</code> + <code>realShutdown</code> + 置 nil，再按 needDelay 决定是否 <code>performSelector:afterDelay:0.5</code> 创建。</li>
+    <li>SDK 侧 <code>MGPlayerEngine.h:22/27/32/37</code> 提供单例 <code>getInstance</code>、<code>getPlayer</code>、<code>recycle</code>、<code>playerReuse</code>，但短视频链路走 <code>startProcessContID:</code>，未使用引擎复用。</li>
+    <li>连续滑动状态机 <code>MGShortFlowContinuousScrollPlayback.m:20</code>：<code>kPlayDebounceInterval = 0.12</code>，<code>g_playDebounceBlock</code> / <code>g_pendingPlayPage</code> 为全局静态；<code>:172-194</code> 离页 pause，<code>:237-260</code> 停稳 resume。</li>
+    <li>列表预取：<code>MGSquareFlowPlayerVCVM+Preload.m:117-194</code>，剩余少于 5 条触发，向后最多 10 条，经 <code>preloadCachePushInContIDs</code> 交给 SDK 缓存；<code>MGShortFlowDataManager.m:61</code> 阈值 4。</li>
+    <li>VC 复用池：<code>MGShortFlowVCManager.m:414-500</code> 按 dataType 分 6 类池取，<code>:525-539</code> 回收。</li>
+  </ul>
+  <h3><span class="tag ours">本项目</span> 原生分页 + 单播放器常驻</h3>
+  <pre><code>// PlayerPagingScrollView.swift:14-36
+struct PlayerPagingScrollView: UIViewRepresentable {
+    let slots: [PlayableEpisode]
+    @Binding var currentSort: Int?
+    let playback: DramaPlayerViewModel
+    ...
+}</code></pre>
+  <ul>
+    <li><code>PlaybackPlayerService.swift:11</code> 持有唯一 <code>AVPlayer</code>；切集在 <code>DramaPlayerViewModel.swift:338</code> 只做 <code>replaceCurrentItem</code>。</li>
+    <li>视频层是单例 <code>PlayerSurfaceUIView</code>（<code>PlayerPagingScrollView.swift:72-78</code>），插在 z 序最底，卡片视频区透明。</li>
+    <li>停稳防抖：<code>PlayerFeedViewModel.swift:36-39,102-112</code>，150ms <code>asyncAfter</code>，新事件取消旧任务；<code>:115-152 pageSettled</code> 用代际令牌丢弃迟到回调。</li>
+    <li>预热池：<code>PlaybackPlayerService.swift:14-17,79-97,122-158</code>，<code>preloadedAssets</code> + <code>preloadingSorts</code>；<code>makeItem</code> 命中时校验本地服务端口（<code>:36-49</code>），不一致按 MISS 重新解析。</li>
+  </ul>
+  <div class="callout"><b>关键取舍：</b>咪咕「每页一播放器」实现简单、页面状态隔离好，但切集有 shutdown/create 成本；本项目「单播放器」起播快、资源可控，但把所有切集时序风险集中到停稳防抖与预热池里，复杂度转化为了补丁纪律。</div>
+</section>
+
+<section id="s5">
+  <h2><span class="no">05</span>手势体系与冲突仲裁</h2>
+  <h3><span class="tag migu">咪咕</span> 四 delegate + 角度阈值</h3>
+  <ul>
+    <li><code>MGSShortDetailViewController.m:1299-1322 addDetailViewGesture</code>：tap / double / long / leftSwipe；<code>tap requireGestureRecognizerToFail: double 和 long</code>（<code>:1309,1314</code>）。</li>
+    <li>横滑进度 <code>:5606-5670</code> 转给 <code>MGSShortNormalSlider handlePan</code>，用 <code>atan2(|vx|,|vy|)*180/π</code>，<b>≥45° 归进度</b>，&lt;45° 让给 scrollView。</li>
+    <li>仲裁集中在 4 个 delegate：<code>gestureRecognizerShouldBegin :5464-5490</code>、<code>shouldReceiveTouch :5492-5523</code>、<code>shouldRecognizeSimultaneously :5526-5554</code>、<code>shouldRequireFailureOf/BeRequiredToFailBy :5557-5602</code>；另有 <code>scrollEnable :4629-4631</code> 按 7 种弹层状态禁滑。</li>
+    <li>亮度/音量不在短视频目录，而在 <code>MGSPlayerViewController+Event.m:144-177</code>，分别改 <code>UIScreen.brightness</code> 与 <code>volumeBrightnessManager</code>。</li>
+    <li>缺点：45° 阈值多处重复；高频 pan 日志噪声大；连滑 debounce 是全局静态，多实例会互相踩。</li>
+  </ul>
+  <h3><span class="tag ours">本项目</span> 先起者独占 + 显式状态机</h3>
+  <ul>
+    <li>横滑 seek <code>PlayerPagingScrollView.swift:308-360</code>：<code>.began</code> 记录 <code>scrubBaseFraction</code>，<code>.changed</code> 只调 <code>scrubPreview</code>，<code>.ended</code> 才 <code>commitScrubThenEndGesture</code>，<code>.cancelled</code> 丢弃。</li>
+    <li>panLock <code>:217-260</code>：横滑起手即禁用系统 pan 并 <code>realignToCurrentPage</code>，结束分支幂等恢复；方向过滤 <code>:295-306</code> 用 <code>abs(tx) &gt; abs(ty)</code> 严格大于。</li>
+    <li>全屏轴锁 <code>PlayerFullscreenController.swift:104-108,931-935</code>：首个 ≥6pt 主导方向锁轴，横向相对 scrub，纵向左半亮度/右半音量（<code>:944-975</code>，静音时拒绝）。</li>
+    <li>长按 2x：<code>DramaPlayerView.swift:224-245</code> 与 <code>PlayerFullscreenController.swift:894-915</code>，press 满 0.15s 才起，松手还原到 <code>playbackRate</code> 而非 1.0。</li>
+    <li>吞单击窗 250ms（<code>PlayerFeedViewModel</code> 的 <code>tapSuppressionDeadline</code>）防止横滑结束误触暂停；左缘 50pt 返回 <code>PlayerPagingScrollView.swift:265-286</code>。</li>
+  </ul>
+  <div class="callout"><b>可对照点：</b>两边都承认「上下滑与横向手势必须互斥」。咪咕用角度 + delegate 链，本项目用「先起者独占 + panLock + 代际令牌」。后者规则集中在少数文件，排障时更容易从日志还原全过程。</div>
+</section>
+
+<section id="s6">
+  <h2><span class="no">06</span>全屏与旋转</h2>
+  <table>
+    <thead><tr><th style="width:18%">项</th><th>咪咕</th><th>本项目</th></tr></thead>
+    <tbody>
+      <tr><td class="dim">旋转方式</td><td>系统旋转。<code>MGSquareFlowPlayerViewController.m:1163-1176 shouldAutorotate</code>、<code>:1193-1206 supportedInterfaceOrientations</code> 转发当前页 VC；<code>MGSShortDetailViewController.m:5021-5059</code> 按锁屏/倍速/投屏/弹层返回 mask。</td><td>App 锁竖屏，播放器容器自转。<code>PlayerFullscreenController.swift:302-397</code> 搬运 <code>videoLayer</code> 到 keyWindow 容器，transform 旋转 + 等比放大，0.3s 联合关键帧动画。</td></tr>
+      <tr><td class="dim">切屏副作用</td><td><code>setIsLandscape: :4229-4298</code> 切 <code>playerViewStyle</code>、<code>resetLayoutPlayerContainerView</code>、<code>changeScaleMode</code>；<code>setIsFullScreen: :1216-1243</code> 直接 <code>reloadDataAndSelectPage</code> 重建。</td><td>视频层在同一个 view 层级里搬运，不需要重建页面；退出反向动画。</td></tr>
+      <tr><td class="dim">控制层</td><td>播放器 pod 内部管理；业务侧只提供 <code>MGSShortNormalSlider</code>、<code>MGSpeedPlayView</code>、<code>MGShortFlowClearScreenView</code> 等组件。</td><td><code>PlayerFullscreenControlsView.swift:30</code> 用 UIKit 自绘，画布 844×390，Combine 订阅同一个 VM，不另立状态源。</td></tr>
+      <tr><td class="dim">锁定态</td><td>按锁屏/投屏/弹层等状态决定旋转与手势（<code>:5021-5059</code>）。</td><td>三重锁：姿态冻结（<code>PlayerOrientationTrigger.swift:97-104</code>）、手势全部 REJECT、控件只留解锁钮；VM <code>isFullscreenLocked</code> 非持久化。</td></tr>
+      <tr><td class="dim">方向判定</td><td>系统方向 + <code>changeScaleMode(AspectFillVertical/Horizontal)</code>。</td><td>CoreMotion 姿态判稳（55° 进 / 28° 出 / 0.6s 稳定，<code>PlayerOrientationTrigger.swift:34-41</code>），仅横屏片源；gravity 按 presentationSize 定，横 fit / 竖 fill。</td></tr>
+    </tbody>
+  </table>
+  <p class="small-note">本项目选择容器自转，是为了避开系统旋转引发布局振荡；代价是需要自己维护视频层搬运、状态栏隐藏与锁定态。咪咕使用系统旋转，标准行为更自然，但切屏重建整页的成本更高。</p>
+</section>
+
+<section id="s7">
+  <h2><span class="no">07</span>播放源 / 清晰度 / DRM / 缓存</h2>
+  <h3><span class="tag migu">咪咕</span> SDK 级媒体能力</h3>
+  <ul>
+    <li>清晰度：<code>MGMediaPlayer.h:1632-1674 changeToQuality:withMode:</code>，模式 <code>auto/manual/instant</code>（<code>:445-449</code>），媒体信息 <code>MGStreamInfo</code>（<code>:646</code>）。具体清晰度选择 UI 在可读代码中<b>未找到</b>。</li>
+    <li>DRM：<code>MGDRM.h:42 cacheDRMKey:sessionId:ticketId:block</code>、<code>MGMediaPlayer.h:1724 setDRMSessionId:withTicketId:</code>、<code>MGPlayerAPI.h:157 isSupportDRM2</code>。</li>
+    <li>能力探测：<code>MGPlayerAPI.h:19/112</code> 单例 + <code>getSupportStatus</code>（drm / h265 / avs / vivid 等）。</li>
+    <li>缓存与下载：<code>MGCacheManager.h:24/33/51/59</code> 单例、路径管理、按时间清理；<code>MGDownloader.h:51-68</code> 断点续传；<code>MGPlayerConfig.h:288 enableHLSVodCache</code>、<code>:603 dnsCacheEnable</code>、<code>:538 start_buffer_threshold</code>。</li>
+    <li>起播防闪黑：<code>showScrollingCoverForData</code>（<code>MGSShortDetailViewController.m:1340-1373</code>）先盖封面，收到 <code>MGplayerFirstVideo</code> 首帧再移除（<code>+Observe.m:403-435</code>）。</li>
+  </ul>
+  <h3><span class="tag ours">本项目</span> 本地 HLS + 轻量预热</h3>
+  <ul>
+    <li>播放源只有本地已下载 HLS：<code>PlaybackPlayerService.makeItem</code>（<code>:29-61</code>）经 <code>LocalMediaServer.playbackURL</code> 拼回环 URL；无在线 m3u8 直链路径。</li>
+    <li>清晰度按钮只提示「本地片源只有原始清晰度」（<code>PlayerFullscreenController.swift:353-357</code>）；<code>videoQualityText</code> 由 <code>VideoQualityLabel.text</code>（<code>PlaybackModels.swift:68-75</code>）按短边折算。</li>
+    <li>presentationSize 判定：<code>DramaPlayerViewModel.swift:998-1015 refreshVideoOrientation</code>，ready 与 0.25s tick 读取；未知按竖屏 fill。</li>
+    <li>预热池：相邻集 <code>asset.load(.isPlayable)</code>（async 岛，<code>PlaybackPlayerService.swift:138-145</code>），不可取消，只能靠 <code>preloadingSorts</code> 标记淘汰后丢弃。</li>
+    <li>切集防黑闪：竖屏加载渐变 + 全屏 <code>PlaybackFreezeFrame</code> 冻帧；<code>PlayerSurfaceUIView</code> 的 conceal 不再把 videoLayer.opacity 置 0。</li>
+  </ul>
+  <div class="callout warn"><b>能力差距：</b>本项目没有在线码率切换、DRM、缓存清理策略、DNS 缓存与缓冲阈值配置；这些不是「小修补」，而是产品定位差异（离线下载播放器 vs 商业在线播放器）。若未来要补，应先明确在线片源与授权模型。</div>
+</section>
+
+<section id="s8">
+  <h2><span class="no">08</span>数据、状态与连播</h2>
+  <h3><span class="tag migu">咪咕</span> 双数据源 + 复用池</h3>
+  <ul>
+    <li><code>MGShortFlowDataManager.m</code> 维护竖/横双数据源；<code>currentIndex :629-632</code> 由 <code>showDataList indexOfObject:playingModel</code> 计算。</li>
+    <li><code>fetchNextData :135-163</code>：剩余 ≤4 条触发，<code>isFetchingNextData</code> 防重；<code>insertPushData :486-503</code> 直接在 <code>currentIndex+1</code> 插入，未见按 pID 去重。</li>
+    <li>VC 复用池 <code>MGShortFlowVCManager.m:414-500</code> 按 dataType 分 6 类；<code>insertAdData :252</code> 插入广告步；重复剔除由各 DataScene 实现。</li>
+    <li>反射式取播放器状态：<code>valueForKey:@"_playerController"</code> / <code>@"playing"</code> 配 <code>@try/@catch</code>（<code>:138-159</code>）。</li>
+  </ul>
+  <h3><span class="tag ours">本项目</span> 槽位来源明确 + 磁盘对账</h3>
+  <ul>
+    <li><code>PlaybackQueueService.buildSlots :199-232</code>：已知集号 ∪ SQLite 缓存 ∪ 磁盘，按 <code>episode_count</code> 补齐 1…N（<code>:176-193</code>）；<code>refreshAvailability :67-90</code> 每次停稳对账磁盘。</li>
+    <li>选集面板 <code>EpisodePanelService.swift:36-80</code> 装配格子，<code>:86-119</code> 单集入队；点按统一收口到 <code>PlayerFeedViewModel.swift:188-245 selectEpisode(sort:)</code>。</li>
+    <li>进度 <code>PlaybackProgressTracker.swift:7-9,72-83</code>：1Hz 内存攒，关键时机（暂停/切集/退出/进后台/拖完 seek）flush；拖完 seek 现读 <code>player.currentTime()</code>。</li>
+    <li>自动连播 <code>PlayerFeedViewModel.swift:337-349</code>：只发 <code>autoAdvanceSort</code> 信号，由 Coordinator 动画翻页后复用 <code>pageSettled</code>，不在播放 VM 里算「下一集」。</li>
+    <li>边界提示：末页再滑一次才提示（<code>PlayerPagingScrollView.swift:546-553</code> + <code>PlayerFeedViewModel.swift:315-329</code>），一次会话一次。</li>
+  </ul>
+  <div class="callout"><b>差别：</b>咪咕用 capacity 阈值 + 复用池处理无限流，本项目用「集号槽位 + 磁盘对账」处理已下载剧集。前者面向推荐流，后者面向离线库，集号唯一来源的纪律是本项目避免「点 A 播 B」的关键。</div>
+</section>
+
+<section id="s9">
+  <h2><span class="no">09</span>可观测性</h2>
+  <h3><span class="tag migu">咪咕</span> NSLog + 埋点 + 分段耗时</h3>
+  <ul>
+    <li><code>NSLog</code> 为主，三个核心文件分别约 15 / 40 / 4 处；存在 <code>dsq===</code>、<code>🙃 DSQ Proxy</code> 等调试输出。</li>
+    <li><code>MGSquareFlowPlayerVCVM.h:13-17 MGSQUARE_DEBUG_ENABLE</code> 仅 AppStore 包关闭。</li>
+    <li>埋点：<code>MGProtocolManager</code> → <code>MGSAnaliticsInterface</code> → <code>MGWHUnionCustomEvent:@"page_start"/"element_expose"/"element_click"</code>（<code>MGSquareFlowPlayerViewController.m:237-247</code>）。</li>
+    <li>事件总线 <code>registerEvent + MGNotify</code>（<code>+Event.m:318+</code>，30+ 事件）。</li>
+    <li>性能诊断 <code>sendDebugInfo</code>（<code>+Observe.m:810-828</code>）：预加载命中、URL 缓存命中、<code>getContIdTiming → getUrlTiming → firstFrameTiming</code> 分段耗时，仅 debugOpen 上报。</li>
+  </ul>
+  <h3><span class="tag ours">本项目</span> PLAYER_DBG 断言式日志</h3>
+  <ul>
+    <li>统一前缀 <code>PLAYER_DBG</code> + 分类标签：<code>[Container] [VM] [Service] [Playback] [UIScroll] [CHECK] [Fullscreen] [FreezeFrame] [Orientation] [FeedView]</code>。</li>
+    <li><code>[CHECK]</code> 是断言行，必须带输入值与判定依据，例如 <code>startOffset APPLIED actualY/expectedY → OK|FAIL</code>（<code>PlayerPagingScrollView.swift:523-527</code>）。</li>
+    <li>关键日志：panLock ON/OFF（<code>:252/259</code>）、seekPan began/dx/fraction（<code>:326-339</code>）、<code>load OK/FAILED/CANCELLED</code>、<code>fastForward</code>、全屏 enter/exit、quality/orientation。</li>
+    <li>另有 <code>PERF_DBG</code> 退出探针；排障日志排障后保留，不清理。</li>
+  </ul>
+  <div class="callout"><b>可借鉴：</b>咪咕的「取地址 → 首帧」分段耗时和预加载命中率上报，正好补上本项目当前日志缺少的量化视角；本项目的 <code>[CHECK]</code> 断言纪律则值得保留，不需要改成通用埋点。</div>
+</section>
+
+<section id="s10">
+  <h2><span class="no">10</span>代码质量与已知取舍</h2>
+  <h3><span class="tag migu">咪咕</span> 代码可见的代价</h3>
+  <ol>
+    <li>巨型类：<code>MGSShortDetailViewController</code> 5680 行、<code>MGSPlayerShortDetailController</code> 2205 行；75 个 View 用字符串 ID 取，无类型安全。</li>
+    <li>VC 复用但播放器不复用：每次 <code>loadPlayer</code> 先 <code>realShutdown</code> 再新建，SDK 的 <code>playerReuse</code> 在短视频链路闲置。</li>
+    <li>连滑 debounce 用全局静态 <code>g_playDebounceBlock/g_pendingPlayPage</code>，多流实例并存会互相踩。</li>
+    <li>反射 + <code>@try/@catch</code> 取私有状态；<code>iPhone 12 Pro Max</code> 设备特判；dataType 魔数 <code>8/2/10/3</code> 散落三处。</li>
+    <li>横竖屏双数据源手工同步，切屏 <code>reloadDataAndSelectPage</code> 整页重建。</li>
+    <li>手势规则散落 4 个 delegate + <code>handlePan</code>，45° 阈值重复；高频 pan 日志噪声大。</li>
+  </ol>
+  <h3><span class="tag ours">本项目</span> 已知取舍</h3>
+  <ol>
+    <li>只支持本地已下载 HLS；无在线 m3u8 直链，无码率切换/DRM。</li>
+    <li>预热池 <code>asset.load(.isPlayable)</code> 不可取消，只能靠在飞标记淘汰。</li>
+    <li>真机踩坑后的补丁式复杂度：panLock、realign、代际令牌、吞单击窗、冻帧、revealProbe CADisplayLink，维护成本集中在注释与纪律。</li>
+    <li>iOS 无公开音量 setter，依赖隐藏 <code>MPVolumeView</code> 的 slider 挂窗口树。</li>
+    <li>竖屏选集面板是简单版；有全剧集数但只下 1 集时上滑仍可能切到未下载占位页。</li>
+  </ol>
+</section>
+
+<section id="s11">
+  <h2><span class="no">11</span>可借鉴点</h2>
+  <p class="lead">以下只是代码对比得出的候选，按你的流程需要逐项拍板，不自动进入待办。</p>
+  <table>
+    <thead><tr><th style="width:8%">序号</th><th style="width:30%">候选</th><th>依据与适配成本</th></tr></thead>
+    <tbody>
+      <tr><td>1</td><td>首帧封面遮罩</td><td>咪咕 <code>showScrollingCoverForData</code> 用封面盖住起播过程，首帧再移除。本项目已有冻帧与加载渐变，是否再加封面层需权衡视觉一致性。</td></tr>
+      <tr><td>2</td><td>取地址→首帧分段耗时</td><td>咪咕 <code>sendDebugInfo</code> 把预加载命中与三段耗时上报。本项目日志是断言式、非量化；可只在 Debug 增加少量计时输出，不改线上行为。</td></tr>
+      <tr><td>3</td><td>页面/VC 复用池</td><td>咪咕按 dataType 分池复用 VC。本项目页面卡片是 SwiftUI <code>UIHostingController</code>，是否值得引入复用池需实测内存收益。</td></tr>
+      <tr><td>4</td><td>SDK 级媒体能力</td><td>清晰度切换、DRM、HLS 缓存、DNS 缓存、缓冲阈值：属于产品定位升级，不是局部重构；需先定在线片源与授权模型。</td></tr>
+      <tr><td>5</td><td>系统旋转</td><td>咪咕用系统旋转，标准行为更自然；但本项目锁竖屏 + 容器自转是为避免布局振荡，除非整体重做方向体系，不建议局部混用。</td></tr>
+    </tbody>
+  </table>
+  <p class="small-note">不建议直接照搬的点：字符串 ID 取 View、全局静态 debounce、反射取私有状态、设备型号硬编码、手势规则散落多 delegate。</p>
+</section>
+
+<section id="s12">
+  <h2><span class="no">12</span>证据索引</h2>
+  <h4>咪咕视频（根目录 <code>~/Desktop/migu_workspace/source_code/ios/miguvideo/Pods/</code>）</h4>
+  <ol class="evidence">
+    <li><code>MGSquare/MGSquare/Class/Discorvy/MGSquareFlowPlayerViewController.m:1163-1176,1193-1206,1216-1243,1245-1269,237-247,954-990</code></li>
+    <li><code>MGSquare/MGSquare/Class/MGShortVideo/VC/MGSShortDetailViewController.m:1299-1322,1340-1373,1428-1449,3179-3227,3263-3352,4229-4298,4556-4573,4600-4700,5021-5059,5464-5602,5606-5676</code></li>
+    <li><code>MGSquare/MGSquare/Class/MGShortVideo/ViewModel/MGShortFlowContinuousScrollPlayback.m:20-22,79-135,172-194,237-260</code></li>
+    <li><code>MGSquare/MGSquare/Class/MGShortVideo/ViewModel/MGSquareFlowPlayerVCVM+Preload.m:106-194</code></li>
+    <li><code>MGSquare/MGSquare/Class/MGShortVideo/ViewModel/MGShortFlowDataManager.m:61,135-163,486-503,564-579,629-632</code></li>
+    <li><code>MGSquare/MGSquare/Class/MGShortVideo/ViewModel/MGShortFlowVCManager.m:414-500,525-539</code></li>
+    <li><code>MGSquare/MGSquare/Class/MGShortVideo/VC/MGSShortDetailViewController+Observe.m:403-435,810-828</code></li>
+    <li><code>MGPlayerSDK/MGPlayerSDK/MGMediaFramework.framework/Headers/MGMediaPlayer.h:445-449,646,1632-1674,1724</code></li>
+    <li>同目录 <code>MGPlayerEngine.h:22-37</code>、<code>MGPlayerAPI.h:19,112,157</code>、<code>MGDRM.h:42</code>、<code>MGCacheManager.h:24-59</code>、<code>MGDownloader.h:51-68</code>、<code>MGPlayerConfig.h:288,538,603</code></li>
+  </ol>
+  <h4>SmartDownloader（根目录 <code>iOS/SmartDownloader/player/</code>）</h4>
+  <ol class="evidence">
+    <li><code>PlayerPagingScrollView.swift:14-36,50-52,61-67,72-78,122-129,159-169,217-260,265-306,308-360,523-527,546-553,568-604</code></li>
+    <li><code>PlaybackPlayerService.swift:10-17,29-61,79-97,117,122-158</code></li>
+    <li><code>DramaPlayerViewModel.swift:338,535-581,626-640,704-730,822-827,918-927,998-1015</code></li>
+    <li><code>PlayerFeedViewModel.swift:36-39,59,88-92,102-152,188-245,271-286,294-299,315-349</code></li>
+    <li><code>PlayerFullscreenController.swift:104-108,302-397,401+,765-773,856-915,931-975</code></li>
+    <li><code>PlaybackQueueService.swift:12,67-90,141,152-157,176-193,199-232</code></li>
+    <li><code>PlayerOrientationTrigger.swift:34-41,97-104,124</code>、<code>PlaybackModels.swift:68-75</code>、<code>PlayerBrightnessVolume.swift:13-14,28-36,58</code></li>
+  </ol>
+</section>
+
+<p class="small-note" style="text-align:center;margin-top:28px">本报告基于双方源码静态比对生成，未执行任何 App、未截图任何网页；行号以报告生成当日源码为准。</p>
+
+</div>
+</body>
+</html>

@@ -31,6 +31,10 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
   ⑥ `DramaAPI.apiPost` 请求回调开头调 `finishTasksAndInvalidate()`，避免 ephemeral session 持有 delegate 到 App 退出。
 - 验证：Release build + analyze 通过；`coretest --library`（含新增 PARSE 断言）与 `deduptest` 5/5 全通过；畸形 BYTERANGE 最小复现退出码 133 → 0。
 
+### 文档产出（2026-11-20）
+
+- `docs/ios-player-comparison.html`：咪咕视频短视频播放器（`Pods/MGSquare` + `MGPlayerSDK` 头文件）与本项目 `player/` 的只读对比，覆盖架构/分页/播放器持有/手势/全屏/清晰度/数据/日志/取舍，并附逐条源码行号索引。仅事实对照，改进候选需逐项拍板。
+
 ### 已完成代码、待真机验证（2026-11-20：收藏更新提示）
 
 - **收藏更新检查**（本轮）：
