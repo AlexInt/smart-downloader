@@ -88,7 +88,7 @@ struct PosterCardView: View {
             RoundedRectangle(cornerRadius: PosterCardMetrics.cornerRadius)
                 // 有更新时整卡换朱砂细边（用户 2026-11-20 拍板，替代封面角红点）。
                 // 仍是同一张纸卡、同一个 r8，只换描边色与宽度，不额外加层。
-                .strokeBorder(model.showsUpdateBorder ? DWColor.paperCinnabar : DWColor.paperRule,
+                .strokeBorder(model.showsUpdateBorder ? DWColor.paperGold : DWColor.paperRule,
                               lineWidth: model.showsUpdateBorder ? 1.5 : 0.5)
         }
         .contentShape(RoundedRectangle(cornerRadius: PosterCardMetrics.cornerRadius))

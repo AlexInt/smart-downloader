@@ -19,6 +19,7 @@ struct PaperEpisodeCell: View {
     let phase: EpisodeDownloadPhase
     let playable: Bool
     let selection: PaperEpisodeSelection
+    var showsUpdate: Bool = false
     var size: CGSize = CGSize(width: 50, height: 44)
 
     private var isFilled: Bool { selection == .fill }
@@ -60,6 +61,12 @@ struct PaperEpisodeCell: View {
                     .frame(width: 12, height: 12)
                     .position(x: size.width - 9, y: 9)
             }
+
+            if showsUpdate {
+                updateBadge
+                    .frame(width: 12, height: 12)
+                    .position(x: 8, y: 8)
+            }
         }
         .frame(width: size.width, height: size.height)
         .foregroundStyle(foreground)
@@ -84,6 +91,16 @@ struct PaperEpisodeCell: View {
         if isFilled { return DWColor.paper }
         if isDownloaded { return DWColor.paperCinnabar }
         return playable ? DWColor.paperInk : DWColor.paperFaint
+    }
+
+    /// 有更新集提示：左上角金底「新」；与失败叹号/多选勾错开位置。
+    private var updateBadge: some View {
+        ZStack {
+            Circle().fill(DWColor.paperGold)
+            Text("新")
+                .font(.system(size: 7.5, weight: .bold))
+                .foregroundStyle(DWColor.paper)
+        }
     }
 
     @ViewBuilder

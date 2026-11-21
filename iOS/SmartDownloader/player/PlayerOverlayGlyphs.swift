@@ -92,6 +92,61 @@ struct OverlayFitGlyph: View {
     }
 }
 
+// MARK: 清屏（外框 + 两枚相对箭头：未清屏向内，清屏态向外）
+/// 2026-11-21 用户要求：清屏按钮不要只靠变色表达状态；未清屏时两枚箭头相对（向内），
+/// 清屏中箭头朝外（还原界面）。外框沿用原「画面适配」方框，保持同一族图标。
+struct OverlayCleanScreenGlyph: View {
+    var size: CGFloat = 24
+    var color: Color = .white
+    var isCleanScreen: Bool = false
+
+    var body: some View {
+        Canvas { ctx, canvasSize in
+            let s = canvasSize.width / 24
+            let stroke = 1.5 * s
+            let box = CGRect(x: 2.6 * s, y: 2.6 * s, width: 18.8 * s, height: 18.8 * s)
+            ctx.stroke(Path(roundedRect: box, cornerRadius: 4.6 * s),
+                       with: .color(color), lineWidth: stroke)
+
+            var p = Path()
+            if isCleanScreen {
+                // 向外：两枚箭头分别指向左上 / 右下
+                p.move(to: CGPoint(x: 11 * s, y: 11 * s))
+                p.addLine(to: CGPoint(x: 7.5 * s, y: 7.5 * s))
+                p.move(to: CGPoint(x: 7.5 * s, y: 7.5 * s))
+                p.addLine(to: CGPoint(x: 9.7 * s, y: 7.5 * s))
+                p.move(to: CGPoint(x: 7.5 * s, y: 7.5 * s))
+                p.addLine(to: CGPoint(x: 7.5 * s, y: 9.7 * s))
+
+                p.move(to: CGPoint(x: 13 * s, y: 13 * s))
+                p.addLine(to: CGPoint(x: 16.5 * s, y: 16.5 * s))
+                p.move(to: CGPoint(x: 16.5 * s, y: 16.5 * s))
+                p.addLine(to: CGPoint(x: 14.3 * s, y: 16.5 * s))
+                p.move(to: CGPoint(x: 16.5 * s, y: 16.5 * s))
+                p.addLine(to: CGPoint(x: 16.5 * s, y: 14.3 * s))
+            } else {
+                // 向内：两枚箭头相对，指向中心
+                p.move(to: CGPoint(x: 7.5 * s, y: 7.5 * s))
+                p.addLine(to: CGPoint(x: 11 * s, y: 11 * s))
+                p.move(to: CGPoint(x: 11 * s, y: 11 * s))
+                p.addLine(to: CGPoint(x: 8.8 * s, y: 11 * s))
+                p.move(to: CGPoint(x: 11 * s, y: 11 * s))
+                p.addLine(to: CGPoint(x: 11 * s, y: 8.8 * s))
+
+                p.move(to: CGPoint(x: 16.5 * s, y: 16.5 * s))
+                p.addLine(to: CGPoint(x: 13 * s, y: 13 * s))
+                p.move(to: CGPoint(x: 13 * s, y: 13 * s))
+                p.addLine(to: CGPoint(x: 15.2 * s, y: 13 * s))
+                p.move(to: CGPoint(x: 13 * s, y: 13 * s))
+                p.addLine(to: CGPoint(x: 13 * s, y: 15.2 * s))
+            }
+            ctx.stroke(p, with: .color(color),
+                       style: StrokeStyle(lineWidth: stroke, lineCap: .round, lineJoin: .round))
+        }
+        .frame(width: size, height: size)
+    }
+}
+
 // MARK: 全屏进入（斜向双箭头 ↖↘：指向外放大；与「画面适配」四角框拉开形态距离防混淆）
 /// 2026-11-16 用户拍板：竖屏横屏片源的画面下方加全屏入口（爱优腾/B站竖屏详情页
 /// 全屏钮的变体；位置在画面下方而非控制行，避免与右下角画面适配钮混淆）

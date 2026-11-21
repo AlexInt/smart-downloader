@@ -63,6 +63,12 @@ enum DramaDebugFlags {
         ProcessInfo.processInfo.arguments.contains("-dramaFailurePreview")
     }
 
+    /// 更新态定帧（`-dramaUpdatePreview`）：注入「已收藏 + baseline 8 / latest 12」，
+    /// 看选集格金「新」角标（不依赖真实收藏库）。
+    static var updatePreview: Bool {
+        ProcessInfo.processInfo.arguments.contains("-dramaUpdatePreview")
+    }
+
     /// 删除确认定帧（`-dramaDeleteConfirmPreview`）：模拟器点不了「删除」，直接弹确认框。
     static var deleteConfirmPreview: Bool {
         ProcessInfo.processInfo.arguments.contains("-dramaDeleteConfirmPreview")

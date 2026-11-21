@@ -232,8 +232,8 @@ struct PlayerPagingScrollView: UIViewRepresentable {
         /// 横向手势（seekPan / edgePan）起手时独占本次触摸：禁用系统分页 pan。
         /// 根因：横滑时人手必有纵向分量，系统 pan 对纵向可滚方向启动阈值极低（几 pt），
         /// 一旦 begin 即锁纵向驱动 contentOffset —— 横滑全程页面跟着手的 y 分量上下晃
-        ///（用户实报「每次左右滑动都会上下晃动」）；y 累计 >15% 屏高或松手 velocity.y>0.3
-        /// 还会被 scrollViewWillEndDragging 误判翻页。纵向滑动不受影响：seekPan 被
+        ///（用户实报「每次左右滑动都会上下晃动」）；y 累计 >28% 屏高或松手 velocity.y>0.6
+        /// 才会被 scrollViewWillEndDragging 判成翻页（2026-11-21 提高门槛）。纵向滑动不受影响：seekPan 被
         /// 方向过滤拒绝（shouldBegin），系统 pan 独占切集。「先起者独占本次触摸」
         /// 从 2x↔seek 延伸到 seek↔scroll（同一仲裁哲学）。恢复时机：横向手势
         /// 全部结束分支 + dismantle 兜底。
@@ -539,7 +539,9 @@ struct PlayerPagingScrollView: UIViewRepresentable {
             let proposed = targetContentOffset.pointee.y
             let delta = proposed - CGFloat(currentIndex) * height
             var nextIndex = currentIndex
-            let triggered = abs(delta) > height * 0.15 || abs(velocity.y) > 0.3
+            // 2026-11-21 用户反馈「稍微向下就翻页」：提高起翻门槛（15% → 28%，
+            // 速度 0.3 → 0.6），轻拖/手抖回弹，不轻易换集。
+            let triggered = abs(delta) > height * 0.28 || abs(velocity.y) > 0.6
             if triggered {
                 nextIndex = currentIndex + ((delta > 0 || velocity.y > 0) ? 1 : -1)
             }

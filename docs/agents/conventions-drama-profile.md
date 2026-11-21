@@ -60,3 +60,11 @@
 **删除链路**：统一入口 `DownloadManager.deleteDownloadedEpisodes(seriesName:sorts:)`——任务在册的走 `deleteTasks(ids:)` 删记录/文件/行为数据；任务不在册的已下载目录（历史库条目、任务被移出）按「剧名 + 集号 → 下载目录」兜底；最后 `pruneEmptySeriesDirectory(named:)` 清空剧目录壳。剧名比较统一走 `sanitizeTitle`（接口原名 vs 落盘安全化名），否则历史库条目会删不掉。VM/View 不得自己 `FileManager.removeItem`（分层约定），删除能力留在 DownloadManager。
 
 **调试定帧**：`-dramaPreview` 配合 `-dramaFailurePreview`（失败条）/ `-dramaManagerPreview`（管理面板）/ `-dramaManagerFocusFailures` / `-dramaManagerSelectPreview` / `-dramaManagerLargePreview` / `-dramaDeleteConfirmPreview` / `-dramaCancelConfirmPreview` / `-dramaAutoDeletePreview`。模拟器点不了，只能靠这些参数落到目标态。
+
+## 剧集更新提示（2026-11-21 用户修订）
+
+- **进剧集页不再自动已读**：`load` / `revalidate` / 手动刷新只调用 `refreshUpdateState()` 读取 `drama_update_state`，**不抬 baseline**；只有在真正播放某一集（`makePlaybackRequest` / 播放页停稳开始播放）或点收藏时才抬。用户没看新集时，海报金边与选集格「新」必须保留。
+- **剧集格提示**：`PaperEpisodeCell.showsUpdate`（`hasEpisodeUpdate(sort:)`）在左上角画金底「新」；更新区间 = `baseline < sort <= latest`；剧集页主屏与剧集管理网格共用。
+- **海报卡提示**：`PosterCardModel.showsUpdateBorder` 描边由 1.5pt `paperCinnabar` 改为 1.5pt `paperGold`（#B8892F，2026-11-21 用户反馈朱砂红不明显）。
+- **播放页回执**：`PlayerFeedViewModel.pageSettled` 在 slot 可播时调用 `DramaUpdateStore.acknowledgeIfTracked`（只 UPDATE 已存在状态行，不给未收藏剧插行）；从剧集页直接播放时 `DramaPageViewModel.acknowledgeUpdate(seen:)` 同步抬高基线。
+- 验收：DB 注入 baseline 8 / latest 12 后，9–12 格显示「新」；播放 9 后 9 的标记消失、10–12 仍在；播放 12 后海报金边与全部「新」消失。

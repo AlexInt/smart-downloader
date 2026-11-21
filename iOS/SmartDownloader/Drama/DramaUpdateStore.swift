@@ -7,7 +7,7 @@ import SQLite3
 // 「用户已经确认到第几集」是用户视角的账本，不能被任何一次元数据刷新覆盖。
 //
 // 语义（AGENTS 第 5/7 条：Service 只读写，建表在 DramaDatabase）：
-//   baseline_sort  用户已确认到的集号 —— 进剧集页、点收藏时抬高
+//   baseline_sort  用户已确认/看过的集号 —— 播放更新集、点收藏时抬高（进页只读）
 //   latest_sort    最近一次批量检查看到的线上集号
 //   hasUpdate      = latest_sort > baseline_sort（现算，不落列）
 //
@@ -164,7 +164,7 @@ enum DramaUpdateStore {
         }
     }
 
-    /// 「已读」回执：用户看到的最新集号抬成 baseline（只升不降）。
+    /// 「已读」回执：用户实际播放到的集号抬成 baseline（只升不降）。
     /// 不存在行时插入——收藏当场写 baseline 也走这里，保证口径只有一个入口。
     static func acknowledge(site: String, dramaID: String, sort: Int) {
         guard sort > 0 else { return }
@@ -180,6 +180,23 @@ enum DramaUpdateStore {
             sqlite3_bind_int(stmt, 3, Int32(sort))
         }
         print("PLAYER_DBG [Update] acknowledge \(site)#\(dramaID) baseline>=\(sort)")
+    }
+
+    /// 只更新**已存在**的状态行（播放页用）：没有收藏/没有更新状态时不插入新行，
+    /// 避免给未收藏的剧制造无意义的 update_state。
+    static func acknowledgeIfTracked(site: String, dramaID: String, sort: Int) {
+        guard sort > 0, let db = DramaDatabase.open() else { return }
+        defer { sqlite3_close(db) }
+        DramaDatabase.execWrite(db, """
+        UPDATE drama_update_state
+           SET baseline_sort = MAX(baseline_sort, ?)
+         WHERE site=? AND drama_id=?;
+        """, what: "update acknowledgeIfTracked \(site)#\(dramaID)") { stmt in
+            sqlite3_bind_int(stmt, 1, Int32(sort))
+            DramaDatabase.bind(stmt, 2, site)
+            DramaDatabase.bind(stmt, 3, dramaID)
+        }
+        print("PLAYER_DBG [Update] acknowledgeIfTracked \(site)#\(dramaID) sort=\(sort)")
     }
 
     /// 取消收藏：清掉该剧的更新状态，避免取消后残留的行与将来重新收藏的旧基线

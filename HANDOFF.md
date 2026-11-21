@@ -2,7 +2,7 @@
 
 > 给接手的 AI 编码代理：**先读 `AGENTS.md`**（硬性禁止 + 架构/日志/网络/并发约定，最高优先级）。本文只讲「做到哪了 / 还剩什么 / 怎么验」。**实现细节与防回归约束在 AGENTS 与代码注释里，完整过程在 git 历史**，本文不重复每个 build 日志。
 > 
-> 最后更新：2026-11-21 · 全屏播放器 UI/手势对齐咪咕 + 音量手势设置与下载保留期配置已完成代码、待真机验证（见 §2 最新条）· 剧集页本剧下载管理 + 播放器「更多」自定义 popup 已完成代码、待真机手势验证 · 文档已按代码全量校准（2026-11-21）· 此前 30 个验证点 82 处已全部销账（用户逐一确认通过）· `feat/drama-page-paper` 已合并至 `main`，后续修复直接在 `main` 上提交 · 基准提交见 `git log -1`
+> 最后更新：2026-11-21 · 全屏播放器 UI/手势对齐咪咕 + 音量手势设置与下载保留期配置已完成代码、待真机验证（见 §2 最新条）· 剧集页本剧下载管理 + 播放器「更多」自定义 popup + 竖屏播放页修订已完成代码、待真机验证 · 文档已按代码全量校准（2026-11-21）· 此前 30 个验证点 82 处已全部销账（用户逐一确认通过）· `feat/drama-page-paper` 已合并至 `main`，后续修复直接在 `main` 上提交 · 基准提交见 `git log -1`
 
 ## 1. 项目一览
 
@@ -31,9 +31,19 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
   ⑥ `DramaAPI.apiPost` 请求回调开头调 `finishTasksAndInvalidate()`，避免 ephemeral session 持有 delegate 到 App 退出。
 - 验证：Release build + analyze 通过；`coretest --library`（含新增 PARSE 断言）与 `deduptest` 5/5 全通过；畸形 BYTERANGE 最小复现退出码 133 → 0。
 
+### 已完成代码、待真机验证（2026-11-21：竖屏播放页 / 更新提示修订）
+
+- **全屏长按 2x 提示**：`PlayerFullscreenControlsView.fastForwardPill`（黑 0.55 胶囊 + 金字）随 `isFastForwarding` 显隐，与竖屏 `fastForwardCapsule` 同语义。
+- **竖屏简介**：剧名下方改为真实简介（`episode.caption`），默认 2 行、超出可展开到 4 行；删除「从第 1 集开始看」「热评」样张文案。
+- **清屏按钮**：新增 `OverlayCleanScreenGlyph`，未清屏两枚箭头相对（向内）、清屏中朝外；不再只靠变金。
+- **清屏进度**：清屏隐藏完整 HUD（无时间 label/圆点），改 2pt 细线，复用横屏 `miniProgressTrack` 口径；完整进度条/细线底边贴 `videoDisplayBottomY`（横屏片源 fit 后真实画面底边，竖屏 fill 为 770），不再写死 751/731。
+- **翻页门槛**：`scrollViewWillEndDragging` 位移阈值 15%→28%、速度 0.3→0.6，轻拖/手抖回弹。
+- **更新提示**：海报卡描边朱砂红→`paperGold` 金；剧集格（主屏 + 管理网格）左上角加金底「新」；进剧集页/刷新不再自动抬 baseline，只有实际播放更新集或点收藏才抬（`DramaUpdateStore.acknowledgeIfTracked` 只更新已有状态行）。
+- **验证**：Debug/Release 构建通过、Analyze 通过；竖屏简介、清屏细线（贴画面底边）、全屏 2x 胶囊、金「新」角标截图已检查；真机需验证简介展开、清屏按钮、翻页手感与播放后金边消失。
+
 ### 已完成代码、待真机验证（2026-11-20：更新红边 + 旧集自动清理）
 
-- **收藏更新提示改红边**：`PosterCardModel.showsUpdateBorder` 替换 `showsUpdateDot`，整卡描边从 0.5pt `paperRule` 换成 1.5pt `paperCinnabar` 朱砂细边；封面角红点移除。纸本单轨 token 不变，模拟器定帧截图已确认外观。
+- **收藏更新提示**：`PosterCardModel.showsUpdateBorder` 替换 `showsUpdateDot`，整卡描边从 0.5pt `paperRule` 换成 1.5pt `paperGold` 金细边（2026-11-21 用户反馈朱砂红不明显后由红改金）；封面角红点移除。
 - **启动清理旧集**：新增 `Downloads/StaleDownloadService.swift`，后台扫描「超过设置保留期 + 从未播放（无进度、未点赞/收藏）」的已下载集（默认 15 天，可在设置调整或关闭）；主线程由 `DownloadManager.removeStaleDownloads` 调既有 `deleteTasks(ids:)` 一次删文件 / 任务 / 行为数据。样张参数（`-dramaPreview` / `-playerPreview` / `-downloadsSeries`）跳过。冒烟：20 天未播集候选 1，落一次播放进度后候选 0。
 
 ### 已完成代码、待真机验证（2026-11-21：播放器无声修复）
@@ -93,8 +103,8 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
   - 数据：`DramaDatabase` v4 新增 `drama_update_state`（`baseline_sort` = 用户已确认集号、`latest_sort` = 线上集号、`checked_at` / `fail_count`）；红点 = `latest > baseline` 现算，不落列。逻辑在 `Drama/DramaUpdateStore.swift`（读写）+ `Drama/DramaUpdateChecker.swift`（编排）。
   - 时机：`App.swift` 冷启动 `onAppear` + `scenePhase == .active`，**每次进 App / 回前台都查**，靠 `running` 在飞标志吸收冷启动双触发，单轮最多 30 部、串行 + 200~500ms 抖动；单剧失败 6/24/72h 退避，连续两次连接层失败中止本轮；样张模式（`-dramaPreview` / `-playerPreview`）零网络。
   - 边界：**只查收藏**；**只读不写 `drama_cache`**（批量接口偶发半截集列表，走 `saveInfo` 会删掉本地已下载集）；已完结剧跳过（沿用追更口径）。
-  - 「已读」：进剧集页（缓存展示 / revalidate 成功 / 手动刷新成功）与点收藏时抬 `baseline`；取消收藏删状态行；`ProfileViewModel` 收藏分类批量读状态，`PosterCardModel.showsUpdateBorder` 在卡片外沿画朱砂细边。
-  - 验收锚点：`PLAYER_DBG [Update]` 全链路日志（round begin / request / success / failure / backoff / abort / round end / acknowledge）；红点出现与进页消失需真机（要真实站点收藏）。
+  - 「已读」（2026-11-21 修订）：进剧集页/刷新只读状态、**不再自动抬 baseline**；只有实际播放更新集或点收藏时才抬；取消收藏删状态行；`ProfileViewModel` 收藏分类批量读状态，`PosterCardModel.showsUpdateBorder` 画金色细边。
+  - 验收锚点：`PLAYER_DBG [Update]` 全链路日志（round begin / request / success / failure / backoff / abort / round end / acknowledge）；金边出现、进页保留、播放更新集后才消失需真机（要真实站点收藏）。
 
 ### 已完成代码、待真机验证（2026-11-16 本批：审查第一批 + 手势 A 档）
 

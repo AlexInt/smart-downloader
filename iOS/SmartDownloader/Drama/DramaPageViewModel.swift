@@ -25,6 +25,10 @@ final class DramaPageViewModel: ObservableObject {
     @Published private(set) var loadErrorDetail: String?
     @Published private(set) var info: DramaInfo?
     @Published private(set) var downloadedSorts: Set<Int> = []
+    /// 收藏更新状态：baseline = 用户已确认/看过的集号，latest = 线上集号。
+    /// 进页只读不清；只有真正播放了更新集才抬高 baseline（2026-11-21 用户要求）。
+    @Published private(set) var updateBaseline = 0
+    @Published private(set) var updateLatest: Int?
     /// 未下载集的勾选状态（集 id 维度）；只经 tapEpisode / selectAll / clearSelection 修改
     @Published private(set) var selected: Set<Int> = []
     /// 管理模式（`DramaEpisodeManagerSheet`）的勾选集合，与内联展开的 `selected` 分开：
@@ -134,6 +138,7 @@ final class DramaPageViewModel: ObservableObject {
         self.target = target
         self.manager = manager
         isFavorite = favorites.isFavorite(site: target.site, dramaID: target.dramaID)
+        refreshUpdateState()
         // 每次进剧集页都重抓一次详情（整包落库）：清掉进程内去重标记，
         // 同一次访问内的重复触发仍由 hasHarvestedThisVisit 挡住
         DramaMetaHarvester.harvestedKeys.remove(target.id)
@@ -159,6 +164,11 @@ final class DramaPageViewModel: ObservableObject {
         tags = "都市 逆袭 已完结"
         downloadedSorts = [2, 8]
         selectedSort = 1
+        if DramaDebugFlags.updatePreview {
+            isFavorite = true
+            updateBaseline = 8
+            updateLatest = 12
+        }
         // 「选中 + 下载」叠加态定帧（`-dramaRingPreview active|done`）：模拟器点不了格子、
         // 也造不出真实的下载进度，而这条叠加态的环色（朱砂底上必须是纸白）只能看屏幕验收。
         // active = 塞一个假任务让 downloadPhase(1) 返回 .active(0.42)；done = 把第 1 集算作已下载
@@ -594,6 +604,7 @@ final class DramaPageViewModel: ObservableObject {
             // 取消收藏后状态行没有意义，留着还会和将来重新收藏的旧基线串味
             DramaUpdateStore.remove(site: target.site, dramaID: target.dramaID)
         }
+        refreshUpdateState()
         AppHaptics.light()   // 收藏切换：动作确认（行业惯例）
         showToast(isFavorite ? "已加入收藏" : "已取消收藏")
     }
@@ -873,7 +884,7 @@ final class DramaPageViewModel: ObservableObject {
            let info = DramaCache.dramaInfo(from: entry) {
             self.info = info
             fromCache = true
-            acknowledgeUpdates(seen: info)
+            refreshUpdateState()
             applyLibraryState(for: info)
             harvestIfNeeded()
             revalidateIfNeeded()
@@ -883,13 +894,34 @@ final class DramaPageViewModel: ObservableObject {
         fetchAndCache()
     }
 
-    /// 收藏更新提示的「已读」回执：用户进了剧集页并看到集列表，就把 baseline 抬到
-    /// 当前看到的集号。缓存分支先抬到缓存集号（可能仍低于线上），revalidate 成功后
-    /// 再抬到线上最新——红点在这两步之间只会缩短、不会误清。
-    private func acknowledgeUpdates(seen info: DramaInfo) {
-        guard favorites.isFavorite(site: target.site, dramaID: target.dramaID),
-              let latest = info.episodes.map(\.sort).max() else { return }
-        DramaUpdateStore.acknowledge(site: target.site, dramaID: target.dramaID, sort: latest)
+    /// 读取收藏更新状态：进页/刷新只读，不再自动把 baseline 抬到最新。
+    /// 用户实际播放了某一集后，`acknowledgeUpdate(seen:)` 才把它抬到该集号。
+    func refreshUpdateState() {
+        guard isFavorite else {
+            updateBaseline = 0
+            updateLatest = nil
+            return
+        }
+        let key = "\(target.site)#\(target.dramaID)"
+        let state = DramaUpdateStore.states(for: [(target.site, target.dramaID)])[key]
+        let cacheMax = info?.episodes.map(\.sort).max() ?? 0
+        updateBaseline = state?.baselineSort ?? cacheMax
+        updateLatest = state?.latestSort
+        print("PLAYER_DBG [Update] page state baseline=\(updateBaseline) latest=\(updateLatest.map(String.init) ?? "nil")")
+    }
+
+    /// 某一集是否属于「未看过的更新集」：收藏剧 + latest > baseline + 该集号在区间内。
+    func hasEpisodeUpdate(sort: Int) -> Bool {
+        guard isFavorite, let latest = updateLatest else { return false }
+        return sort > updateBaseline && sort <= latest
+    }
+
+    /// 真正播放了某一集：把已读基线抬到该集号（只升不降），更新角标随播放逐步消失。
+    private func acknowledgeUpdate(seen sort: Int) {
+        guard sort > 0, isFavorite, sort > updateBaseline else { return }
+        DramaUpdateStore.acknowledge(site: target.site, dramaID: target.dramaID, sort: sort)
+        updateBaseline = sort
+        print("PLAYER_DBG [Update] page acknowledge sort=\(sort) baseline=\(updateBaseline)")
     }
 
     /// SWR 后台对账：进页即用缓存展示，同时拉下载接口（集列表/可播标记/剧名）——
@@ -912,8 +944,8 @@ final class DramaPageViewModel: ObservableObject {
                 // 归一化：把本地下载状态并进 fresh，对比才是「远端是否真的有变化」
                 //（fresh 自接口来，downloaded/folder 恒为空，不并集则每次都假 diff）
                 let merged = self.mergedWithLocalState(fresh)
-                // 已读回执：不管有没有集数变化，用户此刻已经看到最新列表
-                self.acknowledgeUpdates(seen: merged)
+                // 只刷新更新状态，不自动回执：用户还没看新集时红边/「新」标记要保留
+                self.refreshUpdateState()
                 guard merged != self.info else {
                     print("PLAYER_DBG [Entry] revalidate NO-DIFF episodes=\(fresh.episodes.count)")
                     return
@@ -990,8 +1022,8 @@ final class DramaPageViewModel: ObservableObject {
                 self.fromCache = false
                 self.lastRevalidatedAt = Date()   // 刚与服务器对过账，同实例 60s 内不再重复拉
                 DramaCache.saveInfo(site: self.target.site, dramaID: self.target.dramaID, info: info)
-                // 已读回执：本页展示的列表已经是最新，收藏红点应当消失
-                self.acknowledgeUpdates(seen: info)
+                // 只刷新更新状态，不自动回执（同上）
+                self.refreshUpdateState()
                 self.applyLibraryState(for: info)
                 self.refreshRecommendations()
                 self.harvestIfNeeded(force: forceHarvest)
@@ -1127,6 +1159,7 @@ final class DramaPageViewModel: ObservableObject {
             print("PLAYER_DBG [Entry] playDownloaded ABORT reason=infoNil ep=\(ep.sort)")
             return
         }
+        acknowledgeUpdate(seen: ep.sort)
         let intro = DramaCache.load(site: target.site, dramaID: target.dramaID)?.intro
         print("PLAYER_DBG [Entry] playDownloaded ep=\(ep.sort) series=\(info.name) knownSorts=\(info.episodes.count) site=\(target.site) dramaID=\(target.dramaID) intro=\(intro == nil ? "nil" : "yes")")
         playbackRequest = ImmersivePlaybackRequest(

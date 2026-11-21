@@ -73,6 +73,8 @@ extension DWColor {
     static let paperIcon     = Color(hex: "#5A5F60")
     /// 朱砂（选中短线 / 选中胶囊态语义色）
     static let paperCinnabar = Color(hex: "#A05243")
+    /// 剧集更新提示金（纸本上比朱砂更醒目；不要与失败红混用）
+    static let paperGold     = Color(hex: "#B8892F")
     /// 胶囊选中底
     static let paperChipSel  = Color(hex: "#E2DED5")
     /// 胶囊未选底
@@ -180,6 +182,8 @@ enum DWUIColor {
     static let overlayInkSub      = UIColor(hex: "#C4C7C3")
     /// 朱砂（当前点 / 已播段 / 选中态，镜像 DWColor.overlayCinnabar）
     static let overlayCinnabar    = UIColor(hex: "#A05243")
+    /// 金（长按 2x 提示等叠层强调，镜像 DWColor.gold）
+    static let overlayGold        = UIColor(hex: "#F5C451")
     /// 未播轨道（镜像 DWColor.overlayTrack）
     static let overlayTrack       = UIColor(hex: "#E8E6DF")
     /// 半透明圆角方钮底（画布 22:31 #8C9190 @0.42，镜像 DWColor.overlayButton）

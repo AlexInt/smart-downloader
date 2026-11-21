@@ -246,6 +246,7 @@ cd iOS && xcodebuild -project SmartDownloader.xcodeproj -scheme SmartDownloader 
 | `-refreshAuto` | 启动 2s 后自动跑一遍刷新，验证「刷新 → 已更新 → 收起」会不会自己走回来 |
 | `-archiveExpandedPreview` | 剧集页档案区展开定帧（默认折叠；模拟器点不了，用它看展开态高度预算） |
 | `-dramaFailurePreview` | 配合 `-dramaPreview`：注入两条失败任务（第 5/9 集），验收选集区失败条与面板失败行 |
+| `-dramaUpdatePreview` | 配合 `-dramaPreview`：注入「已收藏 + baseline 8 / latest 12」，验收选集格金「新」角标 |
 | `-dramaManagerPreview` | 配合 `-dramaPreview`：直接打开「管理选集」面板（全剧集勾选） |
 | `-dramaManagerFocusFailures` | 配合上一条：预选失败集，看「重试」可用态 |
 | `-dramaManagerSelectPreview` | 配合 `-dramaManagerPreview`：预选两集已下载 + 两集失败，看删除/重试按钮与选中样式 |
@@ -256,6 +257,8 @@ cd iOS && xcodebuild -project SmartDownloader.xcodeproj -scheme SmartDownloader 
 | `-downloadsSeries <剧名>` | 下载页启动即推入该剧详情（模拟器点不了海报卡；验证同集去重后「一集只有一行」） |
 | `-playerLocked` | 配合 `-playerPreview -playerFullscreen -playerPinControls`：进全屏后直接置锁定态，只剩解锁钮（看锁定视觉与控件收起） |
 | `-playerMoreMenu` | 配合 `-playerPreview`（竖屏）或 `-playerPreview -playerFullscreen`（横屏）：直接打开自定义「更多」popup |
+| `-playerFastForward` | 配合 `-playerPreview`（竖屏）或 `-playerPreview -playerFullscreen`（横屏）：直接进长按 2x 态，验提示胶囊 |
+| `-playerIntroPreview` | 配合 `-playerPreview`：注入长简介，验竖屏剧名下的展开/收起 |
 | `-playerPaused` | 配合 `-playerPreview [-playerFullscreen]`：进页后立刻暂停，用于截「播放三角」那一态（默认片源在播 = 暂停双竖条） |
 | `-playerFreezePreview` | 配合 `-playerPreview -playerFullscreen`：进页 10s 后手动挂一次切集冻帧（6s 看门狗自动放掉）。模拟器切不了集，用它验证冻帧层在全屏容器里铺得对不对：间隔 2s 截两张、`diffimg` 比画面区应 0.000%（挂冻帧）/ 5%+（正常播放） |
 

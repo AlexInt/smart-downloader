@@ -31,6 +31,12 @@ enum PlayerPreviewFlags {
     /// `-playerMoreMenu`：竖屏/全屏直接打开「更多」自定义 popup（模拟器点不了三点点）
     static var moreMenu: Bool { args.contains("-playerMoreMenu") }
 
+    /// `-playerFastForward`：直接进 2x 长按态，验收横屏/竖屏提示
+    static var fastForward: Bool { args.contains("-playerFastForward") }
+
+    /// `-playerIntroPreview`：注入一段长简介，验收竖屏剧名下的展开/收起
+    static var introPreview: Bool { args.contains("-playerIntroPreview") }
+
     /// `-playerFullscreen`：进页后自动转横进全屏
     static var fullscreen: Bool { args.contains("-playerFullscreen") }
 
@@ -69,7 +75,9 @@ enum PlayerPreviewFlags {
 /// 样张拉起的播放请求：三集真片源，从第 1 集起播
 func makePreviewPlaybackRequest() -> ImmersivePlaybackRequest {
     ImmersivePlaybackRequest(seriesName: PlayerPreviewFlags.seriesName,
-                             intro: nil,
+                             intro: PlayerPreviewFlags.introPreview
+                                ? "一场突如其来的海难，把所有人困在荒岛。资源有限、规则失效，被排挤的人反而成了唯一看清局势的人。他带着三个人离开人群，走了一条谁都不敢走的路。"
+                                : nil,
                              startSort: PlayerPreviewFlags.startSort,
                              knownSorts: PlayerPreviewFlags.noKnownSorts ? [] : [1, 2, 3])
 }

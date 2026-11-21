@@ -396,6 +396,11 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
                     self.controls?.debugOpenMoreMenu()
                 }
             }
+            if PlayerPreviewFlags.fastForward {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    self.playback.beginFastForward()
+                }
+            }
             #endif
         })
         if playback.videoPixelSize.width > 0 {

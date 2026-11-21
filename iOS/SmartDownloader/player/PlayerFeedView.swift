@@ -138,6 +138,11 @@ struct PlayerFeedView: View {
                     showMoreMenu = true
                 }
             }
+            if PlayerPreviewFlags.fastForward, !PlayerPreviewFlags.fullscreen {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+                    vm.playback.beginFastForward()
+                }
+            }
         }
         // 全屏必须等 isReady：enterFullscreen 内部会拦「未就绪 + 竖屏片源」
         .onReceive(vm.playback.$isReady.removeDuplicates()) { ready in

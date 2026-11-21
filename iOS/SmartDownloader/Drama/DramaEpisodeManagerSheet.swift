@@ -132,10 +132,12 @@ struct DramaEpisodeManagerSheet: View {
                                 phase: vm.downloadPhase(for: ep.sort),
                                 playable: ep.playable,
                                 selection: vm.isManagedSelected(ep) ? .check : .none,
+                                showsUpdate: vm.hasEpisodeUpdate(sort: ep.sort),
                                 size: CGSize(width: side, height: side))
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("第 \(ep.sort) 集，\(vm.episodeStatusText(for: ep.sort))，\(vm.episodeDetailText(for: ep.sort))")
+                        .accessibilityLabel("第 \(ep.sort) 集，\(vm.episodeStatusText(for: ep.sort))，\(vm.episodeDetailText(for: ep.sort))"
+                                            + (vm.hasEpisodeUpdate(sort: ep.sort) ? "，有更新" : ""))
                         .accessibilityAddTraits(vm.isManagedSelected(ep) ? [.isSelected] : [])
                     }
                 }

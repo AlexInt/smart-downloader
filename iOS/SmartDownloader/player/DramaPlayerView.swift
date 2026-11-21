@@ -1,4 +1,5 @@
 import SwiftUI
+import AVFoundation
 
 /// DramaWave · 分页播放列表里的单张卡片（中文版 / 墨本）
 ///
@@ -50,6 +51,8 @@ struct DramaPlayerView: View {
 
     /// 抬手时吞松手误触；未起 2x 的触摸（快速滑动/普通点按）抬手不动作
     @State private var longPressOwnedTouch = false
+    /// 简介展开态（剧名下方；默认 2 行，点「展开」看更多）
+    @State private var introExpanded = false
     /// 相邻卡片（isActive=false）一律回落到静态稿面值：播放进度是当前集的共享状态，
     /// 邻卡若直接读会显示成「别人集的时间/进度」（待办 #3 状态显示隔离）
     private var timeText: String {
@@ -71,10 +74,20 @@ struct DramaPlayerView: View {
     private var showPauseGlyph: Bool {
         isActive && playback.isPlaying
     }
-    /// 进度 HUD 可见性：非清屏常驻；清屏下 seek 进行中（含松手 800ms 停留）或点按后 3s 内显示。
-    /// isActive 参与判定：isScrubbing 是当前集的共享状态，邻卡不跟着闪 HUD
+    /// 竖屏视频「真实画面底边」的画布 y：横屏片源 fit 时取 letterbox 后的画面底边，
+    /// 竖屏片源 fill 时为画面区底 770。进度条/清屏细线都贴这条边（2026-11-21 用户要求）。
+    private var videoDisplayBottomY: CGFloat {
+        let w = playback.videoPixelSize.width
+        let h = playback.videoPixelSize.height
+        guard w > 0, h > 0, playback.effectiveVideoGravity == .resizeAspect else { return 770 }
+        let imageH = min(770, 390 * h / w)
+        return (770 + imageH) / 2
+    }
+
+    /// 完整进度 HUD 可见性：非清屏常驻；清屏改用底部 2pt 细线（无时间 label）。
+    /// isActive 参与判定：邻卡不跟着闪 HUD
     private var isProgressVisible: Bool {
-        isActive && (!playback.isCleanScreen || playback.isScrubbing)
+        isActive && !playback.isCleanScreen
     }
     /// 瓣色：点亮点亮态用朱砂（点赞）/ 金色（收藏），与旧版一致
     private var likedTint: Color {
@@ -299,9 +312,13 @@ struct DramaPlayerView: View {
                 .transition(.opacity)
             }
 
-            // ── 进度 HUD：非清屏常驻；清屏下 seek 瞬态显示（松手停留 800ms 淡出） ──
+            // ── 进度 HUD：非清屏常驻；清屏换成底部细线（复用横屏 miniProgressTrack 的口径） ──
             if isEpisodeAvailable {
-                progressHud
+                if playback.isCleanScreen {
+                    cleanScreenProgressLine
+                } else {
+                    progressHud
+                }
             }
 
             // ── 顶部控件（返回/标题/倍速/更多）已抽离为 PlayerFeedView 的页面级悬浮
@@ -394,55 +411,86 @@ struct DramaPlayerView: View {
         .frame(width: 44, height: 150, alignment: .top)
     }
 
-    /// 左下信息（画布 2:123）：起始提示 11px → 剧名 19px 衬线 → 热评 11px，gap 9。
+    /// 左下信息（画布 2:123）：剧名 19px 衬线 → 可折叠简介 11px，gap 6。
+    /// 2026-11-21 用户要求：删掉样张文案「从第1集开始看」/「热评」，换成真实简介，
+    /// 默认两行，超出可展开（最多四行，仍落在 110pt 信息块内）。
     private var bottomInfoBlock: some View {
-        VStack(alignment: .leading, spacing: 9) {
-            // 起始提示（2:124「从第 1 集开始看」11px 纸白）
-            Text("从第 1 集开始看")
-                .font(DWFont.cn(11, .regular))
-                .foregroundStyle(DWColor.overlayInk)
-
-            // 剧名（2:125 19px Noto Serif SC Medium 纸白，单行）
+        VStack(alignment: .leading, spacing: 6) {
             Text(episode.title)
                 .font(DWFont.serif(19, .medium))
                 .foregroundStyle(DWColor.overlayInk)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
 
-            // 热评（2:126 11px 次级色）：本地数据没有热评时退回简介，再没有就整行不占位
-            if let caption = episode.caption ?? episode.tags {
-                Text("热评  \(caption)")
-                    .font(DWFont.cn(11, .regular))
-                    .foregroundStyle(DWColor.overlayInkSub)
-                    .lineLimit(1)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .allowsHitTesting(false)
+            if let intro = episode.caption ?? episode.tags, !intro.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(intro)
+                        .font(DWFont.cn(11, .regular))
+                        .foregroundStyle(DWColor.overlayInkSub)
+                        .lineSpacing(3)
+                        .lineLimit(introExpanded ? 4 : 2)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                    if intro.count > 32 {
+                        Button {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                introExpanded.toggle()
+                            }
+                        } label: {
+                            HStack(spacing: 2) {
+                                Text(introExpanded ? "收起" : "展开")
+                                OverlayChevronGlyph(size: 8,
+                                                    color: DWColor.overlayInkSub,
+                                                    pointsUp: introExpanded)
+                            }
+                            .font(DWFont.cn(10, .medium))
+                            .foregroundStyle(DWColor.overlayInkSub)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(introExpanded ? "收起简介" : "展开简介")
+                    }
+                }
             }
         }
         .frame(width: 290, alignment: .leading)
     }
 
-    /// 进度条 + 时间（画布 2:127 / 2:129）：满宽 390×2 @(0,751) 轨道 + 已播段 +
-    /// 朱砂 8×8 当前点（点垂直居中在轨道上：y 751-3=748，8 高 → 748+4=752 中点对齐 752）。
-    /// 清屏下瞬态出现：seek 拖动时进度跟随手指（抬手 800ms 淡出），点按暂停/播放也展示（3s 无操作淡出）。
+    /// 清屏态细进度线：与横屏 `miniProgressTrack` 同口径（2pt、轨道 0.30、无圆点/时间 label），
+    /// 底边贴真实画面底边 `videoDisplayBottomY`，seek 预览时跟随 `progressValue`。
+    private var cleanScreenProgressLine: some View {
+        ZStack(alignment: .topLeading) {
+            RoundedRectangle(cornerRadius: 1)
+                .fill(DWColor.overlayTrack.opacity(0.30))
+            RoundedRectangle(cornerRadius: 1)
+                .fill(DWColor.overlayTrack)
+                .frame(width: 390 * progressValue, height: 2, alignment: .leading)
+        }
+        .frame(width: 390, height: 2, alignment: .leading)
+        .designFrame(0, videoDisplayBottomY - 2, 390, 2)
+        .opacity(isActive && playback.isCleanScreen ? 1 : 0)
+        .allowsHitTesting(false)
+    }
+
     @ViewBuilder
     private var progressHud: some View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 1)
                 .fill(DWColor.overlayTrack.opacity(0.30))
-                .designFrame(0, 751, 390, 2)
+                .designFrame(0, videoDisplayBottomY - 2, 390, 2)
                 .allowsHitTesting(false)
 
             RoundedRectangle(cornerRadius: 1)
                 .fill(DWColor.overlayTrack)
-                .designFrame(0, 751, 390 * progressValue, 2)
+                .designFrame(0, videoDisplayBottomY - 2, 390 * progressValue, 2)
                 .allowsHitTesting(false)
 
             // 朱砂当前点 8×8 r4：跟着已播段末端走（画布是 116 处，即 118/390 的进度位置）
             Circle()
                 .fill(DWColor.overlayCinnabar)
                 .frame(width: 8, height: 8)
-                .position(x: 390 * progressValue, y: 752)
+                .position(x: 390 * progressValue, y: videoDisplayBottomY - 1)
                 .allowsHitTesting(false)
 
             // 时间行（2026-11-15 用户要求「播放时长与剧集长度移到进度条上部」）：
@@ -452,13 +500,13 @@ struct DramaPlayerView: View {
             Text(timeText)
                 .font(DWFont.en(11, .medium))
                 .foregroundStyle(DWColor.overlayInkSub)
-                .designFrame(20, 731, 60, 14, alignment: .leading)
+                .designFrame(20, videoDisplayBottomY - 20, 60, 14, alignment: .leading)
                 .allowsHitTesting(false)
 
             Text(durationText)
                 .font(DWFont.en(11, .medium))
                 .foregroundStyle(DWColor.overlayInkSub)
-                .designFrame(310, 731, 60, 14, alignment: .trailing)
+                .designFrame(310, videoDisplayBottomY - 20, 60, 14, alignment: .trailing)
                 .allowsHitTesting(false)
 
             // 拖动预览气泡（2026-11-16 手势 A 档）：松手才 seek（行业全如此），
@@ -472,7 +520,7 @@ struct DramaPlayerView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(Capsule().fill(Color.black.opacity(0.55)))
-                    .position(x: min(max(390 * progressValue, 45), 345), y: 712)
+                    .position(x: min(max(390 * progressValue, 45), 345), y: videoDisplayBottomY - 39)
                     .allowsHitTesting(false)
             }
         }
@@ -502,17 +550,16 @@ struct DramaPlayerView: View {
         .accessibilityLabel(playback.isPlaying ? "暂停" : "播放")
     }
 
-    /// 清屏（用户要求放右下角）：图标沿用原「画面适配」那枚（`OverlayFitGlyph`，描边方 +
-    /// 两枚角标）——2026-11-15 用户拍板「画面适配的 icon 就是新的清屏 icon」。
-    /// 清屏中图标转金（与点赞/收藏同一「点亮即金」语义），不再画 45° 斜线。
-    /// `videoFitMode` 偏好与 `cycleVideoGravity()` 仍留在 VM（gravity 仍按片源方向自动定），
-    /// 只是不再有手动入口
+    /// 清屏（用户要求放右下角）：2026-11-21 改为「箭头方向」表达状态——
+    /// 未清屏两枚箭头相对（向内，进入清屏），清屏中箭头朝外（还原界面）；不再只靠变金。
     private var cleanScreenButton: some View {
         Button {
             guard isActive else { return }
             playback.isCleanScreen.toggle()
         } label: {
-            OverlayFitGlyph(size: 24, color: playback.isCleanScreen ? DWColor.gold : .white)
+            OverlayCleanScreenGlyph(size: 24,
+                                    color: .white,
+                                    isCleanScreen: playback.isCleanScreen)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

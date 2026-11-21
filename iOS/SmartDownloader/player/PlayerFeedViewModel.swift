@@ -125,6 +125,12 @@ final class PlayerFeedViewModel: ObservableObject {
             print("PLAYER_DBG [VM] pageSettled NO SLOT sort=\(sort)")
             return
         }
+        // 真正开始播放这一集才算「看过」：抬高收藏更新基线（只更新已存在的状态行）
+        if slot.isAvailable, let target = playbackTarget {
+            DramaUpdateStore.acknowledgeIfTracked(site: target.site,
+                                                  dramaID: target.dramaID,
+                                                  sort: sort)
+        }
         settleGeneration += 1
         let generation = settleGeneration
         queue?.select(sort: sort)

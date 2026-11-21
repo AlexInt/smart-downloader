@@ -20,7 +20,8 @@ struct DramaNativePage: View {
             .navigationDestination(item: $vm.recommendedTarget) { target in
                 DramaNativePage(target: target, manager: manager)
             }
-            .fullScreenCover(item: $vm.playbackRequest) { request in
+            .fullScreenCover(item: $vm.playbackRequest,
+                             onDismiss: { vm.refreshUpdateState() }) { request in
                 DramaPlayerContainer(request: request, manager: manager,
                                      onClose: { vm.playbackRequest = nil })
             }

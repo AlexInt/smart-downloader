@@ -87,6 +87,10 @@ final class PlayerFullscreenControlsView: UIView {
     private let adjustPill = UIView()
     private let adjustLabel = UILabel()
     private var adjustHideWork: DispatchWorkItem?
+    /// 长按 2x 提示（与竖屏 fastForwardCapsule 同语义；独立于控件显隐）
+    private let fastForwardPill = UIView()
+    private let fastForwardIcon = UIImageView()
+    private let fastForwardLabel = UILabel()
 
     // MARK: 压暗
     private let topScrim = CAGradientLayer()
@@ -292,6 +296,34 @@ final class PlayerFullscreenControlsView: UIView {
         adjustLabel.lineBreakMode = .byClipping
         adjustPill.addSubview(adjustLabel)
 
+        // 长按 2x 提示：黑 0.55 胶囊 + 金字，和竖屏 fastForwardCapsule 同一套语义
+        fastForwardPill.backgroundColor = UIColor.black.withAlphaComponent(0.55)
+        fastForwardPill.layer.cornerRadius = 17
+        fastForwardPill.layer.masksToBounds = true
+        fastForwardPill.isUserInteractionEnabled = false
+        fastForwardPill.alpha = 0
+        fastForwardIcon.image = UIImage(systemName: "forward.fill")
+        fastForwardIcon.tintColor = DWUIColor.overlayGold
+        fastForwardIcon.contentMode = .scaleAspectFit
+        fastForwardIcon.translatesAutoresizingMaskIntoConstraints = false
+        fastForwardIcon.widthAnchor.constraint(equalToConstant: 13).isActive = true
+        fastForwardIcon.heightAnchor.constraint(equalToConstant: 13).isActive = true
+        fastForwardLabel.text = "2× 倍速播放"
+        fastForwardLabel.font = Self.sansFont(13, weight: .semibold)
+        fastForwardLabel.textColor = DWUIColor.overlayGold
+        fastForwardLabel.lineBreakMode = .byClipping
+        let ffStack = UIStackView(arrangedSubviews: [fastForwardIcon, fastForwardLabel])
+        ffStack.axis = .horizontal
+        ffStack.spacing = 6
+        ffStack.alignment = .center
+        ffStack.translatesAutoresizingMaskIntoConstraints = false
+        fastForwardPill.addSubview(ffStack)
+        NSLayoutConstraint.activate([
+            ffStack.centerXAnchor.constraint(equalTo: fastForwardPill.centerXAnchor),
+            ffStack.centerYAnchor.constraint(equalTo: fastForwardPill.centerYAnchor),
+        ])
+        addSubview(fastForwardPill)
+
         // 点赞（画布 22:49：心形 18；数字已按用户要求移除，只记本地状态不报数）
         likeButton.addTarget(self, action: #selector(likeTapped), for: .touchUpInside)
         likeButton.addSubview(likeGlyph)
@@ -371,6 +403,16 @@ final class PlayerFullscreenControlsView: UIView {
             .removeDuplicates()
             .sink { [weak self] muted in
                 self?.volumeGlyph.isMuted = muted
+            }
+            .store(in: &cancellables)
+        playback.$isFastForwarding
+            .removeDuplicates()
+            .sink { [weak self] active in
+                guard let self else { return }
+                UIView.animate(withDuration: 0.1) {
+                    self.fastForwardPill.alpha = active ? 1 : 0
+                }
+                print("PLAYER_DBG [Fullscreen] fastForward pill active=\(active)")
             }
             .store(in: &cancellables)
         // 点赞 / 收藏点亮：朱砂（与竖屏同一语义色）
@@ -748,6 +790,11 @@ final class PlayerFullscreenControlsView: UIView {
         adjustLabel.font = Self.sansFont(12 * s, weight: .regular)
         previewBubble.font = Self.monoFont(11 * s)
         layoutAdjustPill(centerY: Y(100), pillH: 28 * s)
+        // 长按 2x 提示：竖屏画布 y300 在横屏短轴上按同一比例落到 y130
+        let ffW = 150 * s
+        let ffH = 34 * s
+        applyRectConstraints(CGRect(x: bounds.midX - ffW / 2, y: Y(130),
+                                    width: ffW, height: ffH), for: fastForwardPill)
 
         // 点赞 / 收藏：只留图标（数字已移除）。左缘钉 X(edge)；
         // 点赞 × M.actionIconScale，收藏再 ×1.2（星形墨迹天生偏小）

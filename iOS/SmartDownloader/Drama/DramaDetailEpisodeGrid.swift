@@ -222,7 +222,8 @@ struct DramaDetailEpisodeGrid {
                 sort: ep.sort,
                 phase: phase,
                 playable: ep.playable,
-                selection: isSelected ? .fill : .none)
+                selection: isSelected ? .fill : .none,
+                showsUpdate: vm.hasEpisodeUpdate(sort: ep.sort))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -256,7 +257,8 @@ struct DramaDetailEpisodeGrid {
             }
         }
         .accessibilityLabel("第 \(ep.sort) 集")
-        .accessibilityValue(vm.episodeStatusText(for: ep.sort))
+        .accessibilityValue(vm.episodeStatusText(for: ep.sort)
+                            + (vm.hasEpisodeUpdate(sort: ep.sort) ? "，有更新" : ""))
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }
