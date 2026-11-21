@@ -111,7 +111,7 @@ View → ViewModel → Service → 系统能力 / Model
 浏览/下载/我的/设置/剧集详情五页已全部宣纸底纸本视觉，深色墨本轨只残留播放页。**16 条完整约束（图标画布还原与像素 diff 验收 / 几何常量 / DWColor token 纪律 / 下拉刷新三态 / 海报墨块 / PosterGrid 等）→ 详见 `docs/agents/paper-visual.md`（改任何视觉前必读）**。三条承重规则常驻：
 
 1. **栏底恒为纸**：MainTabBar 无 `forcePaper`/`colorScheme` 双轨；页面色值全是写死的十六进制。不要再加回双轨，也不要在 Scene 层加 `preferredColorScheme(.light)`（会连带变浅播放页等墨本页面）。
-2. **纸底统一上提到 App 容器**（App.swift 一次 `.background(DWColor.paper.ignoresSafeArea())`）；各页不要自己 `ignoresSafeArea()` 铺纸底——会连**顶部**安全区一起吃掉，底边溢出到 tab bar 后面。
+2. **纸底统一上提到 App 容器**（App.swift 一次 `.background(DWColor.paper.ignoresSafeArea())`）；页面允许把纸色写在 `.background(DWColor.paper.ignoresSafeArea())` 里（下载/我的/设置/剧集页现状都这样），**但不要把 `.ignoresSafeArea()` 直接挂在页面内容容器/根视图上**——那会连**顶部**安全区一起吃掉，根视图多拿一个状态栏高度、底边溢出到 tab bar 后面（浏览页底部工具条曾整行被盖）。
 3. **【承重规则】`safeAreaInset` 的 62pt 不会传下来**：自定义 tab bar 走 App 层 safeAreaInset，系统只把它自带的 34pt 底部安全区算进内容区，栏本身 62pt 实高不传给任何页面。任何带底部内容的全屏页必须显式 `.safeAreaPadding(.bottom, MainTab.barReservedHeight)`（下载/我的/浏览三处已有，新增页面一律先加这句）。
 
 ### 布局缩放与机型适配（2026-11-16 成文；缘起：用户对「designFrame 不考虑其他设备」的担忧）
