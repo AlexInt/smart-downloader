@@ -479,6 +479,7 @@ iOS/
 │   │   ├── PosterGrid.swift         #   纸本海报卡+网格（详情推荐/我的/下载页三处共用）
 │   │   ├── PaperProgressBar.swift   #   2pt 纸本进度条（下载页行/剧集管理共用）
 │   │   ├── HalfSheet.swift          #   半屏 sheet 统一容器/标题/关闭/主题
+│   │   ├── PaperEpisodeCell.swift   #   纸本选集格（主屏/管理网格共用）
 │   │   └── ToastView.swift          #   通用 toast
 │   ├── Drama/                       # 剧集域（详情页 + 站点数据）
 │   │   ├── DramaAPI.swift           #   站点接口（详情/下载链接，含加密参数）

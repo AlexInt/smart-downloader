@@ -1,18 +1,7 @@
 import SwiftUI
 
 // 内容组 / 选集区——从 DramaDetailView.swift 逐字搬出（纯搬移，逻辑零改动）：
-// vm / motion / descShift 以入参传入；共用配色 cellBackground / cellForeground 仍在主文件
-//（「// MARK: - 共用配色」），以同名函数入参传入，调用点逐字保留。
-
-struct CellColorFn {
-    /// Swift 函数值不能带实参标签，用 callAsFunction 让搬移后的调用点
-    /// （`cellBackground(isSelected:…)`）与主文件同名方法的签名逐字一致。
-    let f: (Bool, Bool, Bool) -> Color
-
-    func callAsFunction(isSelected: Bool, isDownloaded: Bool, playable: Bool) -> Color {
-        f(isSelected, isDownloaded, playable)
-    }
-}
+// vm / motion / descShift 以入参传入；格子视觉统一走 Components/PaperEpisodeCell。
 
 struct DramaDetailEpisodeGrid {
     let vm: DramaPageViewModel
@@ -20,8 +9,6 @@ struct DramaDetailEpisodeGrid {
     let motion: Animation?
     /// 简介展开位移：设计稿 --desc-shift，唯一驱动内容组 translateY（主文件同名只读属性传入）
     let descShift: CGFloat
-    let cellBackground: CellColorFn
-    let cellForeground: CellColorFn
 
     // MARK: ④ 内容组（唯一位移 translateY(--desc-shift)）
 
@@ -224,55 +211,19 @@ struct DramaDetailEpisodeGrid {
         .frame(width: 350, height: DetailLayout.inlineToolbarHeight, alignment: .leading)
     }
 
-    /// 单个集格子：底色 = 可播性、边缘环 = 下载进度、选中红底优先。
-    /// 右下角小角标按设计稿 `.dl-play` / `.dl-todo`：已下载金色播放三角、未下载灰色下载箭头；
-    /// 下载中让位给金色环 + n/100，当前选中集不叠加角标与环（同 `[aria-checked=true]` 规则）。
+    /// 单个集格子：视觉统一走 `Components/PaperEpisodeCell`（剧集管理 grid 同一套）。
     private func episodeCellButton(_ ep: ApiDramaEpisode, multiSelect: Bool) -> some View {
         let isSelected = multiSelect ? vm.selected.contains(ep.id) : (vm.selectedSort == ep.sort)
-        let isDownloaded = vm.downloadedSorts.contains(ep.sort)
         let phase = vm.downloadPhase(for: ep.sort)
-        let isFailed: Bool = {
-            if case .failed = phase { return true }
-            return false
-        }()
         return Button {
             if multiSelect { vm.tapEpisode(ep) } else { vm.tapEpisodeDirect(ep) }
         } label: {
-            ZStack(alignment: .topLeading) {
-                VStack(spacing: 0) {
-                    Text("\(ep.sort)")
-                    if case .active(let progress) = phase {
-                        Text("\(Int(progress * 100))/100")
-                            .font(.system(size: 9, weight: .semibold).monospacedDigit())
-                            // 选中格是朱砂底：数字必须转纸白，朱砂压朱砂就没了
-                            .foregroundStyle(isSelected ? DWColor.paper : DWColor.paperCinnabar)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                    }
-                }
-                .font(DWFont.en(13, .medium))
-                .frame(width: 50, height: 44, alignment: .center)
-
-                // 失败角标在选中态也要保留：朱砂底上换纸白/朱砂反相，用户仍能看出这一集失败。
-                if !isSelected || isFailed {
-                    episodeStatusBadge(phase: phase, playable: ep.playable, isSelected: isSelected)
-                        .designFrame(27, 23, 18, 18)
-                }
-            }
-            .frame(width: 50, height: 44)
-            .foregroundStyle(cellForeground(isSelected: isSelected,
-                                            isDownloaded: isDownloaded,
-                                            playable: ep.playable))
-            .background(cellBackground(isSelected: isSelected,
-                                       isDownloaded: isDownloaded,
-                                       playable: ep.playable))
-            .clipShape(RoundedRectangle(cornerRadius: 10))
-            .overlay {
-                // 选中态也要画环：用户 2026-11-15 拍板「选中 + 下载两种状态叠加时，
-                // 下载边缘进度颜色应该是白色的」——朱砂底上的墨环看不见，等于进度丢了
-                progressRing(phase, onCinnabar: isSelected)
-            }
-            .contentShape(Rectangle())
+            PaperEpisodeCell(
+                sort: ep.sort,
+                phase: phase,
+                playable: ep.playable,
+                selection: isSelected ? .fill : .none)
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .contextMenu {
@@ -307,85 +258,5 @@ struct DramaDetailEpisodeGrid {
         .accessibilityLabel("第 \(ep.sort) 集")
         .accessibilityValue(vm.episodeStatusText(for: ep.sort))
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
-    }
-
-    /// 设计稿右下角 18×18 状态角标（left 27 / top 23 相对 50×44 格子）。
-    /// 纸本轨：已下载 = 墨实心三角（= 纸上已落定），待下载 = 最弱的灰箭头；
-    /// downloading / queued / failed 不叠加。
-    @ViewBuilder
-    private func episodeStatusBadge(phase: EpisodeDownloadPhase,
-                                    playable: Bool,
-                                    isSelected: Bool) -> some View {
-        switch phase {
-        case .idle:
-            // 站点未开放（playable=false）不画下载箭头：否则会给出「可以下」的错误暗示
-            //（2026-11-21 管理面板落地时对齐文档「未开放 = 更淡且无箭头」）。
-            if playable {
-                VStack(spacing: 1) {
-                    Image(systemName: "arrow.down")
-                        .font(.system(size: 8, weight: .medium))
-                    Rectangle()
-                        .frame(width: 10, height: 1)
-                }
-                .foregroundStyle(DWColor.paperFaint)
-            }
-        case .done:
-            Path { p in
-                p.move(to: CGPoint(x: 3, y: 2))
-                p.addLine(to: CGPoint(x: 10, y: 6))
-                p.addLine(to: CGPoint(x: 3, y: 10))
-                p.closeSubpath()
-            }
-            .fill(DWColor.paperInk)
-            .frame(width: 12, height: 12)
-        case .failed:
-            // 2026-11-21 用户反馈「边缘红色很奇怪」：不再画整圈红边，改成右下角朱砂叹号角标。
-            // 选中格是朱砂底，角标反相成纸白底 + 朱砂叹号，失败语义不丢。
-            ZStack {
-                Circle()
-                    .fill(isSelected ? DWColor.paper : DWColor.paperCinnabar)
-                Text("!")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(isSelected ? DWColor.paperCinnabar : DWColor.paper)
-            }
-            .frame(width: 14, height: 14)
-        default:
-            EmptyView()
-        }
-    }
-
-    /// 剧集按钮边缘进度环。纸本轨一套三档：轨道用最淡的纸线、进度用墨
-    /// （与下载页 `PaperProgressBar` 的 轨道 #C4C7C3 + 完成段 #35393B 同一套）；
-    /// **红色只留给失败**——深色轨那套「金色代表一切进度」搬到纸面上会散成一片。
-    /// 不旋转形状（50×44 非正方形，rotationEffect 会让它歪）。
-    /// `onCinnabar` = 这一格是选中态（朱砂底）：墨色环在朱砂上等于消失，整套换纸白
-    /// （用户 2026-11-15 拍板：选中 + 下载叠加时，下载边缘进度必须是白的）。
-    @ViewBuilder
-    private func progressRing(_ phase: EpisodeDownloadPhase, onCinnabar: Bool = false) -> some View {
-        let track = onCinnabar ? DWColor.paper.opacity(0.45) : DWColor.paperTrack.opacity(0.55)
-        let bar = onCinnabar ? DWColor.paper : DWColor.paperTrackFill
-        let done = onCinnabar ? DWColor.paper.opacity(0.9) : DWColor.paperInkSub
-        switch phase {
-        case .idle:
-            EmptyView()
-        case .queued:
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(track, lineWidth: 2)
-                .padding(1)
-        case .active(let progress):
-            RoundedRectangle(cornerRadius: 10)
-                .trim(from: 0, to: progress)
-                .stroke(bar, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                .padding(1)
-        case .done:
-            // 完成态用半档墨：2pt 实墨闭环在纸面上会和「选中」抢同一份重量，
-            // 而已下载本来就有淡朱砂底 + 墨三角角标，闭环只需"看起来是合上的"。
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(done, lineWidth: 1.5)
-                .padding(1)
-        case .failed:
-            // 失败不再画边缘整环（见 episodeStatusBadge 的朱砂叹号角标）
-            EmptyView()
-        }
     }
 }

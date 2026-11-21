@@ -17,6 +17,7 @@ struct DramaEpisodeManagerSheet: View {
     @State private var confirmDelete = false
     @State private var confirmCancel = false
     @State private var confirmDeleteAll = false
+    @State private var showFailureReasons = false
 
     private var episodes: [ApiDramaEpisode] { vm.info?.episodes ?? [] }
 
@@ -30,7 +31,7 @@ struct DramaEpisodeManagerSheet: View {
             VStack(spacing: 0) {
                 summaryRow
                 separator
-                episodeList
+                episodeGrid
                 footer
             }
         }
@@ -56,168 +57,92 @@ struct DramaEpisodeManagerSheet: View {
         } message: {
             Text("本剧所有已下载的视频文件都会被删除，之后需要重新下载。")
         }
+        .alert("下载失败原因", isPresented: $showFailureReasons) {
+            Button("关闭", role: .cancel) {}
+        } message: {
+            Text(failureReasonText)
+        }
         .onDisappear { vm.closeManager() }
     }
 
     // MARK: 摘要
 
     private var summaryRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(vm.hintText)
-                .font(DWFont.cn(11))
-                .foregroundStyle(DWColor.paperInkSub)
-                .lineLimit(2)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 4)
-            if !vm.downloadedSorts.isEmpty {
-                Button { confirmDeleteAll = true } label: {
-                    Text("删除本剧已下载 \(vm.downloadedSorts.count) 集")
-                        .font(DWFont.cn(11, .medium))
-                        .foregroundStyle(DWColor.paperCinnabar)
-                        .fixedSize(horizontal: true, vertical: false)
-                        .frame(height: 22)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityHint("删除本剧全部已下载视频文件")
-            }
-        }
-        .padding(.horizontal, DWLayout.edge)
-        .padding(.bottom, 10)
-    }
-
-    // MARK: 列表
-
-    private var episodeList: some View {
-        ScrollView(.vertical, showsIndicators: false) {
-            LazyVStack(spacing: 0) {
-                ForEach(Array(episodes.enumerated()), id: \.element.id) { index, ep in
-                    row(ep)
-                    if index < episodes.count - 1 {
-                        separator.padding(.leading, DWLayout.edge + 32)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(vm.hintText)
+                    .font(DWFont.cn(11))
+                    .foregroundStyle(DWColor.paperInkSub)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                if !vm.downloadedSorts.isEmpty {
+                    Button { confirmDeleteAll = true } label: {
+                        Text("删除已下载 \(vm.downloadedSorts.count) 集")
+                            .font(DWFont.cn(11, .medium))
+                            .foregroundStyle(DWColor.paperCinnabar)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(height: 22)
+                            .contentShape(Rectangle())
                     }
-                }
-            }
-            .padding(.bottom, 12)
-        }
-    }
-
-    private func row(_ ep: ApiDramaEpisode) -> some View {
-        let selected = vm.isManagedSelected(ep)
-        let phase = vm.downloadPhase(for: ep.sort)
-        let status = vm.episodeStatusText(for: ep.sort)
-        let detail = vm.episodeDetailText(for: ep.sort)
-        return Button { vm.toggleManaged(ep) } label: {
-            HStack(spacing: 12) {
-                selectionMark(selected)
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 8) {
-                        Text("第 \(ep.sort) 集")
-                            .font(DWFont.serif(14, .medium))
-                            .foregroundStyle(DWColor.paperInk)
-                        Spacer(minLength: 8)
-                        statusChip(status, phase: phase, playable: ep.playable)
-                    }
-                    Text(detail)
-                        .font(DWFont.cn(11))
-                        .foregroundStyle(detailColor(phase, playable: ep.playable))
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                    if case .active(let progress) = phase {
-                        PaperProgressBar(fraction: progress)
-                            .padding(.top, 2)
-                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("删除本剧全部已下载视频文件")
                 }
             }
             .padding(.horizontal, DWLayout.edge)
-            .padding(.vertical, 8)
-            .frame(minHeight: 60)
-            .background(rowBackground(selected: selected, phase: phase))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("第 \(ep.sort) 集，\(status)，\(detail)")
-        .accessibilityAddTraits(selected ? [.isSelected] : [])
-    }
+            .padding(.bottom, vm.failedEpisodes.isEmpty ? 10 : 6)
 
-    /// 状态胶囊：各状态用「底色 + 圆点 + 短文案」区分，不再是一行灰字。
-    private func statusChip(_ text: String,
-                            phase: EpisodeDownloadPhase,
-                            playable: Bool) -> some View {
-        let fg: Color
-        let bg: Color
-        let dot: Color?
-        switch phase {
-        case .done:
-            fg = DWColor.paperIcon
-            bg = DWColor.paperChipIdle
-            dot = DWColor.paperIcon
-        case .failed:
-            fg = DWColor.paperCinnabar
-            bg = DWColor.paperCinnabar.opacity(0.12)
-            dot = DWColor.paperCinnabar
-        case .active:
-            fg = DWColor.paperCinnabar
-            bg = DWColor.paperCinnabar.opacity(0.12)
-            dot = DWColor.paperCinnabar
-        case .queued:
-            fg = DWColor.paperInkSub
-            bg = DWColor.paperChipIdle.opacity(0.7)
-            dot = DWColor.paperInkSub
-        case .idle:
-            fg = playable ? DWColor.paperInkSub : DWColor.paperFaint
-            bg = playable ? DWColor.paperChipIdle.opacity(0.7) : Color.clear
-            dot = nil
-        }
-        return HStack(spacing: 5) {
-            if let dot {
-                Circle()
-                    .fill(dot)
-                    .frame(width: 5, height: 5)
-            }
-            Text(text)
-                .font(DWFont.cn(10, .medium))
-        }
-        .foregroundStyle(fg)
-        .padding(.horizontal, 7)
-        .frame(height: 20)
-        .background(Capsule().fill(bg))
-    }
-
-    private func rowBackground(selected: Bool, phase: EpisodeDownloadPhase) -> Color {
-        if selected { return DWColor.paperChipSel }
-        switch phase {
-        case .failed: return DWColor.paperCinnabar.opacity(0.06)
-        case .active: return DWColor.paperChipIdle.opacity(0.45)
-        default: return .clear
-        }
-    }
-
-    private func detailColor(_ phase: EpisodeDownloadPhase, playable: Bool) -> Color {
-        switch phase {
-        case .failed: return DWColor.paperCinnabar
-        case .active: return DWColor.paperInk
-        case .done, .queued: return DWColor.paperInkSub
-        case .idle: return playable ? DWColor.paperInkSub : DWColor.paperFaint
-        }
-    }
-
-    private func selectionMark(_ selected: Bool) -> some View {
-        ZStack {
-            Circle()
-                .stroke(DWColor.paperInkSub, lineWidth: 1)
-                .frame(width: 20, height: 20)
-            if selected {
-                Circle()
-                    .fill(DWColor.paperCinnabar)
-                    .frame(width: 20, height: 20)
-                PaperCheckShape()
-                    .stroke(DWColor.paper,
-                            style: StrokeStyle(lineWidth: 1.6, lineCap: .round, lineJoin: .round))
-                    .frame(width: 8, height: 5.6)
+            if !vm.failedEpisodes.isEmpty {
+                Button { showFailureReasons = true } label: {
+                    Text("失败 \(vm.failedEpisodes.count) 集 · 查看原因")
+                        .font(DWFont.cn(11, .medium))
+                        .foregroundStyle(DWColor.paperCinnabar)
+                        .frame(height: 20)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, DWLayout.edge)
+                .padding(.bottom, 8)
             }
         }
-        .frame(width: 20, height: 20)
+    }
+
+    private var failureReasonText: String {
+        let items = vm.failedEpisodes
+        let text = items.prefix(6)
+            .map { "第\($0.sort)集：\($0.message)" }
+            .joined(separator: "\n")
+        return items.count > 6 ? text + "\n…共 \(items.count) 集失败" : text
+    }
+
+    // MARK: 网格
+
+    private var episodeGrid: some View {
+        GeometryReader { geo in
+            let side = max(44, (geo.size.width - DWLayout.edge * 2 - 9 * 5) / 6)
+            ScrollView(.vertical, showsIndicators: false) {
+                LazyVGrid(columns: Array(repeating: GridItem(.fixed(side), spacing: 9),
+                                         count: 6),
+                          alignment: .leading,
+                          spacing: 9) {
+                    ForEach(episodes) { ep in
+                        Button { vm.toggleManaged(ep) } label: {
+                            PaperEpisodeCell(
+                                sort: ep.sort,
+                                phase: vm.downloadPhase(for: ep.sort),
+                                playable: ep.playable,
+                                selection: vm.isManagedSelected(ep) ? .check : .none,
+                                size: CGSize(width: side, height: side))
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("第 \(ep.sort) 集，\(vm.episodeStatusText(for: ep.sort))，\(vm.episodeDetailText(for: ep.sort))")
+                        .accessibilityAddTraits(vm.isManagedSelected(ep) ? [.isSelected] : [])
+                    }
+                }
+                .padding(.horizontal, DWLayout.edge)
+                .padding(.vertical, 12)
+            }
+        }
     }
 
     // MARK: 底部工具条

@@ -479,10 +479,7 @@ struct DramaDetailView: View {
             coverLayer
             titleAndTags(info)
             descriptionBlock
-            DramaDetailEpisodeGrid(
-                vm: vm, motion: motion, descShift: descShift,
-                cellBackground: CellColorFn { cellBackground(isSelected: $0, isDownloaded: $1, playable: $2) },
-                cellForeground: CellColorFn { cellForeground(isSelected: $0, isDownloaded: $1, playable: $2) })
+            DramaDetailEpisodeGrid(vm: vm, motion: motion, descShift: descShift)
                 .contentGroup(info)
             if layout.recoHeight > 0 {
                 DramaDetailSections(vm: vm, archiveExpanded: $archiveExpanded, motion: motion)
@@ -1170,15 +1167,4 @@ struct DramaDetailView: View {
     ///   选中 = 朱砂（唯一的重色，等于把这一集"圈出来"）
     ///   已下载 = 极淡朱砂（存过 = 有印，但比选中轻）
     ///   可播 = 纸块；不可播 = 空
-    private func cellBackground(isSelected: Bool, isDownloaded: Bool, playable: Bool) -> Color {
-        if isSelected { return DWColor.paperCinnabar }
-        if isDownloaded { return DWColor.paperCinnabar.opacity(0.10) }
-        return playable ? DWColor.paperChipIdle : .clear
-    }
-
-    private func cellForeground(isSelected: Bool, isDownloaded: Bool, playable: Bool) -> Color {
-        if isSelected { return DWColor.paper }
-        if isDownloaded { return DWColor.paperCinnabar }
-        return playable ? DWColor.paperInk : DWColor.paperFaint
-    }
 }
