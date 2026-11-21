@@ -497,6 +497,7 @@ iOS/
 │   │   ├── DramaDetailSections.swift    # 为你推荐 + 剧集档案区
 │   │   ├── DramaDetailStates.swift      # 加载/错误态
 │   │   ├── DramaDetailPreview.swift     # Debug 样张入口（#if DEBUG）
+│   │   ├── DramaEpisodeManagerSheet.swift # 本剧下载管理面板（批量下载/删除/重试）
 │   │   └── DramaNativePage.swift    #   浏览页推入的原生剧集页组装根
 │   ├── Downloads/                   # 下载域（纸本轨自绘界面）
 │   │   ├── Downloader.swift         #   下载核心：6 并发切片/AES 解密/同集去重/磁盘账本

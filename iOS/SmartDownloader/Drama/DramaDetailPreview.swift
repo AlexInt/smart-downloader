@@ -37,6 +37,43 @@ enum DramaDebugFlags {
     static var errorPreview: Bool {
         ProcessInfo.processInfo.arguments.contains("-dramaErrorPreview")
     }
+
+    /// 管理面板定帧（`-dramaManagerPreview`）：模拟器点不了「管理」，直接打开面板。
+    static var managerPreview: Bool {
+        ProcessInfo.processInfo.arguments.contains("-dramaManagerPreview")
+    }
+
+    /// 配合上一条：打开面板并预选失败集（看「重试」可用态）。
+    static var managerFocusFailuresPreview: Bool {
+        ProcessInfo.processInfo.arguments.contains("-dramaManagerFocusFailures")
+    }
+
+    /// 配合上一条：预选两集已下载 + 两集失败（看删除/重试同时可用与选中样式）。
+    static var managerSelectPreview: Bool {
+        ProcessInfo.processInfo.arguments.contains("-dramaManagerSelectPreview")
+    }
+
+    /// 失败态定帧（`-dramaFailurePreview`）：注入两条失败，看选集区常驻失败条。
+    static var failurePreview: Bool {
+        ProcessInfo.processInfo.arguments.contains("-dramaFailurePreview")
+    }
+
+    /// 删除确认定帧（`-dramaDeleteConfirmPreview`）：模拟器点不了「删除」，直接弹确认框。
+    static var deleteConfirmPreview: Bool {
+        ProcessInfo.processInfo.arguments.contains("-dramaDeleteConfirmPreview")
+    }
+
+    /// 取消确认定帧（`-dramaCancelConfirmPreview`）：配合 `-dramaRingPreview active`，
+    /// 让第 1 集处于下载中，再直接弹取消确认。
+    static var cancelConfirmPreview: Bool {
+        ProcessInfo.processInfo.arguments.contains("-dramaCancelConfirmPreview")
+    }
+
+    /// 删除链路自测（`-dramaAutoDeletePreview`）：样张里预置的文件改名后不弹确认，
+    /// 启动 1s 直接走 deleteAllDownloaded，用于模拟器验证「任务 + 目录 + 行为数据」三处删除。
+    static var autoDeletePreview: Bool {
+        ProcessInfo.processInfo.arguments.contains("-dramaAutoDeletePreview")
+    }
 }
 
 /// 启动参数 `-dramaPreview` 打开：注入固定样本后直接渲染剧集页。
@@ -52,6 +89,9 @@ struct DramaPreviewHost: View {
             vm.injectPreviewError()
         } else {
             vm.injectPreviewData()
+            if DramaDebugFlags.failurePreview {
+                vm.injectPreviewFailure()
+            }
         }
         _vm = StateObject(wrappedValue: vm)
     }

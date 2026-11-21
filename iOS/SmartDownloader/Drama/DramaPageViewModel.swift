@@ -27,6 +27,19 @@ final class DramaPageViewModel: ObservableObject {
     @Published private(set) var downloadedSorts: Set<Int> = []
     /// 未下载集的勾选状态（集 id 维度）；只经 tapEpisode / selectAll / clearSelection 修改
     @Published private(set) var selected: Set<Int> = []
+    /// 管理模式（`DramaEpisodeManagerSheet`）的勾选集合，与内联展开的 `selected` 分开：
+    /// 管理态要能勾已下载/失败集做删除/重试，内联下载选择只接受未下载集。
+    @Published private(set) var managedSelection: Set<Int> = []
+    /// 管理面板是否呈现（剧集页「管理」入口）；View 只绑定 sheet。
+    @Published var showEpisodeManager = false
+    /// 页面级确认：待取消的单集 / 待删除的已下载集。View 只负责弹确认框（alert），
+    /// 真正执行在 `cancelPendingDownload` / `deletePendingDownloads`，避免误触直接删。
+    @Published private(set) var pendingCancelSort: Int?
+    @Published private(set) var pendingDeleteSorts: Set<Int> = []
+    /// 确认框标题在登记时定格：执行动作会先清 pending 状态，若标题是计算属性，
+    /// 收起动画里会闪成「第 0 集」。
+    @Published private(set) var pendingCancelTitle = ""
+    @Published private(set) var pendingDeleteTitle = ""
     /// 当前列表是否来自本地缓存（缓存优先，刷新按钮强制更新）
     @Published private(set) var fromCache = false
     /// 触发 onChange 重载的版本号（重试按钮）
@@ -197,6 +210,30 @@ final class DramaPageViewModel: ObservableObject {
         ]
     }
 
+    /// 失败态定帧（`-dramaFailurePreview`）：模拟器造不出真实失败任务，注入两条
+    /// 不同原因的失败，用来验收选集区常驻失败条与管理面板的失败行。Release 不编译。
+    func injectPreviewFailure() {
+        guard let info else { return }
+        for (sort, message) in [(5, "连接超时，请检查网络后重试"),
+                                (9, "站点返回 403（签名过期）")] {
+            let task = DownloadTask(url: "https://preview.local/\(sort).m3u8",
+                                    title: String(format: "第%02d集", sort),
+                                    seriesName: info.name)
+            task.state = .failed(message)
+            manager.register(task)
+        }
+        print("PLAYER_DBG [Entry] preview failure injected sorts=5,9")
+    }
+
+    /// 管理面板定帧（`-dramaManagerSelectPreview`）：预选「两集已下载 + 两集失败」，
+    /// 让删除/重试按钮处于可用态，模拟器才能截到选中样式与批量按钮。
+    func selectManagedSortsForPreview(_ sorts: Set<Int>) {
+        managedSelection = Set((info?.episodes ?? [])
+            .filter { sorts.contains($0.sort) }
+            .map(\.id))
+        print("PLAYER_DBG [Entry] preview manager selection=\(managedSelection.count)")
+    }
+
     /// 错误态定帧（`-dramaErrorPreview`）：模拟器点不了「重试」，也造不出真实的
     /// WAF 拦截页——用启动参数把错误态摊开，核对详情块会不会撑破布局、
     /// 复制按钮在长文本下是否还在屏内。Release 不编译。
@@ -301,12 +338,215 @@ final class DramaPageViewModel: ObservableObject {
 
     var hasExtraEpisodes: Bool { extraEpisodeRows > 0 }
 
-    /// 设计稿 hint 位：保留排版，文案改用真实数据（不编「每集约 2 分钟」这类无来源文案）
+    /// 设计稿 hint 位：保留排版，文案改用真实数据（不编「每集约 2 分钟」这类无来源文案）。
+    /// 2026-11-21 起把「下载中 / 失败」也并进来，作为本剧下载摘要的唯一一行。
     var hintText: String {
         var parts = ["共 \(info?.episodes.count ?? 0) 集"]
         if let status = info?.updateStatus, !status.isEmpty { parts.append(status) }
-        if !downloadedSorts.isEmpty { parts.append("已下载 \(downloadedSorts.count) 集") }
+        if !downloadedSorts.isEmpty { parts.append("已下载 \(downloadedSorts.count)") }
+        if !queuedSorts.isEmpty { parts.append("下载中 \(queuedSorts.count)") }
+        let failed = failedEpisodes.count
+        if failed > 0 { parts.append("失败 \(failed)") }
         return parts.joined(separator: " · ")
+    }
+
+    // MARK: - 本剧下载：失败可见性与管理模式
+
+    /// 失败集（按集号升序）。扫一遍 tasks 而不是对每集调 downloadPhase：
+    /// 进度 tick 时页面会频繁重算，30 集 × tasks 的重复查找没必要。
+    /// tasks 头插 → 同一集先遇到的是最新一次尝试，旧的失败尝试自动跳过。
+    var failedEpisodes: [(sort: Int, message: String)] {
+        guard let info else { return [] }
+        let validSorts = Set(info.episodes.map(\.sort))
+        var seen = Set<Int>()
+        var result: [(sort: Int, message: String)] = []
+        for task in manager.tasks where task.seriesName == info.name {
+            guard case .failed(let message) = task.state,
+                  let sort = DownloadManager.episodeSort(fromFolderName: task.title),
+                  validSorts.contains(sort),
+                  !downloadedSorts.contains(sort),
+                  !seen.contains(sort) else { continue }
+            seen.insert(sort)
+            result.append((sort, message))
+        }
+        return result.sorted { $0.sort < $1.sort }
+    }
+
+    /// 页面选集区 prime 位的失败摘要：单集带原因，多集只报数量 + 第一条原因，
+    /// 完整原因在管理面板逐行展示（一行 350pt 放不下长错误）。
+    var failureLineText: String? {
+        guard let first = failedEpisodes.first else { return nil }
+        if failedEpisodes.count == 1 {
+            return "第 \(first.sort) 集失败：\(first.message)"
+        }
+        return "\(failedEpisodes.count) 集下载失败 · 第 \(first.sort) 集：\(first.message)"
+    }
+
+    var failureActionTitle: String {
+        failedEpisodes.count <= 1 ? "重试" : "查看"
+    }
+
+    /// 失败提示的右侧动作：单集直接重试，多集打开管理面板并预选失败集。
+    func handleFailureBannerTap() {
+        guard let first = failedEpisodes.first else { return }
+        print("PLAYER_DBG [Entry] failure banner tap count=\(failedEpisodes.count) first=\(first.sort)")
+        if failedEpisodes.count == 1 {
+            retryFailed(sort: first.sort)
+        } else {
+            openManager(focusFailures: true)
+        }
+    }
+
+    /// 打开本剧下载管理面板；focusFailures = 失败提示「查看」进来时预选失败集。
+    func openManager(focusFailures: Bool = false) {
+        if focusFailures {
+            let sorts = Set(failedEpisodes.map(\.sort))
+            managedSelection = Set((info?.episodes ?? [])
+                .filter { sorts.contains($0.sort) }
+                .map(\.id))
+        } else {
+            managedSelection.removeAll()
+        }
+        showEpisodeManager = true
+        print("PLAYER_DBG [Entry] manager open focusFailures=\(focusFailures) "
+              + "selected=\(managedSelection.count) failed=\(failedEpisodes.count)")
+    }
+
+    /// 面板关闭：清空管理勾选，避免下次打开还带着上一轮的选择。
+    func closeManager() {
+        showEpisodeManager = false
+        managedSelection.removeAll()
+        print("PLAYER_DBG [Entry] manager close")
+    }
+
+    func isManagedSelected(_ ep: ApiDramaEpisode) -> Bool {
+        managedSelection.contains(ep.id)
+    }
+
+    func toggleManaged(_ ep: ApiDramaEpisode) {
+        if managedSelection.contains(ep.id) {
+            managedSelection.remove(ep.id)
+        } else {
+            managedSelection.insert(ep.id)
+        }
+        print("PLAYER_DBG [Entry] manager select sort=\(ep.sort) "
+              + "selected=\(managedSelection.count)")
+    }
+
+    func selectAllManaged() {
+        managedSelection = Set((info?.episodes ?? []).map(\.id))
+        print("PLAYER_DBG [Entry] manager selectAll count=\(managedSelection.count)")
+    }
+
+    func clearManagedSelection() {
+        managedSelection.removeAll()
+        print("PLAYER_DBG [Entry] manager clearSelection")
+    }
+
+    private var managedSelectedEpisodes: [ApiDramaEpisode] {
+        guard let info else { return [] }
+        return info.episodes.filter { managedSelection.contains($0.id) }
+    }
+
+    var managedSelectedCount: Int { managedSelection.count }
+
+    /// 管理面板「下载」只统计**未下载、未排队、且不是失败重试**的集；
+    /// 失败集归「重试」按钮，避免同一个集同时被下载和重试两条路径提交。
+    var managedDownloadableCount: Int {
+        managedSelectedEpisodes.filter { isManagedDownloadable($0) }.count
+    }
+
+    private func isManagedDownloadable(_ ep: ApiDramaEpisode) -> Bool {
+        guard ep.playable,
+              !downloadedSorts.contains(ep.sort),
+              !queuedSorts.contains(ep.sort) else { return false }
+        if case .failed = downloadPhase(for: ep.sort) { return false }
+        return true
+    }
+
+    var managedDownloadedCount: Int {
+        managedSelectedEpisodes.filter { downloadedSorts.contains($0.sort) }.count
+    }
+
+    var managedFailedCount: Int {
+        managedSelectedEpisodes.filter {
+            if case .failed = downloadPhase(for: $0.sort) { return true }
+            return false
+        }.count
+    }
+
+    var managedActiveCount: Int {
+        managedSelectedEpisodes.filter { queuedSorts.contains($0.sort) }.count
+    }
+
+    /// 单集在管理面板里的状态文案（View 只读，不自己判 phase）。
+    func episodeStatusText(for sort: Int) -> String {
+        guard let ep = info?.episodes.first(where: { $0.sort == sort }) else { return "" }
+        switch downloadPhase(for: sort) {
+        case .done: return "已下载"
+        case .failed(let message): return "失败 · \(message)"
+        case .active(let progress): return "下载中 \(Int(progress * 100))/100"
+        case .queued: return "排队中"
+        case .idle: return ep.playable ? "未下载" : "站点未开放"
+        }
+    }
+
+    // MARK: 管理面板动作
+
+    func downloadManagedSelection() {
+        let chosen = managedSelectedEpisodes.filter { isManagedDownloadable($0) }
+        let requested = managedSelection.count
+        managedSelection.removeAll()
+        let accepted = enqueue(chosen, requested: requested)
+        if accepted == requested, accepted > 0 {
+            showToast("已加入下载队列：\(accepted) 集")
+        }
+    }
+
+    func deleteManagedSelection() {
+        let sorts = Set(managedSelectedEpisodes
+            .filter { downloadedSorts.contains($0.sort) }
+            .map(\.sort))
+        guard !sorts.isEmpty else {
+            showToast("所选集没有已下载内容")
+            return
+        }
+        managedSelection.removeAll()
+        deleteDownloaded(sorts: sorts)
+    }
+
+    func retryManagedSelection() {
+        let failed = managedSelectedEpisodes.filter {
+            if case .failed = downloadPhase(for: $0.sort) { return true }
+            return false
+        }
+        guard !failed.isEmpty else {
+            showToast("所选集没有失败任务")
+            return
+        }
+        managedSelection.removeAll()
+        let accepted = enqueue(failed, requested: failed.count)
+        if accepted == failed.count, accepted > 0 {
+            showToast("正在重试 \(accepted) 集")
+        }
+    }
+
+    func cancelManagedSelection() {
+        let sorts = Set(managedSelectedEpisodes
+            .filter { queuedSorts.contains($0.sort) }
+            .map(\.sort))
+        guard !sorts.isEmpty else {
+            showToast("所选集没有进行中的下载")
+            return
+        }
+        managedSelection.removeAll()
+        cancelDownloads(sorts: sorts)
+    }
+
+    /// 删除本剧全部已下载集（管理面板标题区入口；调用前 View 已弹确认）。
+    func deleteAllDownloaded() {
+        managedSelection.removeAll()
+        deleteDownloaded(sorts: downloadedSorts)
     }
 
     // MARK: - 用户意图（主屏格子直点，已移除底部 CTA）
@@ -398,58 +638,73 @@ final class DramaPageViewModel: ObservableObject {
         }
     }
 
-    /// 提交下载所选：过滤选中集中已排队/已下载的集，立即清空选择防连点二次提交
-    func startDownload() {
-        guard let info else { return }
-        // 缓存路径打开的页面没有 session：现建一个（每集下载前仍会重调接口取新鲜直链）
-        let session = self.session ?? DramaSession(target: target)
-        self.session = session
+    /// 提交下载所选：过滤选中集中已排队/已下载的集，立即清空选择防连点二次提交。
+    /// 返回真正入队的集数，调用方据此决定是否再补成功提示（避免被部分跳过提示覆盖）。
+    @discardableResult
+    func startDownload() -> Int {
+        guard let info else { return 0 }
         let requested = selected.count
         let chosen = info.episodes
             .filter { selected.contains($0.id) && $0.playable
                 && !downloadedSorts.contains($0.sort)
                 && !queuedSorts.contains($0.sort) }
             .sorted { $0.sort < $1.sort }
+        selected.removeAll()
+        return enqueue(chosen, requested: requested)
+    }
+
+    /// 统一入队：建 session、过滤空批、提示部分跳过，最后交给既有调度器。
+    /// 直点、下载全部、管理面板、失败重试都走这里，保证并发上限与新鲜直链口径一致。
+    @discardableResult
+    private func enqueue(_ chosen: [ApiDramaEpisode], requested: Int) -> Int {
         guard !chosen.isEmpty else {
-            // 修：批量路径选中集全部不可播时原本静默吞掉（chosen 空即清选返回），用户视角是「没反应」
-            selected.removeAll()
             if requested > 0 {
-                print("PLAYER_DBG [CHECK] startDownload DROP-ALL reason=notPlayable requested=\(requested)")
+                print("PLAYER_DBG [CHECK] enqueue DROP-ALL reason=notPlayable requested=\(requested)")
                 showToast("所选 \(requested) 集暂无可下载项（站点未开放或已在队列）")
             }
-            return
+            return 0
         }
-        // 立即清空选择：连点「下载所选」不会二次提交同一批
-        selected.removeAll()
+        guard let info else { return 0 }
+        // 缓存路径打开的页面没有 session：现建一个（每集下载前仍会重调接口取新鲜直链）
+        let session = self.session ?? DramaSession(target: target)
+        self.session = session
         AppHaptics.light()   // 入队确认：用户动作已被接受（行业惯例轻触）
         if chosen.count < requested {
             // 部分选中集因站点权限/重复被过滤：如实报告，不再静默丢弃
-            print("PLAYER_DBG [CHECK] startDownload DROP-PARTIAL requested=\(requested) chosen=\(chosen.count)")
+            print("PLAYER_DBG [CHECK] enqueue DROP-PARTIAL requested=\(requested) chosen=\(chosen.count)")
             showToast("已入队 \(chosen.count) 集，\(requested - chosen.count) 集跳过（未开放或已在队列）")
         }
+        print("PLAYER_DBG [Entry] enqueue count=\(chosen.count) requested=\(requested)")
         SeriesDownloadCoordinator.start(target: target, seriesName: info.name,
                                         episodes: chosen, manager: manager, session: session)
+        return chosen.count
     }
 
     // MARK: - 格子直点 / 批量 / 推荐跳转
 
-    /// 主屏选集格子直点（设计稿语义，取代原「单选 + 底部 CTA」）：
-    /// 已下载→播放；下载中/排队→取消；未下载且可播→直接下载该集；锁定→如实提示。
+    /// 主屏选集格子直点（2026-11-21 语义修订）：
+    /// 已下载 → 播放；下载中/排队 → 只提示，长按菜单才取消（点一下不再直接删任务）；
+    /// 失败 → 直接重试；未下载且可播 → 直接下载该集；锁定 → 如实提示。
     /// 「查看全部」面板仍用 tapEpisode 的多选语义，两条路径互不干扰。
     func tapEpisodeDirect(_ ep: ApiDramaEpisode) {
         if downloadedSorts.contains(ep.sort) {
             selectedSort = ep.sort
             makePlaybackRequest(for: ep)
         } else if queuedSorts.contains(ep.sort) {
-            cancelDownload(sort: ep.sort)
+            print("PLAYER_DBG [Entry] tapEpisodeDirect SKIP reason=alreadyQueued sort=\(ep.sort)")
+            showToast("第 \(ep.sort) 集正在下载，长按可取消")
+        } else if case .failed = downloadPhase(for: ep.sort) {
+            retryFailed(sort: ep.sort)
         } else if !ep.playable {
             print("PLAYER_DBG [CHECK] tapEpisodeDirect REFUSE reason=notPlayable sort=\(ep.sort) id=\(ep.id)")
             showToast("第 \(ep.sort) 集站点未开放下载")
         } else {
             selectedSort = ep.sort
             selected = [ep.id]
-            startDownload()
-            showToast("已加入下载队列：第 \(ep.sort) 集")
+            let accepted = startDownload()
+            if accepted > 0 {
+                showToast("已加入下载队列：第 \(ep.sort) 集")
+            }
         }
     }
 
@@ -465,24 +720,96 @@ final class DramaPageViewModel: ObservableObject {
             return
         }
         selected = Set(pending.map(\.id))
-        startDownload()
-        showToast("已加入下载队列：\(pending.count) 集")
+        let accepted = startDownload()
+        if accepted == pending.count {
+            showToast("已加入下载队列：\(accepted) 集")
+        }
     }
 
-    /// 取消单集下载：复用 DownloadManager.remove —— 它置 isCancelled、删半成品、
+    // MARK: - 单集取消 / 删除 / 重试（页面与确认弹窗共用）
+
+    /// 页面长按「取消下载」：只登记待确认，View 弹确认框后才真正删任务。
+    func requestCancel(sort: Int) {
+        pendingCancelSort = sort
+        pendingCancelTitle = "取消第 \(sort) 集下载？"
+        print("PLAYER_DBG [Entry] requestCancel sort=\(sort)")
+    }
+
+    func clearPendingCancel() {
+        // 标题保留到下一次 requestCancel：清空会在 alert 收起动画里闪成空标题。
+        pendingCancelSort = nil
+    }
+
+    func cancelPendingDownload() {
+        guard let sort = pendingCancelSort else { return }
+        clearPendingCancel()
+        cancelDownloads(sorts: [sort])
+    }
+
+    /// 页面长按「删除本集」：与取消分开确认，避免把「删任务」和「删已下载文件」混成一步。
+    func requestDelete(sorts: Set<Int>) {
+        pendingDeleteSorts = sorts
+        pendingDeleteTitle = "删除已下载的 \(sorts.count) 集？"
+        print("PLAYER_DBG [Entry] requestDelete sorts=\(sorts.sorted())")
+    }
+
+    func clearPendingDelete() {
+        // 同上：标题保留，等下一次 requestDelete 覆盖。
+        pendingDeleteSorts = []
+    }
+
+    func deletePendingDownloads() {
+        let sorts = pendingDeleteSorts
+        clearPendingDelete()
+        deleteDownloaded(sorts: sorts)
+    }
+
+    /// 取消一批进行中的下载：复用 DownloadManager.remove —— 它置 isCancelled、删半成品、
     /// 清行为数据并移出队列；引擎在切片间隙检查 isCancelled 后收尾。
-    /// setTask 直接持有 task 对象（不查 tasks 数组），任务移出后回写仍安全。
-    private func cancelDownload(sort: Int) {
-        guard let info else { return }
-        let title = String(format: "第%02d集", sort)
-        guard let task = manager.tasks.first(where: {
-            $0.seriesName == info.name && $0.title == title && !$0.state.isFinished
-        }) else {
-            showToast("第 \(sort) 集不在下载队列")
+    func cancelDownloads(sorts: Set<Int>) {
+        guard !sorts.isEmpty, let info else { return }
+        let tasks = manager.tasks.filter {
+            $0.seriesName == info.name
+                && !$0.state.isFinished
+                && (DownloadManager.episodeSort(fromFolderName: $0.title).map(sorts.contains) ?? false)
+        }
+        guard !tasks.isEmpty else {
+            showToast("所选集不在下载队列")
             return
         }
-        manager.remove(task)
-        showToast("已取消第 \(sort) 集下载")
+        for task in tasks { manager.remove(task) }
+        AppHaptics.warning()
+        let cancelledSorts = tasks.compactMap {
+            DownloadManager.episodeSort(fromFolderName: $0.title)
+        }
+        print("PLAYER_DBG [Entry] cancelDownloads count=\(tasks.count) sorts=\(cancelledSorts.sorted())")
+        showToast(tasks.count == 1
+                  ? "已取消第 \(cancelledSorts.first ?? 0) 集下载"
+                  : "已取消 \(tasks.count) 集下载")
+    }
+
+    /// 删除一批已下载集：文件 / tasks / 行为数据三处收口交给 DownloadManager，
+    /// VM 只负责刷新磁盘账本与提示。任务不在册的历史目录由 Manager 兜底删除。
+    func deleteDownloaded(sorts: Set<Int>) {
+        guard !sorts.isEmpty, let info else { return }
+        let deletedCount = manager.deleteDownloadedEpisodes(seriesName: info.name, sorts: sorts)
+        guard deletedCount > 0 else {
+            showToast("没有找到可删除的下载记录")
+            return
+        }
+        refreshDownloadedSorts()
+        AppHaptics.warning()
+        print("PLAYER_DBG [Entry] deleteDownloaded count=\(deletedCount) sorts=\(sorts.sorted())")
+        showToast("已删除 \(deletedCount) 集下载")
+    }
+
+    /// 单集失败重试：重新走 enqueue（重取新鲜直链），不复用失败任务的旧签名 URL。
+    func retryFailed(sort: Int) {
+        guard let ep = info?.episodes.first(where: { $0.sort == sort }) else { return }
+        let accepted = enqueue([ep], requested: 1)
+        if accepted > 0 {
+            showToast("正在重试第 \(sort) 集")
+        }
     }
 
     /// 推荐卡片点击：站点地址从当前页 target 推导，代码内不硬编码站点（AGENTS.md 第 2 条）。

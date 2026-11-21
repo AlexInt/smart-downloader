@@ -2,7 +2,7 @@
 
 > 给接手的 AI 编码代理：**先读 `AGENTS.md`**（硬性禁止 + 架构/日志/网络/并发约定，最高优先级）。本文只讲「做到哪了 / 还剩什么 / 怎么验」。**实现细节与防回归约束在 AGENTS 与代码注释里，完整过程在 git 历史**，本文不重复每个 build 日志。
 > 
-> 最后更新：2026-11-21 · 全屏播放器 UI/手势对齐咪咕 + 音量手势设置与下载保留期配置已完成代码、待真机验证（见 §2 最新条）· 文档已按代码全量校准（2026-11-21）· 此前 30 个验证点 82 处已全部销账（用户逐一确认通过）· `feat/drama-page-paper` 已合并至 `main`，后续修复直接在 `main` 上提交 · 基准提交见 `git log -1`
+> 最后更新：2026-11-21 · 全屏播放器 UI/手势对齐咪咕 + 音量手势设置与下载保留期配置已完成代码、待真机验证（见 §2 最新条）· 剧集页本剧下载管理已完成代码、待真机手势验证 · 文档已按代码全量校准（2026-11-21）· 此前 30 个验证点 82 处已全部销账（用户逐一确认通过）· `feat/drama-page-paper` 已合并至 `main`，后续修复直接在 `main` 上提交 · 基准提交见 `git log -1`
 
 ## 1. 项目一览
 
@@ -41,6 +41,17 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 - **音频会话**：`PlaybackPlayerService.activateAudioSession(reason:)` 在装载实际集时设置并激活 `AVAudioSession.Category.playback` + `.moviePlayback`；解决此前未配置会话、沿用系统默认类别时静音拨片可能令视频无声的问题。`teardown()` 用 `.notifyOthersOnDeactivation` 释放会话并让其他音频恢复。
 - **诊断日志**：`PLAYER_DBG [Service] audioSession ACTIVE` 记录原因 / category / mode / 系统输出音量；失败会打 `[CHECK] audioSession ACTIVATE FAIL`。
 - 验证：iOS Simulator Debug 构建通过；模拟器不能代表 iPhone 静音拨片、扬声器/蓝牙路由与硬件输出，需真机确认。App 自身静音偏好仍独立有效（喇叭带斜杠时仍会静音）。
+
+### 已完成代码、待真机验证（2026-11-21：剧集页本剧下载管理）
+
+- **点击语义**：点「下载中/排队中」只提示，不再直接取消任务；取消改为长按菜单 → 确认。已下载点格子播放、长按可删本集；失败点格子直接重试（重取新鲜直链，不复用旧签名 URL）；未下载仍直点入队。
+- **失败常驻**：选集区 hint 位在失败时显示「第X集失败：原因 + 重试」；多集显示「N 集失败 · 第X集：原因 + 查看」，打开管理面板并预选失败集。已下载集上的失败重下不报失败条。
+- **管理面板**：选集行「管理」打开 `DramaEpisodeManagerSheet`，全剧集行式勾选（与内联 `selected` 分开的 `managedSelection`）；批量下载/删除/重试/取消按所选内容启用，失败集只进重试、不同时进下载；删除/取消均弹 alert 确认。标题区有摘要与「删除本剧已下载」。
+- **摘要与删除入口**：无失败时 hint 位显示「共 N 集 · 状态 · 已下载 X · 下载中 Y · 失败 Z」，右侧「删除」删除本剧全部已下载（确认）。
+- **删除链路**：统一走 `DownloadManager.deleteDownloadedEpisodes(seriesName:sorts:)`——会话任务走 `deleteTasks`，历史库/无任务目录按 sanitize 后的剧名 + 集号兜底，最后 `pruneEmptySeriesDirectory` 清空剧目录壳；VM/View 不碰 FileManager。
+- **为什么用 alert**：iOS 26 的 `confirmationDialog` 在该页面上下文只渲染了破坏性按钮、没露出「取消」；删除/取消确认改 `.alert`，两个按钮都可见。
+- **验证**：Debug/Release 构建通过、Analyze 通过；iPhone SE3 / 17 Pro / 17 Pro Max 三机型管理面板与失败条截图检查；模拟器预置 `第02集/第08集` 目录跑 `-dramaAutoDeletePreview`，文件与剧目录均被删除（空壳清理也过）；点按/长按/真实失败重试仍需真机回归。
+- **调试参数**：`-dramaFailurePreview` / `-dramaManagerPreview` / `-dramaManagerFocusFailures` / `-dramaManagerSelectPreview` / `-dramaDeleteConfirmPreview` / `-dramaCancelConfirmPreview` / `-dramaAutoDeletePreview`（表见 AGENTS）。
 
 ### 已完成（2026-11-21：文档按代码校准）
 

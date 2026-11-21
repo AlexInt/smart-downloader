@@ -292,9 +292,53 @@ struct DramaDetailView: View {
         // 否则白字落在宣纸上直接消失。加载/错误态整页也是纸底（没有海报），同样用 .light。
         // 色值全是字面量，跟随外观的只有系统状态栏。
         .preferredColorScheme(statusBarScheme)
+        // 本剧下载管理（2026-11-21）：从选集标题行「管理」进入，全剧集统一勾选。
+        .sheet(isPresented: $vm.showEpisodeManager) {
+            DramaEpisodeManagerSheet(vm: vm)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+        }
+        // 页面级破坏性操作确认：点下载中的格子不再直接取消，长按菜单登记后在这里确认。
+        // 用 alert 而不是 confirmationDialog：破坏性操作必须同时露出「取消」，
+        // iOS 26 的 confirmationDialog 在当前页面上下文里只渲染了破坏性按钮。
+        .alert(vm.pendingCancelTitle,
+               isPresented: Binding(
+                   get: { vm.pendingCancelSort != nil },
+                   set: { if !$0 { vm.clearPendingCancel() } }
+               )) {
+            Button("取消下载", role: .destructive) { vm.cancelPendingDownload() }
+            Button("取消", role: .cancel) { vm.clearPendingCancel() }
+        } message: {
+            Text("已下载的分片会被删除，之后需要重新下载。")
+        }
+        .alert(vm.pendingDeleteTitle,
+               isPresented: Binding(
+                   get: { !vm.pendingDeleteSorts.isEmpty },
+                   set: { if !$0 { vm.clearPendingDelete() } }
+               )) {
+            Button("删除", role: .destructive) { vm.deletePendingDownloads() }
+            Button("取消", role: .cancel) { vm.clearPendingDelete() }
+        } message: {
+            Text("视频文件会被删除，之后需要重新下载。")
+        }
         #if DEBUG
         .onAppear {
             applyRefreshPreview()
+            if DramaDebugFlags.managerPreview {
+                vm.openManager(focusFailures: DramaDebugFlags.managerFocusFailuresPreview)
+                if DramaDebugFlags.managerSelectPreview {
+                    vm.selectManagedSortsForPreview([1, 2, 5, 9])
+                }
+            }
+            if DramaDebugFlags.deleteConfirmPreview {
+                vm.requestDelete(sorts: vm.downloadedSorts)
+            }
+            if DramaDebugFlags.cancelConfirmPreview {
+                vm.requestCancel(sort: 1)
+            }
+            if DramaDebugFlags.autoDeletePreview {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { vm.deleteAllDownloaded() }
+            }
             if DramaDebugFlags.archiveExpandedPreview { archiveExpanded = true }
             if DramaDebugFlags.refreshAuto {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) { beginRefresh() }

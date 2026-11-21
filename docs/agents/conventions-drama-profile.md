@@ -38,3 +38,25 @@
 
 8. **剧集详情页是可滚动画布，不是固定 840**：设计稿 `.screen` 本来 `overflow-y:auto`，推荐/档案在首屏之外。缩放改按屏宽（`geo.size.width / 390`），`scaleEffect(anchor: .topLeading)` 后必须再给一层缩放后尺寸的 frame，否则 ScrollView contentSize 不对。**底部 CTA 已移除**；主屏 12 格直点（`tapEpisodeDirect`），「查看全部」是内联展开（`showAllEpisodesInline`），展开的 13+ 集走多选语义（`tapEpisode`）+ 底部工具条，两条点击路径按 `multiSelect` 分流、别合并。展开时 `pageLayout` 的 recoY 必须按 `contentBottomDesignY = 720 + extraEpisodeRows*56` 下推，否则推荐区会压住额外集。勿改回固定高度 / sheet / CTA。
 9. **播放页两条有意取舍（2026-11-13 用户拍板）**：① 全屏 = 观影模式——竖屏画布的信息区（账号/简介/热评/上滑提示）不在全屏控制层渲染；全屏控制层现有：顶栏返回/标题/更多（含下一集）、左亮度、中播放/暂停、右锁定/静音，底栏两行 = 播放键·当前时间·进度条·总时长 + 点赞/收藏/倍速/清晰度/选集（点赞收藏已在底栏，不再是「回竖屏操作」）；原 `landscapeOverlay` 路线已随包 A 退役；② 片源方向未知（`AVPlayerItem.presentationSize` 0×0）按竖屏 fill 处理，宁可不切换也不猜方向。详见 AGENTS「iOS 架构约定」第 12 条。
+
+## 本剧下载管理（2026-11-21 用户拍板，改剧集页前必读）
+
+**入口与分工**：剧集页选集标题行有「管理」，打开 `DramaEpisodeManagerSheet`（全剧集统一勾选）。下载页仍是跨剧任务中心；剧集页负责「这一部下得怎么样」。不要在两处各维护一套完整的本剧下载管理。
+
+**单格点击语义**（`DramaPageViewModel.tapEpisodeDirect`）：
+- 已下载 → 播放；未下载且可播 → 立即入队。
+- 排队中 / 下载中 → **只提示，不取消**。取消必须走长按菜单 →「取消下载」→ 确认框；点一下就把任务删掉是误触。
+- 失败 → 直接重试（重新走 `enqueue`，不复用失败任务的旧签名 URL）。
+- 站点未开放 → 如实提示。
+
+**长按菜单**（`contextMenu`）：进行中「取消下载」、失败「重试」、已下载「删除本集」，任何状态都带「管理本剧下载」。删除/取消都先弹 **alert**（不用 `confirmationDialog`：iOS 26 在当前页上下文只渲染了破坏性按钮，没露出「取消」）。
+
+**失败常驻可见**：不再只画红环。选集区 hint 位在失败时替换为「第X集失败：原因 + 重试」；多集失败显示「N 集失败 · 第X集：原因 + 查看」，点「查看」打开管理面板并预选失败集。完整原因在面板逐行展示（`episodeStatusText(for:)`）。已下载集上的失败重下不报失败条（`failedEpisodes` 过滤 `downloadedSorts`），避免「已下载」和「失败」同时出现。
+
+**摘要与删除**：hint 位无失败时显示「共 N 集 · 状态 · 已下载 X · 下载中 Y · 失败 Z」，右侧有「删除」入口（删除本剧全部已下载，弹 alert）。管理面板标题区也有同样的「删除本剧已下载 N 集」。
+
+**管理面板**：全剧集行式列表，勾选与 `selected`（内联展开的下载选择）分开存于 `managedSelection`——管理态要能勾已下载/失败集，内联下载只接受未下载集。底部四个动作按选择内容启用：下载（排除已下载/排队/失败）、删除（已下载）、重试（失败）、取消（进行中）；失败集只进「重试」，不同时进「下载」。破坏性动作都确认。面板数据与动作全在 VM，View 只转发；不要在行内塞删除/重试小按钮（50×44 放不下）。
+
+**删除链路**：统一入口 `DownloadManager.deleteDownloadedEpisodes(seriesName:sorts:)`——任务在册的走 `deleteTasks(ids:)` 删记录/文件/行为数据；任务不在册的已下载目录（历史库条目、任务被移出）按「剧名 + 集号 → 下载目录」兜底；最后 `pruneEmptySeriesDirectory(named:)` 清空剧目录壳。剧名比较统一走 `sanitizeTitle`（接口原名 vs 落盘安全化名），否则历史库条目会删不掉。VM/View 不得自己 `FileManager.removeItem`（分层约定），删除能力留在 DownloadManager。
+
+**调试定帧**：`-dramaPreview` 配合 `-dramaFailurePreview`（失败条）/ `-dramaManagerPreview`（管理面板）/ `-dramaManagerFocusFailures` / `-dramaManagerSelectPreview` / `-dramaDeleteConfirmPreview` / `-dramaCancelConfirmPreview` / `-dramaAutoDeletePreview`。模拟器点不了，只能靠这些参数落到目标态。

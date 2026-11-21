@@ -244,6 +244,13 @@ cd iOS && xcodebuild -project SmartDownloader.xcodeproj -scheme SmartDownloader 
 | `-dramaRingPreview active\|done` | 配合 `-dramaPreview`：选集格「选中 + 下载中(42/100)」/「选中 + 已下载」叠加定帧，验收朱砂底上的纸白进度环 |
 | `-refreshAuto` | 启动 2s 后自动跑一遍刷新，验证「刷新 → 已更新 → 收起」会不会自己走回来 |
 | `-archiveExpandedPreview` | 剧集页档案区展开定帧（默认折叠；模拟器点不了，用它看展开态高度预算） |
+| `-dramaFailurePreview` | 配合 `-dramaPreview`：注入两条失败任务（第 5/9 集），验收选集区失败条与面板失败行 |
+| `-dramaManagerPreview` | 配合 `-dramaPreview`：直接打开「管理选集」面板（全剧集勾选） |
+| `-dramaManagerFocusFailures` | 配合上一条：预选失败集，看「重试」可用态 |
+| `-dramaManagerSelectPreview` | 配合 `-dramaManagerPreview`：预选两集已下载 + 两集失败，看删除/重试按钮与选中样式 |
+| `-dramaDeleteConfirmPreview` | 配合 `-dramaPreview`：直接弹「删除已下载」确认（验证取消 + 删除双按钮） |
+| `-dramaCancelConfirmPreview` | 配合 `-dramaPreview -dramaRingPreview active`：直接弹「取消下载」确认 |
+| `-dramaAutoDeletePreview` | 配合 `-dramaPreview`：启动 1s 后自动执行删除本剧已下载（验证任务/目录/行为数据三处删除） |
 | `-downloadsSeries <剧名>` | 下载页启动即推入该剧详情（模拟器点不了海报卡；验证同集去重后「一集只有一行」） |
 | `-playerLocked` | 配合 `-playerPreview -playerFullscreen -playerPinControls`：进全屏后直接置锁定态，只剩解锁钮（看锁定视觉与控件收起） |
 | `-playerPaused` | 配合 `-playerPreview [-playerFullscreen]`：进页后立刻暂停，用于截「播放三角」那一态（默认片源在播 = 暂停双竖条） |

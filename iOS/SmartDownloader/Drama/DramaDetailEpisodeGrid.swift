@@ -33,7 +33,23 @@ struct DramaDetailEpisodeGrid {
                 .designFrame(20, 490, 64, 24, alignment: .leading)
 
             // 「共 N 集」已按用户要求移除（2026-11-14）：集数在下方格子里一眼可数，
-            // 这行小字只是噪音。原来空出的位置就留给行尾两个动作按钮（2026-11-15 右移）。
+            // 这行小字只是噪音。原来空出的位置就留给行尾动作按钮（2026-11-15 右移）。
+
+            // 「管理」= 本剧下载管理面板（2026-11-21）：全剧集统一勾选，支持批量下载/删除/重试。
+            // 放在「下载全部」左侧的空位，避免挤掉行尾两个既有动作。
+            Button { vm.openManager() } label: {
+                Text("管理")
+                    .font(DWFont.cn(12, .medium))
+                    .foregroundStyle(DWColor.paperInk)
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false)
+                    .frame(width: 56, height: 44, alignment: .trailing)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("管理本剧下载")
+            .accessibilityHint("批量下载、删除或重试本剧剧集")
+            .designFrame(164, 481, 56, 44, alignment: .trailing)
 
             // 「下载全部」紧挨「查看全部」排在行尾（用户 2026-11-15 要求右移）。
             // 可播集全部落盘后置灰禁用（同用户要求）：再点也只会得到「没有可下载的剧集」，
@@ -81,11 +97,50 @@ struct DramaDetailEpisodeGrid {
             let hintY: CGFloat = vm.showAllEpisodesInline && vm.extraEpisodeRows > 0
                 ? 702 + CGFloat(vm.extraEpisodeRows) * DetailLayout.inlineRowStep
                 : 650
-            Text(vm.hintText)
-                .font(DWFont.cn(12))
-                .foregroundStyle(DWColor.paperFaint)
-                .lineLimit(1)
+            if let failure = vm.failureLineText {
+                // 失败常驻可见（2026-11-21）：不再只画红环。单集给「原因 + 重试」，
+                // 多集给「N 集失败 + 查看」，完整原因进管理面板逐行展开。
+                HStack(spacing: 6) {
+                    Text(failure)
+                        .font(DWFont.cn(12))
+                        .foregroundStyle(DWColor.paperCinnabar)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 4)
+                    Button { vm.handleFailureBannerTap() } label: {
+                        Text(vm.failureActionTitle)
+                            .font(DWFont.cn(12, .medium))
+                            .foregroundStyle(DWColor.paperCinnabar)
+                            .frame(width: 40, height: 18)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(vm.failureActionTitle == "重试" ? "重试失败下载" : "查看失败下载")
+                }
                 .designFrame(20, hintY, 350, 18, alignment: .leading)
+            } else {
+                HStack(spacing: 6) {
+                    Text(vm.hintText)
+                        .font(DWFont.cn(12))
+                        .foregroundStyle(DWColor.paperFaint)
+                        .lineLimit(1)
+                    Spacer(minLength: 4)
+                    if !vm.downloadedSorts.isEmpty {
+                        Button {
+                            vm.requestDelete(sorts: vm.downloadedSorts)
+                        } label: {
+                            Text("删除")
+                                .font(DWFont.cn(12, .medium))
+                                .foregroundStyle(DWColor.paperCinnabar)
+                                .frame(width: 32, height: 18)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("删除本剧已下载 \(vm.downloadedSorts.count) 集")
+                    }
+                }
+                .designFrame(20, hintY, 350, 18, alignment: .leading)
+            }
         }
         .frame(width: 390, height: vm.showAllEpisodesInline
                ? max(840, 720 + CGFloat(vm.extraEpisodeRows) * DetailLayout.inlineRowStep + 40)
@@ -195,7 +250,7 @@ struct DramaDetailEpisodeGrid {
                 .frame(width: 50, height: 44, alignment: .center)
 
                 if !isSelected {
-                    episodeStatusBadge(phase: phase)
+                    episodeStatusBadge(phase: phase, playable: ep.playable)
                         .designFrame(27, 23, 18, 18)
                 }
             }
@@ -215,7 +270,37 @@ struct DramaDetailEpisodeGrid {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .contextMenu {
+            switch phase {
+            case .queued, .active:
+                Button(role: .destructive) {
+                    vm.requestCancel(sort: ep.sort)
+                } label: {
+                    Label("取消下载", systemImage: "xmark")
+                }
+            case .failed:
+                Button {
+                    vm.retryFailed(sort: ep.sort)
+                } label: {
+                    Label("重试", systemImage: "arrow.clockwise")
+                }
+            case .done:
+                Button(role: .destructive) {
+                    vm.requestDelete(sorts: [ep.sort])
+                } label: {
+                    Label("删除本集", systemImage: "trash")
+                }
+            case .idle:
+                EmptyView()
+            }
+            Button {
+                vm.openManager()
+            } label: {
+                Label("管理本剧下载", systemImage: "checklist")
+            }
+        }
         .accessibilityLabel("第 \(ep.sort) 集")
+        .accessibilityValue(vm.episodeStatusText(for: ep.sort))
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 
@@ -223,16 +308,20 @@ struct DramaDetailEpisodeGrid {
     /// 纸本轨：已下载 = 墨实心三角（= 纸上已落定），待下载 = 最弱的灰箭头；
     /// downloading / queued / failed 不叠加。
     @ViewBuilder
-    private func episodeStatusBadge(phase: EpisodeDownloadPhase) -> some View {
+    private func episodeStatusBadge(phase: EpisodeDownloadPhase, playable: Bool) -> some View {
         switch phase {
         case .idle:
-            VStack(spacing: 1) {
-                Image(systemName: "arrow.down")
-                    .font(.system(size: 8, weight: .medium))
-                Rectangle()
-                    .frame(width: 10, height: 1)
+            // 站点未开放（playable=false）不画下载箭头：否则会给出「可以下」的错误暗示
+            //（2026-11-21 管理面板落地时对齐文档「未开放 = 更淡且无箭头」）。
+            if playable {
+                VStack(spacing: 1) {
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: 8, weight: .medium))
+                    Rectangle()
+                        .frame(width: 10, height: 1)
+                }
+                .foregroundStyle(DWColor.paperFaint)
             }
-            .foregroundStyle(DWColor.paperFaint)
         case .done:
             Path { p in
                 p.move(to: CGPoint(x: 3, y: 2))

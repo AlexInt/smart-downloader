@@ -275,8 +275,75 @@ final class DownloadManager: ObservableObject {
                 fm.fileExists(atPath: $0.appendingPathComponent("playlist.m3u8").path)
                     || ["mp4", "m4v", "mov"].contains($0.pathExtension.lowercased())
             }
-            if !hasContent { try? fm.removeItem(at: dir) }
+            // 同剧还有进行中的任务时不删目录壳：任务还在 tempDir，剧目录此刻是空的，
+            // 删了会与后台保存的 createDirectory/move 抢同一个路径。
+            let hasActive = tasks.contains {
+                sameSeries($0.seriesName, series) && !$0.state.isFinished
+            }
+            if !hasContent, !hasActive { try? fm.removeItem(at: dir) }
         }
+    }
+
+    /// 剧名可能在「接口原名」与「落盘安全化名」之间转换（`seriesName` 有 sanitize 版本），
+    /// 比较同一部剧时统一走安全化结果。
+    private func sameSeries(_ lhs: String?, _ rhs: String) -> Bool {
+        guard let lhs else { return false }
+        return DownloadEngine.sanitizeTitle(lhs) == DownloadEngine.sanitizeTitle(rhs)
+    }
+
+    /// 删除操作后兜底清掉空的剧目录壳（只剩空目录时；有内容/散装文件不动）。
+    func pruneEmptySeriesDirectory(named seriesName: String) {
+        let dir = DownloadEngine.seriesDirectory(for: seriesName)
+        let remaining = (try? FileManager.default.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: nil)) ?? []
+        guard remaining.isEmpty else { return }
+        let hasActive = tasks.contains {
+            sameSeries($0.seriesName, seriesName) && !$0.state.isFinished
+        }
+        guard !hasActive else { return }
+        try? FileManager.default.removeItem(at: dir)
+        print("LIBRARY: 清理空剧目录 series=\(seriesName)")
+    }
+
+    /// 删除本剧指定集号的已下载内容：任务在册的走 deleteTasks（记录/文件/行为数据一次收口），
+    /// 任务不在册但磁盘有完整目录的走「剧名 + 集号 → 下载目录」兜底，最后清空剧目录壳。
+    /// 剧名比较走 sanitize（接口原名 vs 落盘安全化名），这是历史库条目删不掉的根因。
+    @discardableResult
+    func deleteDownloadedEpisodes(seriesName: String, sorts: Set<Int>) -> Int {
+        guard !sorts.isEmpty else { return 0 }
+        let targets = tasks.filter { task in
+            sameSeries(task.seriesName, seriesName)
+                && task.state == .done
+                && (Self.episodeSort(fromFolderName: task.title).map(sorts.contains) ?? false)
+        }
+        let taskSorts = Set(targets.compactMap {
+            Self.episodeSort(fromFolderName: $0.title)
+        })
+        let ids = Set(targets.map(\.id))
+        if !ids.isEmpty { deleteTasks(ids: ids) }
+
+        let folders = downloadedEpisodeFolders(forSeries: seriesName)
+        let root = DownloadEngine.seriesDirectory(for: seriesName)
+        var fallbackRemoved = 0
+        for sort in sorts.subtracting(taskSorts) {
+            guard let folder = folders[sort] else { continue }
+            let folderURL = root.appendingPathComponent(folder, isDirectory: true)
+            let playlist = folderURL.appendingPathComponent("playlist.m3u8")
+            let identity = EpisodeActionsStore.identity(
+                seriesName: seriesName, sort: sort, playlistURL: playlist)
+            do {
+                try FileManager.default.removeItem(at: folderURL)
+            } catch {
+                print("LIBRARY: 删除无任务目录 FAIL series=\(seriesName) sort=\(sort) error=\(error.localizedDescription)")
+                continue
+            }
+            EpisodeActionsStore.removeActions(for: identity)
+            fallbackRemoved += 1
+        }
+        pruneEmptySeriesDirectory(named: seriesName)
+        print("LIBRARY: 删除已下载 series=\(seriesName) taskSorts=\(taskSorts.sorted()) "
+              + "fallback=\(fallbackRemoved)")
+        return taskSorts.count + fallbackRemoved
     }
 
     /// 启动清理：把 StaleDownloadService 给的候选映射到任务，统一走 deleteTasks 删除。
