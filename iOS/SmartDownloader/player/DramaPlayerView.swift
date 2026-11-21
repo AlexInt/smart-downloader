@@ -82,9 +82,11 @@ struct DramaPlayerView: View {
     /// 它会悬在屏幕中部（用户 2026-11-21 修正：应贴播放器视图，竖屏片源同理）。
     private var playerSurfaceBottomY: CGFloat { 770 }
 
-    /// 进度条轨道底边：比画面区底边高 4pt。8pt 当前点垂直居中在轨道上（点心 765，
-    /// 点底 769）才完整落在画面区内，视觉上仍是「贴播放器底部」。
-    private var progressTrackBottomY: CGFloat { playerSurfaceBottomY - 4 }
+    /// 进度条轨道底边：比画面区底边高 17pt（轨道 751…753）。
+    /// 为何不贴到 766：选集胶囊从 y=770 起，原 4pt 间距下当前点（8pt）几乎压在胶囊顶上，
+    /// 点选集时容易误触进度（2026-11-21 用户实报）。17pt 与设计稿 2:127 的 751 一致，
+    /// 也给「时间行 + 气泡 + 缩略图」让出空间，视觉上仍属于播放器底部区域。
+    private var progressTrackBottomY: CGFloat { playerSurfaceBottomY - 17 }
 
     /// 完整进度 HUD 可见性：非清屏常驻；清屏改用底部 2pt 细线（无时间 label）。
     /// isActive 参与判定：邻卡不跟着闪 HUD
