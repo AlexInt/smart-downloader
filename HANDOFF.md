@@ -31,6 +31,15 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
   ⑥ `DramaAPI.apiPost` 请求回调开头调 `finishTasksAndInvalidate()`，避免 ephemeral session 持有 delegate 到 App 退出。
 - 验证：Release build + analyze 通过；`coretest --library`（含新增 PARSE 断言）与 `deduptest` 5/5 全通过；畸形 BYTERANGE 最小复现退出码 133 → 0。
 
+### 已完成代码、待真机验证（2026-11-21：设置返回 / 半屏统一 / 下载空态 / 剧集骨架屏）
+
+- **设置页右滑返回**：新增与剧集页同款 `edgeBackGesture`（30pt 内起手、横向主导、过 80pt 或预测 180pt 才退，跟手位移 ≤160），不再依赖 `swipeBackEnabled`（隐藏导航栏时系统手势不可靠）。
+- **设置页半屏统一**：启动进入与「未播放视频保留期」都改为 `HalfSheet` + `SettingsChoiceSheet`（标题左 / 关闭 X 右 / 纸底 / r20 / 52 行高 / 朱砂勾）；保留期不再用 `confirmationDialog`。三处 sheet 分挂三棵子树（编辑器-主视图、启动-导航栏、保留期-ScrollView）。
+- **下载页无任务不显示「下载中 0」**：`showsSegmentedHeader` 为空时整组隐藏；仅已下载时只留一段并直接渲染网格。
+- **下载空态矢量图标**：新增 `PaperEmptyDownloadShape`（托盘 + 下箭头，1.4pt 线稿），`paperEmpty` 统一「图标 → 标题 → 提示」。
+- **剧集页首次加载骨架屏**：`DramaDetailSkeleton` 按区块顺序摆 `paperChipSel` 块（海报/剧名/标签/简介/选集标题/6 列选集格/主按钮），1.0↔0.72 呼吸；新增定帧参数 `-dramaSkeletonPreview`。
+- **验证**：Debug/Release 构建 + Analyze 通过；模拟器截图已看：启动选择半屏、保留期半屏、下载空态（含矢量图标、无分段头）、剧集骨架屏。真机需复核设置页左缘返回手感。
+
 ### 已完成代码、待真机验证（2026-11-21：popup 箭头 + 纸本材质 + 进度条基准修正）
 
 - **进度条基准改为「播放器视图底边」**：`DramaPlayerView.playerSurfaceBottomY` = 画布 770，`progressTrackBottomY` = 766（轨道 764…766、8pt 当前点 761…769，完整落在画面区内）。横屏片源在竖屏里 letterbox 时**不再**按画面底边算（此前会悬在屏幕中部）；完整进度条 / 时间 label / 预览气泡 / 清屏 2pt 细线全部改用新基准，模拟器截图已复核。

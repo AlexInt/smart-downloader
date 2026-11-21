@@ -109,16 +109,27 @@ struct DownloadsView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                segmentedHeader
+                // 一条任务都没有时整组分段都不出现（用户 2026-11-21：不要显示「下载中 0」）；
+                // 只有已下载时只留「已下载」一段，页面直接渲染网格
+                if showsSegmentedHeader { segmentedHeader }
 
-                TabView(selection: $vm.page) {
-                    inProgressPage
-                        .tag(DownloadPage.inProgress)
-                    completedPage
-                        .tag(DownloadPage.completed)
+                if vm.activeTasks.isEmpty {
+                    if completedCount == 0 {
+                        inProgressPage          // 全空：直接给下载空态（带矢量图标）
+                    } else {
+                        completedPage
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    }
+                } else {
+                    TabView(selection: $vm.page) {
+                        inProgressPage
+                            .tag(DownloadPage.inProgress)
+                        completedPage
+                            .tag(DownloadPage.completed)
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .tabViewStyle(.page(indexDisplayMode: .never))
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 if vm.selectionMode { editBar }
             }
@@ -206,13 +217,21 @@ struct DownloadsView: View {
 
     /// 分段：标签间距 26、文字 fs14 衬线、选中项下方压一条 44×2 朱砂短线（未选中留空位），
     /// 分段下面 8 处一张通栏细线。左右边距 22（画布 2:7 内容区）。
+    /// 没有任何任务时分段头整组隐藏
+    private var showsSegmentedHeader: Bool {
+        !vm.activeTasks.isEmpty || completedCount > 0
+    }
+
     private var segmentedHeader: some View {
         VStack(spacing: 8) {
             HStack(spacing: 26) {
-                segment("下载中 \(vm.activeTasks.count)", selected: vm.page == .inProgress) {
-                    vm.page = .inProgress
+                if !vm.activeTasks.isEmpty {
+                    segment("下载中 \(vm.activeTasks.count)", selected: vm.page == .inProgress) {
+                        vm.page = .inProgress
+                    }
                 }
-                segment("已下载 \(completedCount)", selected: vm.page == .completed) {
+                segment("已下载 \(completedCount)",
+                        selected: vm.activeTasks.isEmpty || vm.page == .completed) {
                     vm.page = .completed
                 }
                 Spacer(minLength: 0)
@@ -627,6 +646,12 @@ struct DownloadsView: View {
 
     private func paperEmpty(title: String, hint: String) -> some View {
         VStack(spacing: 10) {
+            // 矢量空态图标（PaperGlyphs 自绘，不用系统符号）：托盘 + 向下箭头
+            PaperEmptyDownloadShape()
+                .stroke(DWColor.paperLineIdle,
+                        style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round))
+                .frame(width: 52, height: 52)
+                .padding(.bottom, 6)
             Text(title)
                 .font(DWFont.serif(14, .medium))
                 .foregroundStyle(DWColor.paperInkSub)

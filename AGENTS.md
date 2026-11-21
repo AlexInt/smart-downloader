@@ -247,6 +247,7 @@ cd iOS && xcodebuild -project SmartDownloader.xcodeproj -scheme SmartDownloader 
 | `-archiveExpandedPreview` | 剧集页档案区展开定帧（默认折叠；模拟器点不了，用它看展开态高度预算） |
 | `-dramaFailurePreview` | 配合 `-dramaPreview`：注入两条失败任务（第 5/9 集），验收选集区失败条与面板失败行 |
 | `-dramaUpdatePreview` | 配合 `-dramaPreview`：注入「已收藏 + baseline 8 / latest 12」，验收选集格金「新」角标 |
+| `-dramaSkeletonPreview` | 配合 `-dramaPreview`：停在首次加载骨架屏（不注入数据），验收骨架屏版式 |
 | `-dramaManagerPreview` | 配合 `-dramaPreview`：直接打开「管理选集」面板（全剧集勾选） |
 | `-dramaManagerFocusFailures` | 配合上一条：预选失败集，看「重试」可用态 |
 | `-dramaManagerSelectPreview` | 配合 `-dramaManagerPreview`：预选两集已下载 + 两集失败，看删除/重试按钮与选中样式 |

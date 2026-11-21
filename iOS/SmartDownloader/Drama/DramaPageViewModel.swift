@@ -148,6 +148,13 @@ final class DramaPageViewModel: ObservableObject {
     /// 模拟器视觉验收专用（启动参数 `-dramaPreview`）：不经网络、不读库，
     /// 直接注入一屏固定样本，让纸本版剧集页能一次截全所有区块。
     /// Release 不编译，也不被任何真实业务路径调用。
+    /// 骨架屏定帧：保持 loading、不注入数据（配合 `-dramaSkeletonPreview` 截图）
+    func holdSkeletonPreview() {
+        loading = true
+        loadError = nil
+        info = nil
+    }
+
     func injectPreviewData() {
         loading = false
         loadError = nil

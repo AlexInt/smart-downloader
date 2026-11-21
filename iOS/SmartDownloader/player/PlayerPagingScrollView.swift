@@ -216,6 +216,9 @@ struct PlayerPagingScrollView: UIViewRepresentable {
         /// 本次触摸是否真正进入过横向分支（.changed 的「水平主导 + dx>6」置位）：
         /// 抬手时用它判断这次触摸有没有成为过横向拖动，没有就走翻页兜底
         private var horizontalQualified = false
+        /// 本次触摸是否已被「认领」为横滑（锁分页 pan + 置 seek 闸门）。
+        /// 轴锁定后才认领：竖滑全程留给分页，页面跟手（Migu 同型：先接住、首位移锁轴）
+        private var seekClaimed = false
         private var edgeBackFired = false
         /// 横向手势独占期间系统分页 pan 的锁定标志：幂等开关，防重复禁用/漏恢复
         ///（seekPan 与 edgePan 都会 lock，两者结束顺序不定，unlock 幂等保护）
@@ -296,58 +299,56 @@ struct PlayerPagingScrollView: UIViewRepresentable {
         }
 
         func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
-            // seekPan 只认横向主导滑动：纵向 / 更陡的斜滑直接拒绝，交给分页滚动。
-            // 若不加此方向过滤，seekPan 不限方向、竖滑也 began（cancelsTouchesInView=false）→ 搅乱滚动
-            // 对触摸的取消 → 卡片点按手势未被干净取消 → 抬手误判 TAP → 暂停（真机日志实证）。
-            // 被拒绝的斜滑/竖滑交给系统 pan：纵向分量显著，切集更符合意图。
-            guard gestureRecognizer === seekPan,
-                  let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
-            // 只做「横向主导」过滤，**不要加比例系数或绝对位移下限**：曾收紧到
-            // `|dx|>=8 && |dx|>|dy|*1.6`，结果手稍斜/起手位移小的横滑被拒 → 分页 pan
-            // 接管后页面只上下弹一下、既不 seek 也不翻页，用户实报「横滑调进度拖不动」
-            //（2026-11-21）。近竖滑被误认领的残余后果由 .ended 的翻页兜底接住，
-            // 不再靠起手比例去防。
-            let t = pan.translation(in: pan.view)
-            let claim = abs(t.x) > abs(t.y)
-            if !claim {
-                print("PLAYER_DBG [CHECK] seekPan REJECT tx=\(Int(t.x)) ty=\(Int(t.y)) → pager owns")
-            }
-            return claim
+            // **一律放行**。Migu 同型做法：先接住每一次触摸，轴在第一个有效位移时锁，
+            // 锁成横轴才接管 seek、锁成纵轴就整下留给分页。
+            // 不能在这里按 translation 判方向——真机日志实证 `shouldBegin` 被调用时
+            // translation 可能是 (0,0)，一旦拒绝，整次拖动被判死，抬手还会被当成单击
+            //（`seekPan REJECT tx=0 ty=0` 紧接 `TAP → togglePlayback` → 误暂停，2026-11-21）。
+            true
         }
 
         @objc func didSeekPan(_ pan: UIPanGestureRecognizer) {
             guard let view = pan.view as? UIScrollView else { return }
             switch pan.state {
             case .began:
-                // 横向主导起手即独占本次触摸：禁用系统分页 pan（横滑上下晃动修复）。
-                // 放 .began 而非 shouldBegin：此刻系统 pan 即便已 begin 也只拖走极小
-                // 位移，realign 归位后视觉几乎无感
-                lockSystemPan(in: view, reason: "seekPan")
-                // 起手（约 10pt 位移）即判「拖动先起」，立刻翻转仲裁闸门（VM.beginSeekGesture）。
-                // 不能等 .changed 攒够「水平主导 + dx>6」才置位：斜起手快速转水平的快滑、
-                // 清屏下的横滑，都会给长按 0.30s 的 perform 留出插空窗误起 2x（闪倍速提示）。
-                // 慢漂移（走 10pt 超过 0.30s）仍长按先起，2x 不受影响。
-                // 捕获 scrub 基准：相对映射（拖动位移/屏宽 = 进度增量，一屏宽≈全片时长），
-                // 起点无关 —— 横向 seek 全屏有效，无命中带（2026-11-11 用户拍板方案 A）。
-                // 左缘 30pt 保留给返回手势（edgePan），从那里起手不 seek。
+                // 只记录，不锁分页 pan、不置 seek 闸门：等第一个有效位移锁轴后再认领
+                //（竖滑整下留给分页，页面才跟手；横滑锁轴后接管，页面不会再上下晃）
                 horizontalQualified = false
+                seekClaimed = false
                 lastLoggedSeek = -1   // 每次手势独立节流，否则上个手势的尾值会吞掉本次 dx 日志
                 // 左缘守卫必须用**触摸起点**：.began 上报的 location 已经右移了约 10pt，
                 // 起点落在返回区（<30）的手势会漏判 → 先挂出 seek 预览、再被 edgePan 取消
-                //（真机日志：seekPan began x=36/34 → 气泡闪一下 → scrubCancel interrupted）
                 let here = pan.location(in: view)
                 let t = pan.translation(in: view)
                 let start = CGPoint(x: here.x - t.x, y: here.y - t.y)
                 if start.x < 30 {
                     scrubBaseFraction = nil
                     print("PLAYER_DBG [CHECK] seekPan began start=(\(Int(start.x)),\(Int(start.y))) reason=leftEdgeGuard → no scrub")
-                } else {
-                    scrubBaseFraction = parent.playback.progress
-                    print("PLAYER_DBG [CHECK] seekPan began start=(\(Int(start.x)),\(Int(start.y))) scrubBase=\(String(format: "%.2f", scrubBaseFraction ?? 0))")
+                    return
                 }
+                // 基准固定在起手时刻的进度：延迟认领时映射仍从按下那刻算
+                scrubBaseFraction = parent.playback.progress
+                print("PLAYER_DBG [CHECK] seekPan began start=(\(Int(start.x)),\(Int(start.y))) tx=\(Int(t.x)) ty=\(Int(t.y)) scrubBase=\(String(format: "%.2f", scrubBaseFraction ?? 0))")
+                // 手势闸门在 .began 就置位（Migu 的「pan require longPress to fail」等价物）：
+                // 这次触摸只要移动过就不许再变成单击。认领（锁分页 pan）仍等锁轴——
+                // 竖滑不锁分页，页面才跟手。闸门由 .ended 统一做收尾（commit/cancel 都会清）。
                 parent.playback.beginSeekGesture()
+                // 位移已经攒出来且横向主导（Migu 45°）→ 立即认领，手感与原来一致
+                if abs(t.x) > 0, abs(t.x) > abs(t.y) {
+                    claimSeek(in: view, tx: t.x, ty: t.y)
+                } else if abs(t.y) > 6 {
+                    print("PLAYER_DBG [CHECK] seekPan DEFER reason=vertical tx=\(Int(t.x)) ty=\(Int(t.y)) → pager keeps touch")
+                }
             case .changed:
                 let t = pan.translation(in: view)
+                if !seekClaimed {
+                    // 锁轴：按 Migu 的 45° 判角（|dx| > |dy|），够 6pt 就锁；否则整下留给分页。
+                    // 锁轴之后不再改判：横滑中途带点纵向漂移也继续 seek，不会来回切轴。
+                    guard scrubBaseFraction != nil,
+                          abs(t.x) > 6,
+                          abs(t.x) > abs(t.y) else { return }
+                    claimSeek(in: view, tx: t.x, ty: t.y)
+                }
                 guard abs(t.x) > abs(t.y), abs(t.x) > 6 else { return }
                 horizontalQualified = true
                 guard let base = scrubBaseFraction else { return }
@@ -367,27 +368,41 @@ struct PlayerPagingScrollView: UIViewRepresentable {
                 // 是唯一一次 seek，且不再有「2x 抬手清 isFastForwarding → .ended 的
                 // seek 穿过闸门」的竞态：2x 独占期间预览根本不置位（scrubPreview guard）。
                 // 左缘返回的触摸（scrubBaseFraction=nil）由 edgePan 自己收尾，不补翻页。
+                let claimed = seekClaimed
                 let edgeOwned = scrubBaseFraction == nil
                 let qualified = horizontalQualified
                 let dy = pan.translation(in: view).y
                 let vy = pan.velocity(in: view).y
+                seekClaimed = false
                 scrubBaseFraction = nil
                 horizontalQualified = false
+                // 收尾统一走 VM：.ended 提交（未认领就是 noPreview 跳过），
+                // 两条路径都会清手势闸门并开 250ms 吞单击窗 —— 拖动抬手不会变成暂停。
                 if pan.state == .ended {
                     parent.playback.commitScrubThenEndGesture()
                 } else {
                     parent.playback.cancelScrubThenEndGesture()
                 }
-                unlockSystemPan(view, reason: "seekPan")
+                if claimed { unlockSystemPan(view, reason: "seekPan") }
                 // 翻页兜底（2026-11-21 真机日志）：seekPan 认领了这次触摸、随后全程没进入
                 // 横向分支（.changed 方向过滤丢弃），而系统分页 pan 在 .began 已被禁用 →
                 // 整次触摸既不 seek 也不翻页（日志：seekPan began → scrubCommit SKIP
                 // reason=noPreview + willEndDragging vY=0.00 delta=0）。按竖向位移/速度补一次。
-                if pan.state == .ended, !edgeOwned, !qualified {
+                if pan.state == .ended, claimed, !edgeOwned, !qualified {
                     turnPageByFallbackIfNeeded(dy: dy, vy: vy, in: view)
                 }
             default: break
             }
+        }
+
+        /// 锁轴为横滑：此刻才独占本次触摸（禁分页 pan + 置 seek 闸门）。
+        /// 放在锁轴之后而不是 `.began`，竖滑就永远不会被抢走（Migu 同型）。
+        private func claimSeek(in view: UIScrollView, tx: CGFloat, ty: CGFloat) {
+            guard !seekClaimed, scrubBaseFraction != nil else { return }
+            seekClaimed = true
+            lockSystemPan(in: view, reason: "seekPan")
+            parent.playback.beginSeekGesture()
+            print("PLAYER_DBG [CHECK] seekPan CLAIM tx=\(Int(tx)) ty=\(Int(ty))")
         }
 
         /// seekPan 认领但没成为横向拖动时的翻页兜底（2026-11-21 真机日志「偶尔滑不动」）。

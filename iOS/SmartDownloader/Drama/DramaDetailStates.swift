@@ -9,13 +9,11 @@ struct DramaDetailStates {
 
     // MARK: - 加载 / 错误态
 
+    /// 首次加载：骨架屏（2026-11-21 用户要求）。转圈只说明「在等」，骨架先给出页面形状，
+    /// 数据回来时是「填字」而不是「换页」。只在 `vm.loading`（首载/切剧）出现，
+    /// 静默刷新不置 loading，不受影响。
     var loadingState: some View {
-        VStack(spacing: 12) {
-            ProgressView().tint(DWColor.paperCinnabar)
-            Text("正在获取剧集列表…")
-                .font(DWFont.cn(13))
-                .foregroundStyle(DWColor.paperInkSub)
-        }
+        DramaDetailSkeleton()
     }
 
     func errorState(_ message: String) -> some View {
@@ -77,5 +75,87 @@ struct DramaDetailStates {
             }
             .padding(.top, 4)
         }
+    }
+}
+
+// MARK: - 首次加载骨架屏
+
+/// 按详情页的区块顺序摆纸灰块 + 呼吸（1.0 ↔ 0.55，0.9s 往复）：
+/// 海报 → 剧名 → 副标 → 标签 → 两行简介 → 分节线 → 选集标题 → 6 列选集格 → 底部主按钮。
+/// 颜色只用纸本 token（`paperChipIdle` / `paperRule`），不引入新色。
+private struct DramaDetailSkeleton: View {
+    @State private var lit = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    // 海报（画布 390×376）
+                    RoundedRectangle(cornerRadius: 0)
+                        .fill(DWColor.paperChipSel)
+                        .frame(height: w * 376 / 390)
+
+                    VStack(alignment: .leading, spacing: 0) {
+                        block(width: 220, height: 26)
+                            .padding(.top, 22)
+                        block(width: 120, height: 13)
+                            .padding(.top, 12)
+                        HStack(spacing: 8) {
+                            ForEach(0..<3, id: \.self) { _ in
+                                block(width: 56, height: 20)
+                            }
+                        }
+                        .padding(.top, 14)
+                        block(height: 12)
+                            .padding(.top, 18)
+                        block(height: 12)
+                            .frame(maxWidth: w * 0.62, alignment: .leading)
+                            .padding(.top, 8)
+
+                        Rectangle()
+                            .fill(DWColor.paperRule)
+                            .frame(height: 1)
+                            .padding(.top, 24)
+
+                        HStack(spacing: 0) {
+                            block(width: 64, height: 16)
+                            Spacer(minLength: 0)
+                            block(width: 76, height: 16)
+                        }
+                        .padding(.top, 20)
+
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10),
+                                                 count: 6),
+                                  spacing: 10) {
+                            ForEach(0..<12, id: \.self) { _ in
+                                RoundedRectangle(cornerRadius: 6)
+                                    .fill(DWColor.paperChipSel)
+                                    .aspectRatio(1, contentMode: .fit)
+                            }
+                        }
+                        .padding(.top, 14)
+
+                        block(height: 44, radius: 22)
+                            .padding(.top, 28)
+                    }
+                    .padding(.horizontal, DWLayout.pageEdge)
+                }
+            }
+            .scrollDisabled(true)
+        }
+        .opacity(lit ? 1 : 0.72)
+        .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: lit)
+        .onAppear {
+            lit = true
+            print("PLAYER_DBG [Entry] skeleton appear")
+        }
+        .accessibilityLabel("正在获取剧集列表")
+    }
+
+    private func block(width: CGFloat? = nil, height: CGFloat, radius: CGFloat = 6) -> some View {
+        RoundedRectangle(cornerRadius: radius)
+            .fill(DWColor.paperChipSel)
+            .frame(width: width, height: height)
     }
 }

@@ -10,7 +10,9 @@ import SwiftUI
 ///
 /// 现在是「我的」页的二级页（`ProfileView` 身份行齿轮 push 进入），
 /// **导航栈由 ProfileView 提供，本页不要自建 NavigationStack**；
-/// 系统导航栏被隐藏（设计稿是自绘顶栏），右滑返回由 `swipeBackEnabled()` 补回。
+/// 系统导航栏被隐藏（设计稿是自绘顶栏），右滑返回由本页自绘的左缘手势补回
+///（系统的 `interactivePopGestureRecognizer` 在隐藏导航栏的页面上不可靠，
+/// 与剧集页同一套 `edgeBackGesture`）。
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var viewModel = SettingsViewModel()
@@ -21,6 +23,8 @@ struct SettingsView: View {
     @State private var showsRetentionPicker = false
     /// 恢复默认会清掉用户自建的站点，先确认
     @State private var showsRestoreConfirm = false
+    /// 左缘右滑返回的跟手位移（系统手势在隐藏导航栏的页上不可靠，见 edgeBackGesture）
+    @State private var edgeDragWidth: CGFloat = 0
 
     var body: some View {
         ScrollView {
@@ -37,9 +41,40 @@ struct SettingsView: View {
             .padding(.bottom, 24)
         }
         .background(DWColor.paper.ignoresSafeArea())
+        // 左缘右滑返回：系统 interactivePopGesture 在「隐藏系统导航栏」的页面上不可靠，
+        // 与剧集页同一套自绘手势（30pt 内起手、横向主导、过 80pt 或预测位移过 180pt 才退）
+        .offset(x: edgeDragWidth)
+        .simultaneousGesture(edgeBackGesture)
+        // 保留期选择：与「启动进入」同一个 HalfSheet 组件（标题左 / 关闭 X 右）
+        // 挂在 ScrollView 这棵子树上：本页已有站点编辑器 sheet，同层只能有一个 .sheet
+        .halfSheet(isPresented: $showsRetentionPicker,
+                   detents: [.height(352)],
+                   theme: .paper) {
+            SettingsChoiceSheet(
+                title: "未播放视频保留期",
+                items: SettingsViewModel.downloadRetentionOptions,
+                label: { $0 == 0 ? "关闭自动清理" : "\($0) 天" },
+                isSelected: { $0 == viewModel.downloadRetentionDays },
+                onSelect: { days in
+                    viewModel.downloadRetentionDays = days
+                    showsRetentionPicker = false
+                },
+                onClose: { showsRetentionPicker = false })
+        }
         .safeAreaInset(edge: .top, spacing: 0) { navigationBar }
         .toolbar(.hidden, for: .navigationBar)
-        .swipeBackEnabled()
+        #if DEBUG
+        // 两个选择半屏的定帧入口（模拟器点不了行）：-settingsPreview 推入本页后配合使用
+        .onAppear {
+            let args = ProcessInfo.processInfo.arguments
+            if args.contains("-settingsLaunchSheet") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showsLaunchPicker = true }
+            }
+            if args.contains("-settingsRetentionSheet") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showsRetentionPicker = true }
+            }
+        }
+        #endif
         // 站点编辑器（新增/修改共用）
         .sheet(item: $viewModel.draft) { draft in
             QuickLinkEditorSheet(viewModel: viewModel, draft: draft)
@@ -49,16 +84,6 @@ struct SettingsView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("启动进入、剧集页开关、播放器音量手势、视频保留期限与快捷站点都会回到默认状态；自建站点会被清掉。")
-        }
-        .confirmationDialog("已下载视频保留期限", isPresented: $showsRetentionPicker, titleVisibility: .visible) {
-            ForEach(SettingsViewModel.downloadRetentionOptions, id: \.self) { days in
-                Button(days == 0 ? "关闭自动清理" : "\(days) 天") {
-                    viewModel.downloadRetentionDays = days
-                }
-            }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("只清理超过期限且从未播放、未点赞或收藏的已下载集。")
         }
     }
 
@@ -108,8 +133,19 @@ struct SettingsView: View {
         }
         .background(DWColor.paper)
         // 选择面板挂在顶栏上：与页面主 sheet（站点编辑器）分属两棵子树，互不抢占
-        .sheet(isPresented: $showsLaunchPicker) {
-            LaunchTabPicker(selection: $viewModel.launchTab)
+        .halfSheet(isPresented: $showsLaunchPicker,
+                   detents: [.height(300)],
+                   theme: .paper) {
+            SettingsChoiceSheet(
+                title: "启动进入",
+                items: MainTab.allCases,
+                label: { $0.title },
+                isSelected: { $0 == viewModel.launchTab },
+                onSelect: { tab in
+                    viewModel.launchTab = tab
+                    showsLaunchPicker = false
+                },
+                onClose: { showsLaunchPicker = false })
         }
     }
 
@@ -474,37 +510,63 @@ private struct PlusShape: Shape {
     }
 }
 
-// MARK: - 启动进入选择面板
+// MARK: - 左缘右滑返回
 
-/// 设计稿只有行尾「›」，面板沿用同一套纸本语言：衬线标题 + 行 + 朱砂勾。
-private struct LaunchTabPicker: View {
-    @Binding var selection: MainTab
-    @Environment(\.dismiss) private var dismiss
+private extension SettingsView {
+    /// 与剧集页同口径：30pt 内起手、横向主导（>1.2 倍）、过 80pt 或预测位移过 180pt 才退。
+    /// 不做全屏拖动，只在左缘生效，避免和 ScrollView 的纵向滚动抢手势。
+    var edgeBackGesture: some Gesture {
+        DragGesture(minimumDistance: 10, coordinateSpace: .local)
+            .onChanged { value in
+                guard value.startLocation.x <= 30,
+                      value.translation.width > 0,
+                      value.translation.width > abs(value.translation.height) * 1.2 else { return }
+                edgeDragWidth = min(value.translation.width, 160)
+            }
+            .onEnded { value in
+                guard value.startLocation.x <= 30,
+                      value.translation.width > abs(value.translation.height) * 1.2 else {
+                    withAnimation(.easeOut(duration: 0.2)) { edgeDragWidth = 0 }
+                    return
+                }
+                if value.translation.width > 80 || value.predictedEndTranslation.width > 180 {
+                    dismiss()
+                } else {
+                    withAnimation(.easeOut(duration: 0.2)) { edgeDragWidth = 0 }
+                }
+            }
+    }
+}
+
+// MARK: - 设置页选择半屏（启动进入 / 视频保留期共用）
+
+/// 统一走 `Components/HalfSheet`：标题在左、关闭 X 在右、纸底、r20。
+/// 行样式沿用纸本语言（52 高、细线分隔、选中朱砂勾）。
+private struct SettingsChoiceSheet<Item: Hashable>: View {
+    let title: String
+    let items: [Item]
+    let label: (Item) -> String
+    let isSelected: (Item) -> Bool
+    let onSelect: (Item) -> Void
+    let onClose: () -> Void
 
     var body: some View {
-        VStack(spacing: 0) {
-            Text("启动进入")
-                .font(DWFont.serif(20, .medium))
-                .foregroundStyle(DWColor.paperInk)
-                .padding(.top, 22)
-                .padding(.bottom, 16)
-
-            Rectangle()
-                .fill(DWColor.paperDivider)
-                .frame(height: 1)
-
+        HalfSheet(title: title, theme: .paper, onClose: onClose) {
             VStack(spacing: 0) {
-                ForEach(MainTab.allCases) { tab in
+                Rectangle()
+                    .fill(DWColor.paperDivider)
+                    .frame(height: 1)
+
+                ForEach(items, id: \.self) { item in
                     Button {
-                        selection = tab
-                        dismiss()
+                        onSelect(item)
                     } label: {
                         HStack(spacing: 10) {
-                            Text(tab.title)
+                            Text(label(item))
                                 .font(DWFont.cn(15))
                                 .foregroundStyle(DWColor.paperInk)
                             Spacer(minLength: 0)
-                            if selection == tab {
+                            if isSelected(item) {
                                 CheckShape()
                                     .stroke(DWColor.paperCinnabar,
                                             style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
@@ -516,21 +578,16 @@ private struct LaunchTabPicker: View {
                     }
                     .buttonStyle(.plain)
 
-                    if tab != MainTab.allCases.last {
+                    if item != items.last {
                         Rectangle()
                             .fill(DWColor.paperRule)
                             .frame(height: 1)
                     }
                 }
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, DWLayout.edge)
-
-            Spacer(minLength: 0)
         }
-        .frame(maxWidth: .infinity)
-        .background(DWColor.paper.ignoresSafeArea())
-        .presentationDetents([.height(252)])
-        .presentationDragIndicator(.visible)
     }
 }
 

@@ -85,6 +85,12 @@ enum DramaDebugFlags {
     static var autoDeletePreview: Bool {
         ProcessInfo.processInfo.arguments.contains("-dramaAutoDeletePreview")
     }
+
+    /// 骨架屏定帧（`-dramaSkeletonPreview`）：只保持 loading，不注入数据，
+    /// 用于给首次加载骨架屏截图（模拟器没有「慢网络」可等）。
+    static var skeletonPreview: Bool {
+        ProcessInfo.processInfo.arguments.contains("-dramaSkeletonPreview")
+    }
 }
 
 /// 启动参数 `-dramaPreview` 打开：注入固定样本后直接渲染剧集页。
@@ -96,7 +102,9 @@ struct DramaPreviewHost: View {
     init(manager: DownloadManager) {
         let vm = DramaPageViewModel(target: DramaTarget(site: "https://preview.local", dramaID: "9001"),
                                     manager: manager)
-        if DramaDebugFlags.errorPreview {
+        if DramaDebugFlags.skeletonPreview {
+            vm.holdSkeletonPreview()
+        } else if DramaDebugFlags.errorPreview {
             vm.injectPreviewError()
         } else {
             vm.injectPreviewData()

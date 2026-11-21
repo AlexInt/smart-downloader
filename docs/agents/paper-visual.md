@@ -30,3 +30,11 @@
 - **行图标与页面按钮同源**：需要和页面按钮一致的行（如清屏）不许另配 SF 符号，由调用方通过 `icons: [itemID: AnyView]` 注入同一枚图元（例：`OverlayCleanScreenGlyph`）。
 - **覆盖层**：纸本 popup 的遮罩是 `black@0.10`（播放器墨本是 0.14），点空白关闭；popup 不参与页面滚动、不改变页面布局。
 
+## 空态、骨架屏与设置半屏（2026-11-21）
+
+- **空态图标一律自绘矢量，不用 SF Symbol**：下载页空态用 `PaperEmptyDownloadShape`（`Shared/PaperGlyphs.swift`，24×24 归一化的托盘 + 向下箭头，1.4pt `paperLineIdle`，显示 52×52），在 `paperEmpty(title:hint:)` 里统一给出——两个分段（下载中 / 已下载）共用。空态结构固定为「图标 → 标题 → 提示」。
+- **下载页无任务不显示「下载中 0」**：一条任务都没有时整组分段头隐藏、直接给空态；只有已下载时只留「已下载」一段，页面直接渲染网格（不再挂两页 TabView）。判断入口是 `showsSegmentedHeader`，别再在 segment 文本里拼 0。
+- **剧集页首次加载 = 骨架屏，不是转圈**：`DramaDetailStates.loadingState` → `DramaDetailSkeleton`，按详情页区块顺序摆块（海报 → 剧名 → 副标 → 标签 → 两行简介 → 分节线 → 选集标题 → 6 列选集格 → 底部主按钮），块色 `paperChipSel`，整体呼吸 1.0 ↔ 0.72 / 0.9s 往复。只在 `vm.loading`（首载/切剧）出现，静默刷新不置 loading，不受影响。定帧参数 `-dramaSkeletonPreview`（配合 `-dramaPreview`）。
+- **设置页里的选择面板统一 `HalfSheet`**：启动进入、未播放视频保留期都用 `SettingsChoiceSheet`（标题左 / 关闭 X 右 / 纸底 / r20 / 52 行高 / 朱砂勾），**不要再用 `confirmationDialog` 或自绘标题的 sheet**。同层只挂一个 `.sheet`：站点编辑器挂主视图、启动选择挂导航栏、保留期挂 ScrollView，三棵子树互不抢占。
+- **设置页右滑返回用自绘左缘手势**：系统 `interactivePopGestureRecognizer` 在隐藏导航栏的页面上不可靠，改为与剧集页同一套 `edgeBackGesture`（30pt 内起手、横向主导 >1.2、过 80pt 或预测位移过 180pt 才退，跟手位移上限 160）。
+

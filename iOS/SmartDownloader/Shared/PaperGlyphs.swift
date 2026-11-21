@@ -220,3 +220,29 @@ struct PaperPlusShape: Shape {
         return path
     }
 }
+
+/// 空态「下载托盘」（2026-11-21 用户要求空视图用矢量图标，不要系统符号）：
+/// 24×24 归一化的 1.2pt 线稿——开口托盘 + 向下箭头，语义是「还没有东西落进来」。
+struct PaperEmptyDownloadShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + rect.width * x / 24,
+                    y: rect.minY + rect.height * y / 24)
+        }
+        var path = Path()
+        // 托盘：三边开口向上，底角收一点圆
+        path.move(to: p(4, 13.4))
+        path.addLine(to: p(4, 18.6))
+        path.addQuadCurve(to: p(5.4, 20), control: p(4, 20))
+        path.addLine(to: p(18.6, 20))
+        path.addQuadCurve(to: p(20, 18.6), control: p(20, 20))
+        path.addLine(to: p(20, 13.4))
+        // 箭头：竖杆 + 箭头（尖端落进托盘开口）
+        path.move(to: p(12, 3.2))
+        path.addLine(to: p(12, 12.6))
+        path.move(to: p(8.4, 9))
+        path.addLine(to: p(12, 12.6))
+        path.addLine(to: p(15.6, 9))
+        return path
+    }
+}
