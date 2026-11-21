@@ -289,6 +289,7 @@ final class PlayerFullscreenControlsView: UIView {
         adjustLabel.font = Self.sansFont(12, weight: .regular)
         adjustLabel.textColor = .white
         adjustLabel.textAlignment = .center
+        adjustLabel.lineBreakMode = .byClipping
         adjustPill.addSubview(adjustLabel)
 
         // 点赞（画布 22:49：心形 18；数字已按用户要求移除，只记本地状态不报数）
@@ -432,6 +433,10 @@ final class PlayerFullscreenControlsView: UIView {
     /// 独立于控件显隐（updateVisibility 不碰 alpha）——控件收起时也有反馈。
     func showAdjustFeedback(_ text: String) {
         adjustLabel.text = text
+        // 数字宽度会变（9% → 10% → 100%）；只改 text 不重排胶囊会先按旧宽度显示，
+        // UILabel 默认尾部截断于是闪一下「…」。文字一更新就同步重算宽度，且禁用省略号。
+        layoutAdjustPill(centerY: adjustPill.center.y,
+                         pillH: adjustPill.bounds.height > 0 ? adjustPill.bounds.height : 28)
         adjustPill.alpha = 1
         adjustHideWork?.cancel()
         let work = DispatchWorkItem { [weak self] in
@@ -739,12 +744,7 @@ final class PlayerFullscreenControlsView: UIView {
         // 亮度/音量指示浮层：屏幕带水平居中，y 挂在顶栏（Y(40)）与中部大钮（Y(174)）之间
         adjustLabel.font = Self.sansFont(12 * s, weight: .regular)
         previewBubble.font = Self.monoFont(11 * s)
-        let adjustTextW = ceil(adjustLabel.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude,
-                                                               height: 18)).width)
-        let pillW = min(max(adjustTextW + 24, 64), min(w - 40, 200))
-        let pillH = 28 * s
-        adjustPill.frame = CGRect(x: w / 2 - pillW / 2, y: Y(100) - pillH / 2, width: pillW, height: pillH)
-        adjustLabel.frame = CGRect(x: 12, y: (pillH - 18) / 2, width: pillW - 24, height: 18)
+        layoutAdjustPill(centerY: Y(100), pillH: 28 * s)
 
         // 点赞 / 收藏：只留图标（数字已移除）。左缘钉 X(edge)；
         // 点赞 × M.actionIconScale，收藏再 ×1.2（星形墨迹天生偏小）
@@ -776,6 +776,19 @@ final class PlayerFullscreenControlsView: UIView {
     private func setLayoutFrame(_ frame: CGRect, for view: UIView) {
         view.bounds = CGRect(origin: .zero, size: frame.size)
         view.center = CGPoint(x: frame.midX, y: frame.midY)
+    }
+
+    /// 亮度/音量胶囊按当前文字实测宽度重排：文字变化时立即调用，不等下一次全屏 layout，
+    /// 避免 9%→10%→100% 时旧宽度把新文本截成「…」。
+    private func layoutAdjustPill(centerY: CGFloat, pillH: CGFloat) {
+        guard bounds.width > 0, pillH > 0 else { return }
+        let textW = ceil(adjustLabel.sizeThatFits(
+            CGSize(width: CGFloat.greatestFiniteMagnitude, height: 18)).width)
+        let maxW = min(bounds.width - 40, 200)
+        let pillW = min(max(textW + 24, 64), maxW)
+        adjustPill.bounds = CGRect(origin: .zero, size: CGSize(width: pillW, height: pillH))
+        adjustPill.center = CGPoint(x: bounds.midX, y: centerY)
+        adjustLabel.frame = CGRect(x: 12, y: (pillH - 18) / 2, width: pillW - 24, height: 18)
     }
 
     private func centered(at center: CGPoint, size: CGFloat) -> CGRect {
