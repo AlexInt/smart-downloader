@@ -160,76 +160,38 @@ struct EpisodeTodoGlyph: Shape {
 struct EpisodePanel: View {
     let items: [EpisodePanelItem]
     let current: Int
-    /// 一次性提示（下载入队 / 站点未开放…）：非空时顶替标题，2.4s 后恢复「选集」
+    /// 一次性提示（下载入队 / 站点未开放…）：显示在标题下方，2.4s 后消失
     var hint: String?
     var onSelect: (Int) -> Void
     var onClose: () -> Void
 
     var body: some View {
-        // 可用宽度用 GeometryReader 现量（不要 UIScreen.main：iOS 26 起 deprecated，
-        // 且弹层宽度本来就等于「外层给的宽度 − 左右内边距」）
-        GeometryReader { geo in
-            VStack(alignment: .leading, spacing: 14) {
-                // 标题行（画布 22:87：关闭 20×20 + 「选集」17px 衬线居中）
-                ZStack {
-                    HStack {
-                        Button(action: onClose) {
-                            OverlayCloseGlyph()
-                                .frame(width: 44, height: 44)
-                                .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityLabel("关闭")
-                        Spacer(minLength: 0)
-                    }
+        HalfSheet(title: "选集", theme: .episode, onClose: onClose) {
+            // 可用宽度用 GeometryReader 现量（不要 UIScreen.main：iOS 26 起 deprecated，
+            // 且弹层宽度本来就等于「外层给的宽度 − 左右内边距」）
+            GeometryReader { geo in
+                VStack(alignment: .leading, spacing: 14) {
                     if let hint {
                         Text(hint)
                             .font(DWFont.cn(12, .medium))
                             .foregroundStyle(DWColor.overlayCinnabar)
                             .lineLimit(1)
-                    } else {
-                        Text("选集")
-                            .font(DWFont.serif(17, .medium))
-                            .foregroundStyle(.white)
                     }
-                }
-                .frame(height: 32)
 
-                ScrollView {
-                    EpisodeGrid(items: items, current: current,
-                                availableWidth: geo.size.width - EpisodeGridMetrics.horizontalPadding * 2,
-                                onSelect: onSelect)
-                        .padding(.bottom, 8)
+                    ScrollView {
+                        EpisodeGrid(items: items, current: current,
+                                    availableWidth: geo.size.width - EpisodeGridMetrics.horizontalPadding * 2,
+                                    onSelect: onSelect)
+                            .padding(.bottom, 8)
+                    }
+                    .scrollIndicators(.hidden)
                 }
-                .scrollIndicators(.hidden)
+                .padding(.horizontal, EpisodeGridMetrics.horizontalPadding)
+                .padding(.top, 4)
+                .padding(.bottom, 18)
+                .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
             }
-            .padding(.horizontal, EpisodeGridMetrics.horizontalPadding)
-            .padding(.top, 18)
-            .padding(.bottom, 18)
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .top)
         }
-        .background(DWColor.episodePanel)
-    }
-}
-
-/// 关闭 X（画布 22:89：20×20 内 12×12 叉，描边 1.8）
-struct OverlayCloseGlyph: View {
-    var size: CGFloat = 20
-    var color: Color = .white
-
-    var body: some View {
-        Canvas { ctx, canvasSize in
-            let s = canvasSize.width / 20
-            let stroke = 1.8 * s
-            var x = Path()
-            x.move(to: CGPoint(x: 4 * s, y: 4 * s))
-            x.addLine(to: CGPoint(x: 16 * s, y: 16 * s))
-            x.move(to: CGPoint(x: 16 * s, y: 4 * s))
-            x.addLine(to: CGPoint(x: 4 * s, y: 16 * s))
-            ctx.stroke(x, with: .color(color),
-                       style: StrokeStyle(lineWidth: stroke, lineCap: .round))
-        }
-        .frame(width: size, height: size)
     }
 }
 

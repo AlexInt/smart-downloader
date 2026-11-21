@@ -48,11 +48,14 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 - **失败常驻**：选集区 hint 位在失败时显示「第X集失败：原因 + 重试」；多集显示「N 集失败 · 第X集：原因 + 查看」，打开管理面板并预选失败集。已下载集上的失败重下不报失败条。
 - **管理面板**：选集行「管理」打开 `DramaEpisodeManagerSheet`（系统半屏 sheet，默认 medium、可拖到 large；全剧集行式勾选，与内联 `selected` 分开的 `managedSelection`）；批量下载/删除/重试/取消按所选内容启用，失败集只进重试、不同时进下载；删除/取消均弹 alert 确认。标题区有摘要与「删除本剧已下载」。
 - **状态区分**：每行右侧加状态胶囊 + 圆点（已下载/下载中/排队中/失败/未下载/未开放），下载中行带 42/100 进度条、失败行带浅朱砂底与完整原因；关闭 X 从 13pt 框放大到 32pt 框（12.8pt 可见）。
+- **半屏组件统一**：新增 `Components/HalfSheet.swift`（`HalfSheet` 容器 + `.halfSheet` 修饰器），选集/倍速/剧集管理共用；**标题左、关闭右**，统一系统 sheet + 下拉把手 + r20 + 主题背景；关闭 X 全部 32pt 框。
+- **失败角标换设计**：剧集页选集区不再画整圈红边（用户反馈「边缘红色很奇怪」），改成右下角朱砂叹号角标；选中失败格反相成纸白底 + 朱砂叹号。
+- **竖屏返回 icon**：13×13 → 18×18，命中区仍 44。
 - **竖屏面板统一**：竖屏选集与倍速从自绘 `BottomSheet` 改为系统 `.sheet`（选集 `[.medium,.large]`、倍速 `.height(340)`，均带下拉把手 + r20 + 主题色背景），与管理面板的弹出方式/动画一致；自绘 `BottomSheet` 已删除。
 - **摘要与删除入口**：无失败时 hint 位显示「共 N 集 · 状态 · 已下载 X · 下载中 Y · 失败 Z」，右侧「删除」删除本剧全部已下载（确认）。
 - **删除链路**：统一走 `DownloadManager.deleteDownloadedEpisodes(seriesName:sorts:)`——会话任务走 `deleteTasks`，历史库/无任务目录按 sanitize 后的剧名 + 集号兜底，最后 `pruneEmptySeriesDirectory` 清空剧目录壳；VM/View 不碰 FileManager。
 - **为什么用 alert**：iOS 26 的 `confirmationDialog` 在该页面上下文只渲染了破坏性按钮、没露出「取消」；删除/取消确认改 `.alert`，两个按钮都可见。
-- **验证**：Debug/Release 构建通过、Analyze 通过；iPhone 17 Pro 管理面板默认半屏 + large 展开、状态胶囊/下载进度条/失败行底色、放大的关闭 X 均已截图；竖屏选集与倍速系统 sheet（半屏/340 高、r20、下拉把手）已截图；SE3 / 17 Pro Max 管理面板与失败条此前已过三机型检查。模拟器预置 `第02集/第08集` 目录跑 `-dramaAutoDeletePreview`，文件与剧目录均被删除（空壳清理也过）；点按/长按/真实失败重试仍需真机回归。
+- **验证**：Debug/Release 构建通过、Analyze 通过；iPhone 17 Pro 管理面板默认半屏 + large 展开、状态胶囊/下载进度条/失败行底色、朱砂叹号角标、统一标题/关闭 X 均已截图；竖屏选集与倍速（同一 `HalfSheet`、半屏/340 高、r20、下拉把手、标题左/关闭右）已截图；SE3 / 17 Pro Max 管理面板与失败条此前已过三机型检查。模拟器预置 `第02集/第08集` 目录跑 `-dramaAutoDeletePreview`，文件与剧目录均被删除（空壳清理也过）；点按/长按/真实失败重试仍需真机回归。
 - **调试参数**：`-dramaFailurePreview` / `-dramaManagerPreview` / `-dramaManagerFocusFailures` / `-dramaManagerSelectPreview` / `-dramaManagerLargePreview` / `-dramaDeleteConfirmPreview` / `-dramaCancelConfirmPreview` / `-dramaAutoDeletePreview`（表见 AGENTS）。
 
 ### 已完成（2026-11-21：文档按代码校准）

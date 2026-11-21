@@ -21,13 +21,19 @@ struct DramaEpisodeManagerSheet: View {
     private var episodes: [ApiDramaEpisode] { vm.info?.episodes ?? [] }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
-            separator
-            episodeList
-            footer
+        HalfSheet(title: "管理选集",
+                  theme: .paper,
+                  onClose: {
+                      vm.closeManager()
+                      dismiss()
+                  }) {
+            VStack(spacing: 0) {
+                summaryRow
+                separator
+                episodeList
+                footer
+            }
         }
-        .background(DWColor.paper.ignoresSafeArea())
         // 破坏性操作用 alert，确保「取消」与确认按钮同时可见（同剧集页的口径）。
         .alert("删除所选 \(vm.managedDownloadedCount) 集？",
                isPresented: $confirmDelete) {
@@ -53,53 +59,30 @@ struct DramaEpisodeManagerSheet: View {
         .onDisappear { vm.closeManager() }
     }
 
-    // MARK: 顶部
+    // MARK: 摘要
 
-    private var header: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 12) {
-                Text("管理选集")
-                    .font(DWFont.serif(20, .medium))
-                    .foregroundStyle(DWColor.paperInk)
-                Spacer(minLength: 0)
-                Button {
-                    vm.closeManager()
-                    dismiss()
-                } label: {
-                    PaperXShape()
-                        .stroke(DWColor.paperIcon,
-                                style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
-                        .frame(width: 32, height: 32)
-                        .frame(width: 44, height: 44)
+    private var summaryRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(vm.hintText)
+                .font(DWFont.cn(11))
+                .foregroundStyle(DWColor.paperInkSub)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            if !vm.downloadedSorts.isEmpty {
+                Button { confirmDeleteAll = true } label: {
+                    Text("删除本剧已下载 \(vm.downloadedSorts.count) 集")
+                        .font(DWFont.cn(11, .medium))
+                        .foregroundStyle(DWColor.paperCinnabar)
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(height: 22)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel("关闭")
-            }
-
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(vm.hintText)
-                    .font(DWFont.cn(11))
-                    .foregroundStyle(DWColor.paperInkSub)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 4)
-                if !vm.downloadedSorts.isEmpty {
-                    Button { confirmDeleteAll = true } label: {
-                        Text("删除本剧已下载 \(vm.downloadedSorts.count) 集")
-                            .font(DWFont.cn(11, .medium))
-                            .foregroundStyle(DWColor.paperCinnabar)
-                            .fixedSize(horizontal: true, vertical: false)
-                            .frame(height: 22)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityHint("删除本剧全部已下载视频文件")
-                }
+                .accessibilityHint("删除本剧全部已下载视频文件")
             }
         }
         .padding(.horizontal, DWLayout.edge)
-        .padding(.top, 18)
         .padding(.bottom, 10)
     }
 

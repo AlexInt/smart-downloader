@@ -295,13 +295,13 @@ struct DramaDetailView: View {
         // 色值全是字面量，跟随外观的只有系统状态栏。
         .preferredColorScheme(statusBarScheme)
         // 本剧下载管理（2026-11-21）：从选集标题行「管理」进入，全剧集统一勾选。
-        .sheet(isPresented: $vm.showEpisodeManager,
-               onDismiss: { managerDetent = .medium }) {
+        // 半屏呈现、标题/关闭、圆角、背景统一走 Components/HalfSheet。
+        .halfSheet(isPresented: $vm.showEpisodeManager,
+                   detents: [.medium, .large],
+                   theme: .paper,
+                   selection: $managerDetent,
+                   onDismiss: { managerDetent = .medium }) {
             DramaEpisodeManagerSheet(vm: vm)
-                .presentationDetents([.medium, .large], selection: $managerDetent)
-                .presentationDragIndicator(.visible)
-                .presentationCornerRadius(20)
-                .presentationBackground(DWColor.paper)
         }
         // 页面级破坏性操作确认：点下载中的格子不再直接取消，长按菜单登记后在这里确认。
         // 用 alert 而不是 confirmationDialog：破坏性操作必须同时露出「取消」，

@@ -231,6 +231,10 @@ struct DramaDetailEpisodeGrid {
         let isSelected = multiSelect ? vm.selected.contains(ep.id) : (vm.selectedSort == ep.sort)
         let isDownloaded = vm.downloadedSorts.contains(ep.sort)
         let phase = vm.downloadPhase(for: ep.sort)
+        let isFailed: Bool = {
+            if case .failed = phase { return true }
+            return false
+        }()
         return Button {
             if multiSelect { vm.tapEpisode(ep) } else { vm.tapEpisodeDirect(ep) }
         } label: {
@@ -249,8 +253,9 @@ struct DramaDetailEpisodeGrid {
                 .font(DWFont.en(13, .medium))
                 .frame(width: 50, height: 44, alignment: .center)
 
-                if !isSelected {
-                    episodeStatusBadge(phase: phase, playable: ep.playable)
+                // 失败角标在选中态也要保留：朱砂底上换纸白/朱砂反相，用户仍能看出这一集失败。
+                if !isSelected || isFailed {
+                    episodeStatusBadge(phase: phase, playable: ep.playable, isSelected: isSelected)
                         .designFrame(27, 23, 18, 18)
                 }
             }
@@ -308,7 +313,9 @@ struct DramaDetailEpisodeGrid {
     /// 纸本轨：已下载 = 墨实心三角（= 纸上已落定），待下载 = 最弱的灰箭头；
     /// downloading / queued / failed 不叠加。
     @ViewBuilder
-    private func episodeStatusBadge(phase: EpisodeDownloadPhase, playable: Bool) -> some View {
+    private func episodeStatusBadge(phase: EpisodeDownloadPhase,
+                                    playable: Bool,
+                                    isSelected: Bool) -> some View {
         switch phase {
         case .idle:
             // 站点未开放（playable=false）不画下载箭头：否则会给出「可以下」的错误暗示
@@ -331,6 +338,17 @@ struct DramaDetailEpisodeGrid {
             }
             .fill(DWColor.paperInk)
             .frame(width: 12, height: 12)
+        case .failed:
+            // 2026-11-21 用户反馈「边缘红色很奇怪」：不再画整圈红边，改成右下角朱砂叹号角标。
+            // 选中格是朱砂底，角标反相成纸白底 + 朱砂叹号，失败语义不丢。
+            ZStack {
+                Circle()
+                    .fill(isSelected ? DWColor.paper : DWColor.paperCinnabar)
+                Text("!")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(isSelected ? DWColor.paperCinnabar : DWColor.paper)
+            }
+            .frame(width: 14, height: 14)
         default:
             EmptyView()
         }
@@ -347,8 +365,6 @@ struct DramaDetailEpisodeGrid {
         let track = onCinnabar ? DWColor.paper.opacity(0.45) : DWColor.paperTrack.opacity(0.55)
         let bar = onCinnabar ? DWColor.paper : DWColor.paperTrackFill
         let done = onCinnabar ? DWColor.paper.opacity(0.9) : DWColor.paperInkSub
-        // 失败态在朱砂底上不能再用朱砂，换墨：仍然是最重的一条线，语义不丢
-        let failed = onCinnabar ? DWColor.paperInk : DWColor.paperCinnabar
         switch phase {
         case .idle:
             EmptyView()
@@ -368,9 +384,8 @@ struct DramaDetailEpisodeGrid {
                 .stroke(done, lineWidth: 1.5)
                 .padding(1)
         case .failed:
-            RoundedRectangle(cornerRadius: 10)
-                .stroke(failed, lineWidth: 2)
-                .padding(1)
+            // 失败不再画边缘整环（见 episodeStatusBadge 的朱砂叹号角标）
+            EmptyView()
         }
     }
 }

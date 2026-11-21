@@ -68,9 +68,10 @@ struct PlayerFeedView: View {
             }
         }
         .background(DWColor.background.ignoresSafeArea())
-        // 竖屏选集：系统半屏 sheet（2026-11-21 与管理选集统一弹出方式与动画）。
-        // 不再用自绘 BottomSheet：系统 sheet 自带同款升起动画、圆角、下拉把手与点外关闭。
-        .sheet(isPresented: $showEpisodePanel) {
+        // 竖屏选集：统一半屏组件（Components/HalfSheet），与管理选集同标题/关闭位置与动画。
+        .halfSheet(isPresented: $showEpisodePanel,
+                   detents: [.medium, .large],
+                   theme: .episode) {
             EpisodePanel(
                 items: vm.episodeItems,
                 current: currentEpisodeIndex,
@@ -82,13 +83,11 @@ struct PlayerFeedView: View {
                 },
                 onClose: { showEpisodePanel = false }
             )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            .presentationCornerRadius(20)
-            .presentationBackground(DWColor.episodePanel)
         }
-        // 竖屏倍速：同一套系统 sheet 语言，高度按内容收（档位 5 行）。
-        .sheet(isPresented: $showRatePanel) {
+        // 竖屏倍速：同一套半屏组件，高度按内容收（档位 5 行）。
+        .halfSheet(isPresented: $showRatePanel,
+                   detents: [.height(340)],
+                   theme: .rate) {
             PlaybackRateSheet(
                 currentRate: vm.playback.playbackRate,
                 onSelect: { rate in
@@ -98,10 +97,6 @@ struct PlayerFeedView: View {
                 },
                 onClose: { showRatePanel = false }
             )
-            .presentationDetents([.height(340)])
-            .presentationDragIndicator(.visible)
-            .presentationCornerRadius(20)
-            .presentationBackground(DWColor.ratePanel)
         }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             // 进后台是落库的关键时机之一（用户可能直接划掉 App，内存值不落盘就丢），
@@ -185,7 +180,8 @@ struct PlayerFeedView: View {
                 .renderingMode(.template)
                 .resizable().scaledToFit()
                 .foregroundStyle(DWColor.overlayInk)
-                .frame(width: 13, height: 13)
+                // 2026-11-21 用户反馈竖屏返回 icon 偏小：13 → 18（命中区仍 44）
+                .frame(width: 18, height: 18)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }

@@ -38,36 +38,17 @@ struct PlaybackRateSheet: View {
     private static let rowHeight: CGFloat = 48
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            // 标题行：与选集面板同一形制（左关闭 / 居中标题）
-            ZStack {
-                HStack {
-                    Button(action: onClose) {
-                        OverlayCloseGlyph()
-                            .frame(width: 44, height: 44)
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("关闭")
-                    Spacer(minLength: 0)
-                }
-                Text("倍速")
-                    .font(DWFont.serif(17, .medium))
-                    .foregroundStyle(.white)
-            }
-            .frame(height: 32)
-
+        HalfSheet(title: "倍速", theme: .rate, onClose: onClose) {
             VStack(spacing: 0) {
                 ForEach(DramaPlayerViewModel.rateOptions, id: \.self) { rate in
                     row(rate)
                 }
             }
+            .padding(.horizontal, EpisodeGridMetrics.horizontalPadding)
+            .padding(.top, 4)
+            .padding(.bottom, 18)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .padding(.horizontal, EpisodeGridMetrics.horizontalPadding)
-        .padding(.top, 18)
-        .padding(.bottom, 18)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background(DWColor.ratePanel)
     }
 
     private func row(_ rate: Double) -> some View {
