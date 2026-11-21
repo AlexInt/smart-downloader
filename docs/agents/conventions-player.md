@@ -91,7 +91,7 @@
 
 ## 竖屏播放页与翻页手势修订（2026-11-21）
 
-- **进度条贴「播放器视图」底边，不跟画面走**（2026-11-21 用户修正）：`DramaPlayerView.playerSurfaceBottomY` = 画布 770（视频画面区底），`progressTrackBottomY` = 770 − 17（轨道 751…753）——**横屏片源在竖屏里 letterbox 时也贴播放器底部区域，不要按 `videoPixelSize`/`effectiveVideoGravity` 算画面底边**（那样进度条会悬在屏幕中部，已在模拟器截图实证）。**17pt 是选集胶囊的防误触间距**：胶囊从 y=770 起，4pt 间距下 8pt 当前点几乎压在胶囊顶上，点选集容易误触进度（2026-11-21 用户实报）；751 也与设计稿 2:127 一致。完整进度条、时间 label、预览气泡、清屏细线全部以 `progressTrackBottomY` 为基准，不要再写死 751/731。
+- **进度条贴「播放器视图」底边，不跟画面走**（2026-11-21 用户修正）：`DramaPlayerView.playerSurfaceBottomY` = 画布 770（视频画面区底），`progressTrackBottomY` = 770 − 4（轨道 764…766，**贴播放器底部不变**）——**横屏片源在竖屏里 letterbox 时也贴播放器底部，不要按 `videoPixelSize`/`effectiveVideoGravity` 算画面底边**（那样进度条会悬在屏幕中部，已在模拟器截图实证）。**防误触间距由选集胶囊提供**：胶囊从设计稿的 y=770 下移到 **784**（2026-11-21 用户拍板：「选集下移、进度条不变」），与轨道拉开 18pt；静音/清屏按钮同排从 776 下移到 790，保持同一中线。不要再把进度条上移来腾位置。完整进度条、时间 label、预览气泡、清屏细线全部以 `progressTrackBottomY` 为基准，不要再写死 751/731。
 - **清屏细进度线**：清屏时隐藏完整 HUD（无时间 label/圆点），改为 2pt 细线（轨道 `overlayTrack@0.30` + 填充 `overlayTrack`，与横屏 `miniProgressTrack` 同口径），底边同样贴 `progressTrackBottomY`；seek 预览时跟随 `progressValue`。
 - **清屏按钮图标表达状态**：`OverlayCleanScreenGlyph` 未清屏两枚箭头相对（向内），清屏中朝外（还原）；不再只靠变金。
 - **简介**：剧名下方显示真实简介（`episode.caption`），默认 2 行、超出「展开」最多 4 行（110pt 信息块内）；已删除「从第 1 集开始看」/「热评」样张文案。
