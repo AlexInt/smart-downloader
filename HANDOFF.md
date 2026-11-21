@@ -202,10 +202,19 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 | 6 | ❄️ **冻结（2026-11-16 用户指令：等后续安排）** 竖屏播放卡片界面从 SwiftUI 换 UIKit：动用户文件；VM/Service 零改动路线已验证；几日工程量+真机手势性能回归 | 冻结 |
 | 7 | ~~千行文件拆分~~ → **已完成**（2026-11-16 `b8be6e2`，执行者代理执行+主 agent 三重验证：构建过 / 简介禁区与下拉刷新 diff 零泄漏断言 / 三机型快照 15 张渲染一致）：DramaDetailView 1682 → 1134 行，拆出 DramaDetailPreview(63)/DramaDetailStates(81)/DramaDetailSections(173)/DramaDetailEpisodeGrid(287)；**下拉刷新整块未拆**（与 coverLayer.posterZoom 状态耦合，另轮处理）；建议真机抽测档案展开与下拉刷新。无障碍：**不允许做**（2026-11-21 用户指令：不指定就不允许做；评审 P1-⑫ 关闭） | ✅ |
 | 8 | ❄️ **冻结（2026-11-16 用户指令：等后续安排）** 本地推荐算法（接入点 = `PlaybackQueueService.resolveNext/Previous`） | 冻结 |
+| 9 | **A4 浏览页路由「有时原生有时 web」**：已定位为 SPA `pushState`（探针实测见 §6），方案已记录（`WKUserScript` 劫持 history 通知原生 + 关闭原生页清去重标记），**用户 2026-11-21「后续再说」——未开工** | 等确认 |
 
 ## 6. 待查 / 已知问题
 
-- **浏览页路由「有时原生有时 web」（未改，待拍板）**：`decidePolicyFor` 只在 `navigationType == .linkActivated`（真实 `<a>`）+ `DramaTarget.parse` 命中时取消网页推原生；卡片若用 JS `location.href`/`pushState`/`window.open` 跳，`.other` 拦不住。URL KVO 兜底但 `detectDrama` 有 `lastAutoDramaKey` 去重、`pushDramaPage` 不写该标记 → 两路径状态不一致，同剧二次点击可能被挡。`DramaTarget.parse` 只认 `/drama/(video|detail)/<数字>`。建议：主帧剧集 URL 一律 `.cancel` 并推原生、两路径共用去重标记——触及导航，先等确认。
+- **浏览页路由「有时原生有时 web」（已定位，未改，方案已记录 2026-11-21）**
+  - **实测证据**（`iOS/smoke/wkrouteprobe.swift`，Mac WKWebView 跑 yeguodj 首页）：`anchors=381 / dramaAnchors=92`，卡片是真 `<a href="/drama/detail/N/">`，但合成点击后 `prevented=true, pushState=1, replaceState=1`，**全程没有任何 `nav=link` 的导航事件**；`decidePolicyFor` 只收到首页自身的 `nav=other` 与 `about:blank/about:srcdoc` 子帧。站点是 Vue/Nuxt，路由全走 `history.pushState`。
+  - **结论**：原设想「主帧剧集 URL 一律 `.cancel` + 两路径共用去重标记」对这种站点**一条都命中不了**（`.other` 根本不会为剧集 URL 出现）。现状全靠 URL KVO 事后发现 → 网页版剧集页先渲染 → 再推原生 + `goBack()`；`goBack` 时机/历史栈一乱、或 `lastAutoDramaKey` 挡住二次点击，就停在网页版 → 表现成「有时原生有时 web」。
+  - **已定方案（用户 2026-11-21 说「后续再说」，未开工）**：
+    1. `WKUserScript`（`forMainFrameOnly: true`、`atDocumentStart`）包裹 `history.pushState/replaceState`：新 URL 能被 `DramaTarget.parse` 命中就 `postMessage` 通知原生，**照常调用原始 API**（不吞路由，避免破坏站点返回栈）；
+    2. 宿主收到消息立即推原生剧集页，然后网页侧 `goBack()` 回列表；保留现有 `decidePolicyFor` 的 `linkActivated` 拦截（别的站点/别的位置仍有真链接）；
+    3. 两条路径共用 `lastAutoDramaKey`，关闭原生页时清掉，顺手修「点同一部第二次没反应」；
+    4. 验收：用 `wkrouteprobe <url> 5 click` 确认点击路径，再在模拟器看「点击 → 原生页出现 → 网页停在列表」。
+  - 残余：hook 只能把闪烁压到一两帧，做不到零闪；零闪需吞掉 pushState（会坏站点路由），已否。
 - **手势残余边界（可接受）**：带外慢速横向拖拽 >0.15s 仍可能起 2x（慢拖与「长按+慢漂移」不可区分，「先起者独占」的固有歧义）。
 - **tags 数据源（已定案，细节见 `DramaDetailData` 代码注释）**：站点 detail 走 Nuxt `_payload.json`（devalue 扁平数组），非明文/非信封；解码链 明文→信封→payload，`via=plain|envelope|payload` 日志区分。旧缓存无 `tags_source` → 进页自动补采一次。
 - **纸本轨字体（已定案 2026-11-14：保持系统字体）**：画布用 Noto Serif SC / Noto Sans SC，App 走系统字体（宋体/苹方）替代，纵向落位存在 ≤4pt 偏差。用户拍板不内置（省 10–20MB 包体），该偏差只在与设计稿逐像素并排比才看得出，接受。**若将来要 1:1 还原，改 `DWFont` 映射 + 打包字体文件即可，View 层不用动**（`DWFont.serif/cn` 本来就是唯一入口）。
@@ -216,6 +225,8 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 编译 / 冒烟 / 真机日志命令 → AGENTS「常用命令」与「诊断日志约定」第 7 条；模拟器验收（装机/截图/Debug 参数/探针死路）→ AGENTS「模拟器视觉验收」节，此处不重复。
 
 - 排障一律**先加 log 再请用户贴 log**，靠日志判读不靠猜（本项目协作模式）。
+- **浏览页路由探针**（Mac 侧，不用手机/模拟器）：`swiftc -O -o wkrouteprobe wkrouteprobe.swift -framework AppKit -framework WebKit`（源码 `iOS/smoke/wkrouteprobe.swift`）→ `./wkrouteprobe "<首页 URL>" 5 click`。打印 `policy nav=link|other`、`CLICK prevented/push`，用来判站点卡片是真实链接还是 SPA 跳转。**只输出文本，不得截图浏览页**。
+- App 内 DEBUG 路由探针：页面 commit 后 3s 把统计写 `Documents/routing-probe.log` 并打 `BROWSER: PROBE`（模拟器读不到 print、真机常锁屏，落盘是稳定通道）。
 - 高频日志锚点：秒开 `preload OK` / `makeItem HIT|MISS` / `load OK waitedMs=`；交互 `TAP → togglePlayback` / `LONGPRESS began|ended` / `seekPan began` / `edgePan → back`；卡顿 `PERF_DBG mainStall ms=`（>100ms 真卡顿）。
 
 ## 8. 维护本文档
