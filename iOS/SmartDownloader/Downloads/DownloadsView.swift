@@ -109,27 +109,18 @@ struct DownloadsView: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // 一条任务都没有时整组分段都不出现（用户 2026-11-21：不要显示「下载中 0」）；
-                // 只有已下载时只留「已下载」一段，页面直接渲染网格
-                if showsSegmentedHeader { segmentedHeader }
+                segmentedHeader
 
-                if vm.activeTasks.isEmpty {
-                    if completedCount == 0 {
-                        inProgressPage          // 全空：直接给下载空态（带矢量图标）
-                    } else {
-                        completedPage
-                            .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                } else {
-                    TabView(selection: $vm.page) {
-                        inProgressPage
-                            .tag(DownloadPage.inProgress)
-                        completedPage
-                            .tag(DownloadPage.completed)
-                    }
-                    .tabViewStyle(.page(indexDisplayMode: .never))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // 两个分段始终都在：下载中没有任务时也要能落在空页上（2026-11-21 用户要求），
+                // 只是分段文案不强拼数字（不再出现「下载中 0」）
+                TabView(selection: $vm.page) {
+                    inProgressPage
+                        .tag(DownloadPage.inProgress)
+                    completedPage
+                        .tag(DownloadPage.completed)
                 }
+                .tabViewStyle(.page(indexDisplayMode: .never))
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 if vm.selectionMode { editBar }
             }
@@ -217,21 +208,15 @@ struct DownloadsView: View {
 
     /// 分段：标签间距 26、文字 fs14 衬线、选中项下方压一条 44×2 朱砂短线（未选中留空位），
     /// 分段下面 8 处一张通栏细线。左右边距 22（画布 2:7 内容区）。
-    /// 没有任何任务时分段头整组隐藏
-    private var showsSegmentedHeader: Bool {
-        !vm.activeTasks.isEmpty || completedCount > 0
-    }
-
     private var segmentedHeader: some View {
         VStack(spacing: 8) {
             HStack(spacing: 26) {
-                if !vm.activeTasks.isEmpty {
-                    segment("下载中 \(vm.activeTasks.count)", selected: vm.page == .inProgress) {
-                        vm.page = .inProgress
-                    }
+                // 空任务时只写「下载中」，不拼 "0"（用户 2026-11-21）
+                segment(vm.activeTasks.isEmpty ? "下载中" : "下载中 \(vm.activeTasks.count)",
+                        selected: vm.page == .inProgress) {
+                    vm.page = .inProgress
                 }
-                segment("已下载 \(completedCount)",
-                        selected: vm.activeTasks.isEmpty || vm.page == .completed) {
+                segment("已下载 \(completedCount)", selected: vm.page == .completed) {
                     vm.page = .completed
                 }
                 Spacer(minLength: 0)

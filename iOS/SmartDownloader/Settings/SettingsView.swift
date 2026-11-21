@@ -27,42 +27,14 @@ struct SettingsView: View {
     @State private var edgeDragWidth: CGFloat = 0
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                launchGroup
-                dramaGroup
-                playerGroup
-                downloadGroup
-                quickLinkGroup
-                versionFooter
-            }
-            .padding(.horizontal, DWLayout.edge)
-            .padding(.top, 6)          // 30:2 分组列表 padding top
-            .padding(.bottom, 24)
+        ZStack {
+            // 跟手位移时露出的底色：上一页（我的）也是纸底，垫一层不动的纸就不会露白
+            DWColor.paper.ignoresSafeArea()
+
+            page
+                .offset(x: edgeDragWidth)
         }
-        .background(DWColor.paper.ignoresSafeArea())
-        // 左缘右滑返回：系统 interactivePopGesture 在「隐藏系统导航栏」的页面上不可靠，
-        // 与剧集页同一套自绘手势（30pt 内起手、横向主导、过 80pt 或预测位移过 180pt 才退）
-        .offset(x: edgeDragWidth)
         .simultaneousGesture(edgeBackGesture)
-        // 保留期选择：与「启动进入」同一个 HalfSheet 组件（标题左 / 关闭 X 右）
-        // 挂在 ScrollView 这棵子树上：本页已有站点编辑器 sheet，同层只能有一个 .sheet
-        .halfSheet(isPresented: $showsRetentionPicker,
-                   detents: [.height(352)],
-                   theme: .paper) {
-            SettingsChoiceSheet(
-                title: "未播放视频保留期",
-                items: SettingsViewModel.downloadRetentionOptions,
-                label: { $0 == 0 ? "关闭自动清理" : "\($0) 天" },
-                isSelected: { $0 == viewModel.downloadRetentionDays },
-                onSelect: { days in
-                    viewModel.downloadRetentionDays = days
-                    showsRetentionPicker = false
-                },
-                onClose: { showsRetentionPicker = false })
-        }
-        .safeAreaInset(edge: .top, spacing: 0) { navigationBar }
-        .toolbar(.hidden, for: .navigationBar)
         #if DEBUG
         // 两个选择半屏的定帧入口（模拟器点不了行）：-settingsPreview 推入本页后配合使用
         .onAppear {
@@ -85,6 +57,42 @@ struct SettingsView: View {
         } message: {
             Text("启动进入、剧集页开关、播放器音量手势、视频保留期限与快捷站点都会回到默认状态；自建站点会被清掉。")
         }
+    }
+
+    /// 页面本体：滚动内容 + 自绘导航栏。跟手位移加在最外层，导航栏与内容一起走
+    private var page: some View {
+        ScrollView {
+            VStack(spacing: 0) {
+                launchGroup
+                dramaGroup
+                playerGroup
+                downloadGroup
+                quickLinkGroup
+                versionFooter
+            }
+            .padding(.horizontal, DWLayout.edge)
+            .padding(.top, 6)          // 30:2 分组列表 padding top
+            .padding(.bottom, 24)
+        }
+        .background(DWColor.paper.ignoresSafeArea())
+        // 保留期选择：与「启动进入」同一个 HalfSheet 组件（标题左 / 关闭 X 右）
+        // 挂在 ScrollView 这棵子树上：本页已有站点编辑器 sheet，同层只能有一个 .sheet
+        .halfSheet(isPresented: $showsRetentionPicker,
+                   detents: [.height(352)],
+                   theme: .paper) {
+            SettingsChoiceSheet(
+                title: "未播放视频保留期",
+                items: SettingsViewModel.downloadRetentionOptions,
+                label: { $0 == 0 ? "关闭自动清理" : "\($0) 天" },
+                isSelected: { $0 == viewModel.downloadRetentionDays },
+                onSelect: { days in
+                    viewModel.downloadRetentionDays = days
+                    showsRetentionPicker = false
+                },
+                onClose: { showsRetentionPicker = false })
+        }
+        .safeAreaInset(edge: .top, spacing: 0) { navigationBar }
+        .toolbar(.hidden, for: .navigationBar)
     }
 
     // MARK: - 24:56 导航栏（返回 / 设置 / 恢复默认）
