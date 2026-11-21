@@ -11,7 +11,7 @@
 
 ## 项目概述
 
-智能 m3u8 视频下载器，跨 macOS/Linux/Windows，四种运行形态：
+智能 m3u8 视频下载器，跨 macOS/Linux/Windows，五种运行形态：
 
 | 形态 | 入口 | 说明 |
 |---|---|---|
@@ -32,7 +32,7 @@ video_auto.py          # 视频资源站全自动脚本（独立，勿把站点�
 mac_app/               # Mac 桌面 App（sniffer.js 嗅探 + py2app 打包）
 iOS/                   # iPhone App（详见 iOS/README.md）
   SmartDownloader/     #   Swift 源码（folder-sync，新文件放入即自动编译）
-  smoke/               #   macOS 冒烟工具（coretest/playtest/videocli/fetchtest）
+  smoke/               #   macOS 冒烟工具（coretest/deduptest/playtest/videocli/fetchtest）
 specs/                 # 设计文档（如存在）
 ```
 
@@ -43,11 +43,22 @@ specs/                 # 设计文档（如存在）
 python3 main.py "<m3u8或网页URL>" -o ~/Downloads/tx
 python3 video_auto.py "<剧集页URL>" --all        # 全剧存到 输出目录/剧名/ 子目录
 
-# iOS 冒烟（Mac 上验证核心，不需手机；必须带 WebKitFetcher.swift）
+# iOS 冒烟（Mac 上验证核心，不需手机；公共依赖必须齐全，含 macOS 封面缓存桩）
 cd iOS/smoke
-swiftc -O -o coretest main.swift ../SmartDownloader/Shared/DownloadModels.swift ../SmartDownloader/Shared/DramaModels.swift ../SmartDownloader/Shared/PlaybackProgress.swift ../SmartDownloader/Downloads/Downloader.swift ../SmartDownloader/Drama/DramaCache.swift ../SmartDownloader/Drama/DramaDatabase.swift ../SmartDownloader/Drama/DramaDetailData.swift ../SmartDownloader/Drama/EpisodeActionsStore.swift ../SmartDownloader/Infra/WebKitFetcher.swift
+SMOKE_DEPS=(
+  ../SmartDownloader/Shared/DownloadModels.swift ../SmartDownloader/Shared/DramaModels.swift
+  ../SmartDownloader/Shared/PlaybackProgress.swift ../SmartDownloader/Downloads/Downloader.swift
+  ../SmartDownloader/Downloads/StaleDownloadService.swift ../SmartDownloader/Downloads/DiskUsageService.swift
+  ../SmartDownloader/Drama/DramaCache.swift ../SmartDownloader/Drama/DramaDatabase.swift
+  ../SmartDownloader/Drama/DramaDetailData.swift ../SmartDownloader/Drama/EpisodeActionsStore.swift
+  ../SmartDownloader/Drama/RecommendedDrama.swift DramaCoverCacheStub.swift
+  ../SmartDownloader/Infra/WebKitFetcher.swift
+)
+swiftc -O -o coretest main.swift "${SMOKE_DEPS[@]}"
 SMARTDOWNLOADER_DIR="$PWD/out" ./coretest                       # Apple 测试流端到端
 SMARTDOWNLOADER_FORCE_WEBKIT=1 ./coretest "<m3u8>" ep1          # 强制走 WebKit 兜底通道
+swiftc -O -o deduptest deduptest.swift "${SMOKE_DEPS[@]}"
+SMARTDOWNLOADER_DIR="$PWD/out/dedup-fixture" ./deduptest        # 同集去重 5 断言
 
 # iOS 工程
 xcodebuild -project iOS/SmartDownloader.xcodeproj -scheme SmartDownloader \
@@ -105,10 +116,10 @@ View → ViewModel → Service → 系统能力 / Model
 
 ### 布局缩放与机型适配（2026-11-16 成文；缘起：用户对「designFrame 不考虑其他设备」的担忧）
 
-1. **designFrame 的适用边界**：`designFrame(x,y,w,h)`（`Shared/DesignTokens.swift:226`）是设计稿坐标的裸 `.position()` 映射，**只允许出现在「按画布整页对齐」的骨架页**——现状仅 `DramaDetailView`（25 处）与 `DramaPlayerView`（23 处，用户文件）两个文件。**不要再往列表页/设置页/浏览页/我的页加 designFrame**：那些页面是流式布局（List/ScrollView/VStack + 常量 + 容器现算），混入绝对坐标会失去机型自适应。
+1. **designFrame 的适用边界**：`designFrame(x,y,w,h)`（`Shared/DesignTokens.swift:284`）是设计稿坐标的裸 `.position()` 映射，**只允许出现在「按画布整页对齐」的骨架页**——现状仅 `DramaDetailView`（17 处）与 `DramaPlayerView`（19 处，用户文件）两个文件。**不要再往列表页/设置页/浏览页/我的页加 designFrame**：那些页面是流式布局（List/ScrollView/VStack + 常量 + 容器现算），混入绝对坐标会失去机型自适应。
 2. **三套缩放策略，新页面按内容性质对号入座**（不是偏好选择）：
    - **骨架画布页**（整页按画布对齐、内容纵向流可滚动）→ **width-scale**：`scale = geo.size.width / 390`，画布 `scaleEffect(scale, anchor: .topLeading)` + 外层 frame 补真实占位（范本 `DramaDetailView.swift:167-186`，含「scaleEffect 不改布局尺寸」注释）；纵向高度差异由 ScrollView 吸收。
-   - **整页设计页**（横纵都按画布整体呈现、不可滚动）→ **min 双轴**：`scale = min(w/390, h/840)`（范本 `DramaPlayerView.swift:93`，用户文件）；小屏整页等比缩小、UI 完整为先。
+   - **整页设计页**（横纵都按画布整体呈现、不可滚动）→ **min 双轴**：`scale = min(w/390, h/840)`（范本 `DramaPlayerView.swift:88-92`，用户文件）；小屏整页等比缩小、UI 完整为先。
    - **流式内容**（列表/网格/弹层）→ **容器现算**：`PosterGrid` `.flexible()`、`EpisodeGridMetrics.cell(availableWidth:)`、`GeometryReader` 现量；禁 `UIScreen.main`（既有约定）。
    - 全屏控制层沿用画布单位 × `sx`（`PlayerFullscreenControlsView.M.edge`），与 width-scale 同性质。
 3. **机型适配的验收 = 三机型快照，不靠推理**：布局相关改动（designFrame 数值、缩放策略、安全区处理）必须在**小屏（375pt 级，如 iPhone SE 或等效）/ 标准（iPhone 17 Pro 402×874）/ Max（iPhone 17 Pro Max）**三档模拟器各截关键态（详情页顶部+页底、播放页竖屏+全屏、下载页）。已实证安全区差异会咬人（下拉刷新阈值踩过灵动岛坑），这类问题只能跑出来看，模拟器命令见「模拟器视觉验收」节。**首跑已过（2026-11-16，全 PASS）**——SE 上播放页 0.79 缩放与详情页安全区从推理值变成了实证值；矩阵截图命令 `iOS/smoke/snapshot3.sh`。

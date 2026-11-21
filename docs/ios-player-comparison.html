@@ -67,7 +67,7 @@ small.src{color:#64748b;font-size:12px}
 <header class="hero">
   <h1>iOS 播放器实现对比</h1>
   <p>咪咕视频短视频播放器 <span class="tag neutral">对照对象</span> vs SmartDownloader iOS 播放器 <span class="tag neutral">本项目</span></p>
-  <p>只读源码对比报告 · 生成日期：2026-11-20 · 不包含任何页面截图，未修改任何工程代码</p>
+  <p>只读源码对比报告 · 生成日期：2026-11-20 · 2026-11-21 校准本项目侧（实现已更新，见 13.6/13.7 标注）· 不包含任何页面截图</p>
   <div class="facts">
     <div class="fact"><b>咪咕侧</b><span>Pods/MGSquare + MGPlayerSDK 头文件</span></div>
     <div class="fact"><b>本项目侧</b><span>iOS/SmartDownloader/player/ 25 个 Swift 文件</span></div>
@@ -445,15 +445,15 @@ struct PlayerPagingScrollView: UIViewRepresentable {
     <thead><tr><th style="width:20%">项</th><th>咪咕</th><th>本项目</th></tr></thead>
     <tbody>
       <tr><td class="dim">松手才 seek</td><td>两边一致，短视频与全屏都是 <code>.changed</code> 不 seek、<code>ended</code> 才发 <code>SeekTo</code>。</td><td><code>PlayerPagingScrollView.swift:308-360</code>：<code>.changed</code> 只 <code>scrubPreview</code>，<code>.ended</code> 才 <code>commitScrubThenEndGesture</code>。</td></tr>
-      <tr><td class="dim">控件自动隐藏</td><td>默认 5s，暂停/锁屏后 3.5s，拖动中 2.5s 重试。</td><td><code>PlayerFullscreenControlsView.swift:433-441</code>：3s <code>showTransient</code> 定时收起。</td></tr>
-      <tr><td class="dim">显隐动画</td><td>0.3s frame/margin 位移，不是 alpha。</td><td><code>:477-508</code> 用 <code>UIView.animate(withDuration:0.2)</code> 改 alpha。</td></tr>
+      <tr><td class="dim">控件自动隐藏</td><td>默认 5s，暂停/锁屏后 3.5s，拖动中 2.5s 重试。</td><td><code>PlayerFullscreenControlsView.showTransient</code>：<b>5s</b> 定时收起（2026-11-21 由 3s 调至 5s），seek 中常驻。</td></tr>
+      <tr><td class="dim">显隐动画</td><td>0.3s frame/margin 位移，不是 alpha。</td><td>顶/底/左/右四组按各自屏幕边缘 <b>0.3s</b> transform 位移（<code>applyChromeMotion</code>），中央播放钮只做轻淡出；Auto Layout 负责静态位置。</td></tr>
       <tr><td class="dim">拖动预览</td><td>ProgressFloatView（缩略图 + 当前/总时长），快滑另有 0.5s toast。</td><td><code>scrubPreviewFraction/Text</code> + HUD 松手后停留 800ms（<code>DramaPlayerViewModel.swift:872,903</code>）。</td></tr>
       <tr><td class="dim">亮度/音量 HUD</td><td>立即显示，1s 后 0.5s 淡出；位移用 velocity，非位移量。</td><td><code>adjustPill</code> 0.25s 淡出 + 0.7s 收尾（<code>PlayerFullscreenControlsView.swift:423-426</code>）。</td></tr>
-      <tr><td class="dim">隐藏时保留进度</td><td>按配置提供 ExtraBtmProgressView，在指定清屏/锁屏状态仍留细条。</td><td>竖屏普通模式进度条常驻，清屏时只闪现 1.5s；全屏 chrome 收起后没有独立细进度条。第一次点按只呼出控件。</td></tr>
+      <tr><td class="dim">隐藏时保留进度</td><td>按配置提供 ExtraBtmProgressView，在指定清屏/锁屏状态仍留细条。</td><td>竖屏普通模式进度条常驻，清屏时只闪现 1.5s；<b>全屏解锁态控件收起后保留 2pt 细进度线</b>（2026-11-21 补），锁定态仍只留解锁钮。空白区单击切换显隐，播放/暂停只由按钮控制。</td></tr>
       <tr><td class="dim">仲裁手段</td><td><code>requireGestureRecognizerToFail</code> + 45°/20pt/0.7s 阈值 + delegate 链。</td><td>panLock + 轴锁定 6pt + 250ms 吞单击窗 + 代际令牌。</td></tr>
     </tbody>
   </table>
-  <div class="callout"><b>最值得对照的一点：</b>两边都独立收敛到「松手才 seek」，说明这是短视频/播放器交互的稳定解。差异在参数：咪咕用较长自动隐藏（5s/3.5s）和 0.3s 位移动画，本项目用 3s + 0.2s alpha；咪咕控件隐藏后还专门保留细进度条，本项目没有对应的常驻细条。</div>
+  <div class="callout"><b>最值得对照的一点：</b>两边都独立收敛到「松手才 seek」，说明这是短视频/播放器交互的稳定解。参数差异已于 2026-11-21 对齐：本项目全屏自动收起改为 5s、显隐改为 0.3s 四边位移、控件收起后保留 2pt 细进度线。</div>
 
   <h3>13.7 这些差异是否代表「我们做得不如咪咕」？建议改什么</h3>
   <p class="lead">源码事实核验：用户列出的参数基本属实；但结论不能直接从“参数不同”推导成“实现更差”。咪咕有全屏 SDK 控制层与竖屏短视频自定义控件两条 UI 路线，自动隐藏秒数、手势语义和控件组成也会随播放场景/配置变化。</p>
@@ -462,28 +462,28 @@ struct PlayerPagingScrollView: UIViewRepresentable {
     <tbody>
       <tr>
         <td class="dim"><span class="tag neutral">事实属实</span><br>3s vs 5s</td>
-        <td>本项目全屏 <code>showTransient()</code> 是 3s；咪咕默认 <code>edgeCompAutoDismissTime=5s</code>，但特定场景另有 2s/5.3s/60s，暂停等事件也会重置到 3.5s。</td>
-        <td><b>值得小范围试改：</b>若实际感受是“还没来得及操作就收起”，可只把本项目全屏 chrome 的 3s 延到 5s；按钮点击本身会续期。竖屏信息 UI 与全屏不要共用一个计时值。这个是低风险参数，不代表需要照抄咪咕所有场景值。</td>
+        <td>本项目全屏 <code>showTransient()</code> 原为 3s（2026-11-21 起改为 5s）；咪咕默认 <code>edgeCompAutoDismissTime=5s</code>，但特定场景另有 2s/5.3s/60s，暂停等事件也会重置到 3.5s。</td>
+        <td><b>已实施（2026-11-21）：</b>全屏 chrome 自动收起由 3s 调至 5s，按钮点击会续期；竖屏信息 UI 未共用该计时值。</td>
       </tr>
       <tr>
         <td class="dim"><span class="tag neutral">事实属实</span><br>位移 vs 淡入</td>
-        <td>咪咕控制栏 0.3s 做 margin/padding 位移；本项目全屏控制层 0.2s 改 alpha。两种都合理，Migu 注释称竖屏侧栏渐变，但当前实现实际也走位移。</td>
-        <td><b>先不改。</b>位移动画更有方向感，但需要在容器 transform ±90°、安全区与抽屉开合下重新校准边界，回归风险明显高于把 0.2s 改为 0.3s。若当前只是觉得“太快/太硬”，先试 0.3s alpha；不要直接复制四边滑入动画。</td>
+        <td>咪咕控制栏 0.3s 做 margin/padding 位移；本项目全屏控制层原为 0.2s alpha（2026-11-21 已改为 0.3s 四边 transform 位移）。Migu 注释称竖屏侧栏渐变，但当前实现实际也走位移。</td>
+        <td><b>已实施（2026-11-21）：</b>控制层改为顶/底/左/右四组按屏幕边缘 0.3s transform 位移（静态位置由 Auto Layout 约束），三机型播放器样张可见/收起态已检查。</td>
       </tr>
       <tr>
         <td class="dim"><span class="tag neutral">事实属实，范围需修正</span><br>隐藏时进度线</td>
         <td>咪咕按配置在某些控件隐藏/锁屏状态显示 <code>ExtraBtmProgressView</code>；不是任何模式都无条件显示。本项目竖屏普通模式进度条本来常驻，清屏时闪现 1.5s；缺口仅在全屏 chrome 隐藏后。</td>
-        <td><b>这是最值得补的 UI 候选：</b>全屏解锁、控件收起时保留一条低对比度细线，并随播放进度走；锁定态仍遵守“只显示解锁钮”的现有拍板。这样看视频时仍知道进度，又不会把完整控制层常驻。颜色/粗细/是否点按呼出需单独定稿。</td>
+        <td><b>已实施（2026-11-21）：</b>全屏解锁且控件收起时保留 2pt 低对比度细进度线，随播放进度走；锁定态仍只显示解锁钮。点按调用 <code>showTransient</code>。</td>
       </tr>
       <tr>
         <td class="dim"><span class="tag neutral">交互事实属实</span><br>单击/双击</td>
-        <td>咪咕 SDK 全屏：单击切控制栏，双击播放/暂停；咪咕竖屏短视频：单击播放/暂停，双击点赞。本项目全屏：隐藏时首击只呼出、可见时单击播放/暂停；竖屏单击播放/暂停。</td>
-        <td><b>建议保留当前规则。</b>全屏“首击只呼出”是此前为避免用户想调控件却误暂停而拍板；改成咪咕的双击暂停会改变已经确认的手势语义。除非你明确想把全屏改成“单击切控件、双击暂停”，否则不建议动。</td>
+        <td>咪咕 SDK 全屏：单击切控制栏，双击播放/暂停；咪咕竖屏短视频：单击播放/暂停，双击点赞。本项目全屏：空白区单击在「显 / 隐」间切换，播放/暂停只由按钮控制（2026-11-21 改）；竖屏单击播放/暂停。</td>
+        <td><b>已按此方向落地（2026-11-21）。</b>全屏空白区单击只切显隐，播放/暂停只由按钮负责，避免“想收控件却误暂停”；没有引入双击暂停。</td>
       </tr>
       <tr>
         <td class="dim"><span class="tag neutral">参数属实，不能简单优劣</span><br>seek/亮度音量</td>
-        <td>两边都松手才 seek；咪咕全屏长按 0.7s / movement 20pt、竖屏长按快进阈值 80/64pt，亮度音量 pan 有 20pt 死区并按 velocity 换算；本项目 0.15s / 44pt、轴锁 6pt、按累计位移/容器高度换算。</td>
-        <td><b>建议暂不改。</b>本项目数值是按真机冲突问题逐条收敛出来的，已有“2x ↔ seek ↔ 翻页”仲裁与回归约束；直接照抄会重开旧误触。若用户实测“误起 2x”或“亮度/音量太敏感”，再单独调整阈值并真机回归。</td>
+        <td>两边都松手才 seek；咪咕全屏长按 0.7s / movement 20pt、竖屏长按快进阈值 80/64pt，亮度音量 pan 有 20pt 死区并按 velocity 换算；本项目 0.15s / 44pt、轴锁 6pt，亮度/音量<b>也已改为 velocity 增量</b>（亮度 <code>/8000</code>、音量 <code>/10000</code>，20pt 死区，2026-11-21 对齐咪咕）。</td>
+        <td><b>手势仲裁暂不改，灵敏度已对齐。</b>0.15s / 44pt / 6pt 轴锁是按真机冲突逐条收敛出来的，已有“2x ↔ seek ↔ 翻页”回归约束；亮度/音量已按咪咕 velocity 口径实现，仍需真机手感确认。</td>
       </tr>
       <tr>
         <td class="dim"><span class="tag neutral">功能差异</span><br>拖动预览</td>
@@ -492,7 +492,7 @@ struct PlayerPagingScrollView: UIViewRepresentable {
       </tr>
     </tbody>
   </table>
-  <div class="callout warn"><b>综合建议：</b>当前不建议重写手势仲裁或全屏旋转动画。若要向咪咕靠近，优先级建议是：① 只将全屏自动隐藏时间试到 5s；② 讨论是否给“全屏控件隐藏态”增加常驻细进度线；③ 用户确认确有必要后，再讨论 0.3s 位移动画或缩略图预览。上述建议尚未改代码，也未自动排期。</div>
+  <div class="callout warn"><b>综合建议（2026-11-21 更新）：</b>① 全屏自动隐藏 5s、② 隐藏态 2pt 细进度线、③ 0.3s 四边位移动画均已完成；手势仲裁与全屏旋转动画保持原方案。仍未做的是拖动预览缩略图（需抽帧/缓存与拖动解码开销评估，等用户拍板）。</div>
 
   <h4>本节证据索引（P 别名见本节开头）</h4>
   <ol class="evidence">

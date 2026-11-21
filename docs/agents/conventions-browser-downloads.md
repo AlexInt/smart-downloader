@@ -1,4 +1,4 @@
-<!-- 本文件内容逐字搬自 AGENTS.md（2026-11-16 拆分），是对应域的完整约束。改动该域代码前必读；主文档 AGENTS.md 只保留结论索引与承重规则。 -->
+<!-- 本文件初版逐字搬自 AGENTS.md（2026-11-16 拆分），此后随代码增量校准；是对应域的完整约束。改动该域代码前必读；主文档 AGENTS.md 只保留结论索引与承重规则。 -->
 
 # 具体约定 · 浏览域与下载域（广告清理滚动锁 / 滚动收起联动 / 年龄门 / 同集去重）
 
@@ -23,15 +23,16 @@
      ② **`refreshLibrary` 只清 `isFromLibrary`**，会话里正在下/刚下完的任务还在，再扫一遍磁盘又补一条同名同目录记录；
      ③ **重下同一集**会在剧目录里并出「第01集」+「第01集(1)」两个目录（`uniqueFolderName` 只给目录加后缀），列表两条、播放却只能落到其中一份。
    - 规则：`DownloadManager.pruneSupersededAttempts(series:sort:keeper:)` 按**集号**（不是标题）收口，登记新尝试与落盘成功两处调用；`keeper` 为 done 时摘掉该集其余已结束记录，`keeper` 仍在下载时只摘已结束**且非 done** 的旧尝试（重下失败也不能丢掉能播的那份）。只摘列表条目、不动磁盘。
-   - 目录层面：`DownloadEngine` 保存时对**选集**先删掉同集号的旧目录再落新目录（切片此时已全在 tempDir，替换窗口只有 move 那几毫秒），不再生成 `(1)`；`loadLibrary` 对同集号目录去重，`downloadEpisodeFolders` 与它共用 `DownloadManager.preferredEpisodeFolder`（**无后缀的「第NN集」优先**，否则取最新创建的一份）——列表与播放必须落到同一份，否则就是「点 A 播 B」。散装条目不参与去重（同名不同目录是两条不同视频）。
+   - 目录层面：`DownloadEngine` 保存时对**选集**先删掉同集号的旧目录再落新目录（切片此时已全在 tempDir，替换窗口只有 move 那几毫秒），不再生成 `(1)`；`loadLibrary` 对同集号目录去重，`downloadedEpisodeFolders` 与它共用 `DownloadManager.preferredEpisodeFolder`（**无后缀的「第NN集」优先**，否则取最新创建的一份）——列表与播放必须落到同一份，否则就是「点 A 播 B」。散装条目不参与去重（同名不同目录是两条不同视频）。
    - 验收：**回归网 = `iOS/smoke/deduptest.swift`**（审查 P1-⑭ 固化入库，2026-11-16；此前冒烟只在排障会话跑过、源码不在仓库不可复现）。编译与运行（`SMARTDOWNLOADER_DIR` 指到 fixture 根，`DownloadEngine.downloadsDir` 会重定向过去）：
      ```bash
      cd iOS/smoke && swiftc -O -o deduptest deduptest.swift \
        ../SmartDownloader/Shared/DownloadModels.swift ../SmartDownloader/Shared/DramaModels.swift \
        ../SmartDownloader/Shared/PlaybackProgress.swift ../SmartDownloader/Downloads/Downloader.swift \
+       ../SmartDownloader/Downloads/StaleDownloadService.swift ../SmartDownloader/Downloads/DiskUsageService.swift \
        ../SmartDownloader/Drama/DramaCache.swift ../SmartDownloader/Drama/DramaDatabase.swift \
        ../SmartDownloader/Drama/DramaDetailData.swift ../SmartDownloader/Drama/EpisodeActionsStore.swift \
-       ../SmartDownloader/Drama/RecommendedDrama.swift <DramaCoverCache 桩> \
+       ../SmartDownloader/Drama/RecommendedDrama.swift DramaCoverCacheStub.swift \
        ../SmartDownloader/Infra/WebKitFetcher.swift
      SMARTDOWNLOADER_DIR="$PWD/out/dedup-fixture" ./deduptest   # 5 断言 PASS/FAIL 逐条打印
      ```

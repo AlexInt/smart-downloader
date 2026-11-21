@@ -775,7 +775,7 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
     //
     // 竖屏卡片六条仲裁约束的全屏版（UIKit 原生实现）：
     // ① 拖动先起 → seek 独占：pan .began 即 VM.beginSeekGesture，长按 perform 查闸门；
-    // ② 长按先起 → 2x 独占：perform（按满 0.15s）才起 2x，allowableMovement 放开；
+    // ② 长按先起 → 2x 独占：perform（按满 0.15s）才起 2x，识别前最大位移 44pt；
     //    2x 独占期间纵向漂移同样不调亮度/音量（handleSeekPan vertical 分支 guard）
     // ③ 长按松手 → 吞单击 250ms；④ 2x 只在 began（perform 等价态）里起；
     // ⑤ 松手才 seek（2026-11-16 手势 A 档）：拖动中只挂预览，.ended 提交（VM 内

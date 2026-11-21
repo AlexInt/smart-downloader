@@ -71,11 +71,10 @@ smart-downloader/
 │       └── models/        # 预训练模型
 ├── iOS/                   # iOS App（iPhone 客户端，Swift——详见第 10 章）
 │   ├── SmartDownloader.xcodeproj
-│   ├── SmartDownloader/   # App 源码（9 个功能域 + 全局组件，folder-sync 自动编译）
+│   ├── SmartDownloader/   # App 源码（8 个功能域 + 全局组件，folder-sync 自动编译）
 │   └── smoke/             # macOS 冒烟工具（不需要手机即可验证下载核心）
 ├── specs/                 # 需求与设计文档
-│   ├── m3u8_downloader/   # 下载核心模块设计文档
-│   └── web_m3u8_downloader/# 网页解析模块设计文档
+│   └── 播放器旋转方案调研.md # iOS 播放器全屏旋转路线调研（SJ/ZF/KSPlayer 对照）
 └── README.md              # 项目文档
 ```
 
@@ -457,7 +456,7 @@ python3 enhance_video.py ~/Downloads/tx/video.mp4 -s 2 -m realesrgan-x4plus
 
 ## 10. iOS App（SmartDownloader）
 
-iPhone 客户端：WKWebView 嗅探 → 原生剧集页 → 选集下载 → 本地 HLS 离线播放。语言 Swift，界面 SwiftUI + UIKit 混合（Xcode 26 folder-sync 工程：`SmartDownloader/` 目录内文件自动参与编译）。四个 tab：浏览 / 下载 / 我的 / 设置；浏览页点剧集链接推入原生剧集页；沉浸式竖屏播放（上下滑切集）+ 横屏全屏（转手机或点全屏按钮）。
+iPhone 客户端：WKWebView 嗅探 → 原生剧集页 → 选集下载 → 本地 HLS 离线播放。语言 Swift，界面 SwiftUI + UIKit 混合（Xcode 26 folder-sync 工程：`SmartDownloader/` 目录内文件自动参与编译）。三个 tab：浏览 / 下载 / 我的；设置是我的二级页（不是独立 tab）；浏览页点剧集链接推入原生剧集页；沉浸式竖屏播放（上下滑切集）+ 横屏全屏（转手机或点全屏按钮）。
 
 ### 10.1 代码结构
 
@@ -466,7 +465,7 @@ iPhone 客户端：WKWebView 嗅探 → 原生剧集页 → 选集下载 → 本
 ```text
 iOS/
 ├── SmartDownloader.xcodeproj        # Xcode 工程
-├── SmartDownloader/                 # App 源码（9 个功能域 + 全局组件）
+├── SmartDownloader/                 # App 源码（8 个功能域 + 全局组件）
 │   ├── App.swift                    # 入口：保活容器 + 自定义 tab bar + 主线程卡顿探针
 │   ├── Shared/                      # 跨域纯数据 + 设计系统（不放业务逻辑）
 │   │   ├── DramaModels.swift        #   DramaTarget/MediaIdentity/ApiDramaEpisode/DramaInfo/DramaError
@@ -488,6 +487,8 @@ iOS/
 │   │   ├── DramaCache.swift         #   drama_cache/drama_related 缓存读写 + 批量读
 │   │   ├── EpisodeActionsStore.swift#   episode_actions 集级行为数据（点赞/收藏/播放进度）
 │   │   ├── DramaFavorites.swift     #   drama_favorites 剧级收藏
+│   │   ├── DramaUpdateStore.swift   #   drama_update_state 更新状态
+│   │   ├── DramaUpdateChecker.swift #   收藏更新批量检查
 │   │   ├── DramaCoverCache.swift    #   封面本地缓存（密文 CDN → WebView 解密落盘）
 │   │   ├── DramaMetaHarvester.swift #   收割 WebView（封面解密/推荐/简介/tags 采集）
 │   │   ├── DramaPageViewModel.swift #   详情页 VM：SWR 缓存优先编排 + 下载阶段映射
@@ -503,6 +504,7 @@ iOS/
 │   │   ├── PlaybackProgressViewModel.swift # 播放进度列表 VM
 │   │   ├── DownloadsView.swift      #   下载页（下载中/已下载双 tab/排序/批量编辑）
 │   │   ├── DiskUsageService.swift   #   磁盘占用计算（三级缓存增量重算）
+│   │   ├── StaleDownloadService.swift # 未播放旧集候选扫描
 │   │   └── DownloadsSortPreferences.swift # 排序偏好持久化
 │   ├── Browser/                     # 浏览域（WKWebView + 注入 JS）
 │   │   ├── BrowserView.swift        #   浏览页 + WebViewContainer（嗅探注册/底部工具条）
@@ -522,8 +524,8 @@ iOS/
 │   │   ├── AppLaunchPreferences.swift # 启动 tab 偏好
 │   │   ├── DramaRoutePreferences.swift# 「打开 Web 剧集页」路由偏好
 │   │   ├── SettingsViewModel.swift  #   设置 VM（恢复默认收口）
-│   │   ├── SettingsView.swift       #   设置页
-│   │   └── QuickLinkEditorSheet.swift # 站点编辑弹层
+│   │   ├── DownloadRetentionPreferences.swift # 未播放视频保留期偏好
+│   │   └── SettingsView.swift       # 设置页（含私有 QuickLinkEditorSheet）
 │   ├── Infra/                       # 基础设施（系统能力）
 │   │   ├── LocalMediaServer.swift   #   本地回环 HTTP 服务（HLS 播放源）
 │   │   ├── WebKitFetcher.swift      #   WKDownload 下载兜底（URLSession 失败后）
@@ -536,7 +538,7 @@ iOS/
 │       ├── PlaybackQueueService.swift   # 上下滑资源调度唯一入口（推荐算法接入点）
 │       ├── PlaybackPlayerService.swift  # 单 AVPlayer 常驻 + 预热池（秒开）
 │       ├── PlaybackProgressTracker.swift# 进度落库与续播（1Hz 攒内存 + 关键时机落盘）
-│       ├── PlayerPreferences.swift  #   静音/清屏/剩余时间显示偏好
+│       ├── PlayerPreferences.swift  #   静音/全屏音量手势/清屏/剩余时间/倍速偏好
 │       ├── PlayerGesturePolicy.swift    # 横滑快进换算纯函数
 │       ├── PlayerBrightnessVolume.swift # 横屏左亮度/右音量手势 Service
 │       ├── PlayerOrientationTrigger.swift# 重力姿态判稳自动进/出全屏
@@ -560,9 +562,9 @@ iOS/
 └── smoke/                           # macOS 冒烟工具（不需要手机即可验证下载核心）
     ├── main.swift                   #   冒烟总入口（跑真实流端到端）
     ├── deduptest.swift              #   同集去重 5 断言（改动去重逻辑后必跑）
-    ├── playtest.swift / fetchtest.swift / videocli.swift # 播放/站点连通/命令行工具
-    ├── snapshot3.sh                 # 三机型视觉快照矩阵（5 态 × 3 机型自动截图）
-    └── WebKitFetcher.swift          #   冒烟所需的下载兜底实现
+    ├── DramaCoverCacheStub.swift    #   macOS 冒烟桩（真实封面缓存依赖 UIKit）
+    ├── playtest.swift / fetchtest.swift / videocli.swift / dumpdrama.swift # 播放/站点连通/命令行/接口采集工具
+    └── snapshot3.sh                 # 三机型视觉快照矩阵（5 态 × 3 机型自动截图）
 ```
 
 ### 10.2 构建与验证
@@ -579,8 +581,10 @@ APP=<构建产物>/SmartDownloader.app bash iOS/smoke/snapshot3.sh
 cd iOS/smoke && swiftc -O -o coretest main.swift \
   ../SmartDownloader/Shared/DownloadModels.swift ../SmartDownloader/Shared/DramaModels.swift \
   ../SmartDownloader/Shared/PlaybackProgress.swift ../SmartDownloader/Downloads/Downloader.swift \
+  ../SmartDownloader/Downloads/StaleDownloadService.swift ../SmartDownloader/Downloads/DiskUsageService.swift \
   ../SmartDownloader/Drama/DramaCache.swift ../SmartDownloader/Drama/DramaDatabase.swift \
   ../SmartDownloader/Drama/DramaDetailData.swift ../SmartDownloader/Drama/EpisodeActionsStore.swift \
+  ../SmartDownloader/Drama/RecommendedDrama.swift DramaCoverCacheStub.swift \
   ../SmartDownloader/Infra/WebKitFetcher.swift
 SMARTDOWNLOADER_DIR="$PWD/out" ./coretest
 

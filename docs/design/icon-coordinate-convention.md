@@ -39,7 +39,7 @@
 
 ## 落代码仍然用 SF Symbol
 
-画布上的自绘图标只是**占位稿**。真机一律 `Image(systemName:)`，tab 三枚分别是 `safari.fill` / `arrow.down.circle` / `gearshape`，渲染点在 `Shared/MainTab.swift`（tab 条目与图标唯一定义点，`App.swift` 只消费）。自绘路径**不交付**，避免与系统图标风格脱节。
+画布上的自绘图标只是**占位稿**。真机一律 `Image(systemName:)`，tab 三枚分别是 `safari`（**非 fill 版**）/ `arrow.down.circle` / `person`（统一线稿同重；第三项标题是「我的」，设置页是它的二级页，所以不用 `gearshape`；iOS 26 也没有 `compass`）。渲染点在 `Shared/MainTab.swift`（tab 条目与图标唯一定义点，`App.swift` 只消费）。自绘路径**不交付**，避免与系统图标风格脱节。
 
 ## 已知导出缺陷
 

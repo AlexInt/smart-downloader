@@ -2,13 +2,13 @@
 
 > 给接手的 AI 编码代理：**先读 `AGENTS.md`**（硬性禁止 + 架构/日志/网络/并发约定，最高优先级）。本文只讲「做到哪了 / 还剩什么 / 怎么验」。**实现细节与防回归约束在 AGENTS 与代码注释里，完整过程在 git 历史**，本文不重复每个 build 日志。
 > 
-> 最后更新：2026-11-21 · 全屏播放器 UI/手势对齐咪咕 + 音量手势设置与下载保留期配置已完成代码、待真机验证（见 §2 最新条）· 此前 30 个验证点 82 处已全部销账（用户逐一确认通过）· `feat/drama-page-paper` 已合并至 `main`，后续修复直接在 `main` 上提交 · 基准提交见 `git log -1`
+> 最后更新：2026-11-21 · 全屏播放器 UI/手势对齐咪咕 + 音量手势设置与下载保留期配置已完成代码、待真机验证（见 §2 最新条）· 文档已按代码全量校准（2026-11-21）· 此前 30 个验证点 82 处已全部销账（用户逐一确认通过）· `feat/drama-page-paper` 已合并至 `main`，后续修复直接在 `main` 上提交 · 基准提交见 `git log -1`
 
 ## 1. 项目一览
 
 智能 m3u8 视频下载器，跨平台多形态（CLI / 站点全自动 CLI `video_auto.py` / Streamlit GUI / Mac App / iOS App）。**近期全部工作聚焦 iOS**（`iOS/SmartDownloader/`，Xcode 26 folder-sync 工程，新 Swift 文件放入目录即自动编译）。用户只要求维护 iOS，勿主动改 Python 侧；例外：2026-11-14 用户点名把 iOS 下载逻辑同步到 Python CLI（已完成，见 §2 同名行），Python 下载核心自此与 iOS 同源。
 
-iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 HLS 离线播放。核心页面：浏览（WKWebView，`MainTab.browser`）、下载（`MainTab.downloads`）、设置（`MainTab.settings`）、沉浸式播放页（抖音式上下滑切集，fullScreenCover）。
+iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 HLS 离线播放。核心页面：浏览（WKWebView，`MainTab.browser`）、下载（`MainTab.downloads`）、我的（`MainTab.settings` 承载 `ProfileView`，设置页为其二级页）、沉浸式播放页（抖音式上下滑切集，fullScreenCover）。
 
 ## 2. 功能状态
 
@@ -42,6 +42,12 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 - **诊断日志**：`PLAYER_DBG [Service] audioSession ACTIVE` 记录原因 / category / mode / 系统输出音量；失败会打 `[CHECK] audioSession ACTIVATE FAIL`。
 - 验证：iOS Simulator Debug 构建通过；模拟器不能代表 iPhone 静音拨片、扬声器/蓝牙路由与硬件输出，需真机确认。App 自身静音偏好仍独立有效（喇叭带斜杠时仍会静音）。
 
+### 已完成（2026-11-21：文档按代码校准）
+
+- **口径**：以源码为唯一事实源，逐条核对 `AGENTS.md`、`HANDOFF.md`、`README.md`、`iOS/README.md`、`docs/agents/*`、`docs/database-design.html`、`docs/ios-player-comparison.html`、`specs/播放器旋转方案调研.md` 与 `docs/design/*` 的叙述；文档与代码不一致处一律改文档，未改业务行为（仅 `iOS/project.yml` 补 `SWIFT_STRICT_CONCURRENCY: minimal` 与工程保持一致，并新增 `iOS/smoke/DramaCoverCacheStub.swift` 作为 macOS 冒烟桩）。
+- **主要修正**：运行形态 4→5；`designFrame` 行号与调用数；tab 数量（3 个，设置是「我的」二级页）与图标（`safari`/`arrow.down.circle`/`person`）；全屏控制层组成（底栏含点赞/收藏/倍速/清晰度/选集）与亮度钮已无「一键最亮」；全屏自动收起 5s、0.3s 四边位移、2pt 细进度线、空白单击只切显隐；手势 `maximumDistance` 44pt；「我的」筛选口径改名「已下完」；数据库 schema v4 + `drama_update_state` + WAL；冒烟依赖清单（`SMOKE_DEPS` + `DramaCoverCacheStub`）；`iOS/README` 剧集页/下载页使用方式按当前 UI 重写；修正 docs 中不存在的符号（`completedCellSpacing` / `introCollapsedHeight` / `downloadEpisodeFolders`）；`iOS-REVIEW` 标注为历史快照并列出已修/未修 P1。
+- **验证**：`deduptest` 按文档命令编译并运行，5 组断言全 PASS；本次仅文档与工程配置，未改业务代码。
+
 ### 已完成代码、待真机验证（2026-11-21：全屏播放器 UI/手势 + 设置配置）
 
 - **全屏控件**：顶栏/底栏/左栏/右栏按各自屏幕边缘位移显隐，0.3s easeInOut；空白区单击在显/隐间切换，不再改变播放状态（播放/暂停只由播放按钮负责）；呼出 5s 自动收起；未锁定收起态保留 2pt 细进度线，锁定态仍只显示解锁钮。
@@ -72,9 +78,9 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
   - **拖动中不实时 seek，松手才 seek**：`.changed` 只挂 `scrubPreview(fraction:)`（@Published `scrubPreviewFraction/Text`，目标时间由 VM 算好下发）；`.ended` → `commitScrubThenEndGesture()`（performSeek 带完成回调、落稳后 `flush()`）；`.cancelled/.failed` → `cancelScrubThenEndGesture()`（丢弃不 seek）。HUD 停留时序铁律：commit 里 performSeek 先行、收尾最后（showScrubHud 会 cancel 已排的 800ms 停留任务，反序 = HUD 永不淡出）。
   - **目标时间气泡**：竖屏 DramaPlayerView 气泡 y712 钳 45…345 防出屏；全屏 previewBubble 悬轨道目标点上方。两侧填充/圆点渲染统一 `previewFraction ?? progress`。
   - **全屏竖滑 = 左亮度右音量**（此前全屏竖滑完全空手）：容器旋转 ±90° 后本地 x = 视频横轴 = 用户感知左右、本地 ty 主导即竖滑；`PanAxis` 首个 ≥6pt 主导方向锁轴全程不换，锁轴那一刻定左右边中途不换；竖滑 branch guard `!isFastForwarding`（2x 先起独占）。
-  - **亮度/音量 Service `PlayerBrightnessVolume`**（VM 不 import UIKit）：音量走隐藏 `MPVolumeView` slider（挂全屏容器，随容器销毁下次重挂）；亮度 `window.screen.brightness`；亮度死钮接真 = `toggleMaxBrightness`（一键最亮 ↔ 还原点）。指示浮层 `adjustPill`/`showAdjustFeedback` 不进控件数组（控件收起时也有反馈）。
+  - **亮度/音量 Service `PlayerBrightnessVolume`**（VM 不 import UIKit）：音量走隐藏 `MPVolumeView` slider（挂全屏容器，随容器销毁下次重挂）；亮度 `window.screen.brightness`；亮度钮已按用户拍板去掉「一键最亮」action（`03b7cd9`），当前点击只续期控制层显示。指示浮层 `adjustPill`/`showAdjustFeedback` 不进控件数组（控件收起时也有反馈）。
   - 顺手清两个存量警告：SwipeBackSupport 的 `as? UINavigationController`（UIKit 动态挂载误报，`(view as AnyObject) as?` 跳板保持同一运行时判定）、EpisodeDrawerPanel 的 no-op `as?`（直接 `panel?.revealCurrent()`）。
-  - 真机回归锚点（PLAYER_DBG）：`scrubPreview` / `scrubCommit` / `scrubCancel` / `fullscreen seekPan axis=` / `fullscreen adjust side=` / `volumeBridge attached` / `brightness toggle`；约定全文见 `docs/agents/conventions-player.md` 第 2/4 条。
+  - 真机回归锚点（PLAYER_DBG）：`scrubPreview` / `scrubCommit` / `scrubCancel` / `fullscreen seekPan axis=` / `fullscreen adjust side=` / `volumeBridge attached` / `brightness →`；约定全文见 `docs/agents/conventions-player.md` 第 2/4 条。
 
 ### 已完成代码（2026-11-16 第二批：审查第二批 7 条，全量构建 0 error / 0 warning）
 

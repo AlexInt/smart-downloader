@@ -15,15 +15,16 @@ iPhone App（最低 iOS 26）：内嵌浏览器打开视频资源网页，自动
 
 1. 「浏览」页下次启动时优先加载「设置 → 浏览页快捷站点」的默认站点（从没手动选过时自动用列表第一项）；点行右侧圆圈可改选或取消，取消后才恢复上次访问页（首次为空白起始页，地址栏输入视频资源站点即可）；在网页里正常登录、点开剧集播放。**页面自带的广告弹窗/推广浮层会被自动清理**（广告类名词表 + 空浮层启发式，含 SPA 路由切换），日志锚点 `BROWSER: adClean removed <tag.class> via <规则>`
 2. 播放后底部「**下载视频 (n)**」按钮亮起（嗅探到的 m3u8 实时累积；多个时可点击选择）
-3. **选集下载**：首页点击剧集卡片 → 路由到**原生剧集页**（内嵌网页打开剧集页，主页停留不变）并自动弹出选集面板：
-   grid 展示全集，点击集号选中（可全选/多选），已下载集打绿勾、点 ▶ 直接播放（文件系统就是账本，无数据库），
-   付费锁定集灰显带锁；「下载所选」一次排队下载（同时最多 2 集），每集下载前重调站点接口取新鲜直链；
-   关掉面板可用页内「**选集**」按钮重开；页内点击其它剧集会继续推入新的原生剧集页。
-   剧集信息与每集下载状态存本地 SQLite（Documents/drama_cache.sqlite3）：第二次打开同剧集直接读本地零网络请求，
-   右上角 ↻ 刷新拉新集（已下载标记保留），页内刷新/删除/收编后自动对账同步
-4. 点「下载」页看进度（多集调度最多 2 集并行，每集内部 6 并发切片）；下载页按剧分组：
-   正在下载 / 剧集（点进二级页看集列表）/ 散装条目；剧详情页点集即播、左滑删单集、右上角删全剧
-5. 点击已完成条目**直接播放**；左滑删除（同时删除沙盒文件）
+3. **剧集页**：首页点击剧集卡片 → 路由到**原生剧集页**（`DramaNativePage` → `DramaDetailView`，纯 SwiftUI 渲染；页内不嵌剧集网页，隐藏 WebView 只用于元数据/封面收割）。主屏直接排 12 个选集格：
+   点格即按「直选直下」语义处理（未下载则入队、已下载则播放），「查看全部」内联展开其余集（展开态走多选 + 底部工具条），「下载全部」整剧排队。
+   选集格状态：当前集 = 朱砂实心 + 纸白数字；已下载 = 淡朱砂底 + 朱砂数字 + 右下角墨实心三角；可下载 = 纸块 + 墨数字 + 灰下载箭头；
+   站点未开放 = 更淡、无箭头；下载中 = 朱砂进度环 + `n/100`；「选中 + 下载」叠加时进度环整套换纸白。
+   剧集信息与每集状态存本地 SQLite（Documents/drama_cache.sqlite3）：第二次打开同剧集直接读缓存，`detail_fetched_at` 15 天内不重抓，
+   右上角 ↻ 强制重抓（已下载标记保留）；磁盘账本与下载页/播放页共用同一份对账
+4. 点「下载」页看进度（多集调度最多 2 集并行，每集内部 6 并发切片）。下载页分「下载中 / 已下载」两个可左右滑的分段：
+   下载中是行式列表（封面 + 剧名/说明 + 2pt 进度 + 圆形取消钮，取消会先确认）；已下载是海报网格（每行 3 张，剧卡与散装卡混排），
+   点剧卡进剧集二级页看单集，长按剧卡「删除全剧」，进入编辑模式可批量勾选删除；排序支持最新/最早/容量
+5. 已下载条目点击进入播放入口（剧集二级页里点单集即播）；删除同时清掉沙盒文件
 6. 播放页（沉浸式）：上下滑切集；**播完自动连播下一集**（末集播完停在末帧，点按不从头重播——重看拖进度条回带）；横屏片源稳定转横自动全屏；左缘右滑返回；末页再往滑一次提示「已经到底了」
 7. 文件位置：App 沙盒 `Documents/Downloads/`。选集下载按剧分目录：`Downloads/<剧名>/第NN集/playlist.m3u8`；
    散装下载仍是 `Downloads/<标题>/`。已开启文件共享，iPhone 连 Mac 时 Finder 左侧可看到并拷出
@@ -37,9 +38,10 @@ iPhone App（最低 iOS 26）：内嵌浏览器打开视频资源网页，自动
   │     → window.webkit.messageHandlers 回传 m3u8 → 按钮激活
   ├ 注入广告清理 JS (atDocumentStart): 广告类名/id 词表直删 + 空浮层启发式(2s 门槛)
   │     + MutationObserver 兜 SPA 路由切换 → messageHandlers.adClean 回传日志
-  └ 点击剧集链接/SPA 路由检测 (/drama/(video|detail)/<ID>) → 推入原生剧集页（内嵌 webview 打开剧集页）
-        选集面板: DramaAPI 登录 → playlet 接口 → AES-128-CBC 解密 → 剧名 + 全集列表
+  └ 点击剧集链接/SPA 路由检测 (/drama/(video|detail)/<ID>) → 推入原生剧集页（SwiftUI 渲染）
+        数据: DramaAPI 登录 → 详情/playlet 接口 → AES-128-CBC 解密 → 剧名 + 全集列表，整包落 SQLite
         （账号/AES 常量从随包 video_auto.py 解析, 不硬编码；站点地址从 URL 推导）
+        封面/推荐等页面元数据由隐藏 WebView 收割（DramaMetaHarvester），不阻塞主页面
 「下载」DownloadEngine (Swift 版 M3U8Downloader)
   拉清单(多级选最高码率) → 预取 AES-128 密钥 → 6 并发切片下载(重试/Range/解密)
   → 保存为「本地 HLS 文件夹」: playlist.m3u8(重写,去 KEY 行) + seg_*.ts(+init.mp4)
@@ -58,7 +60,7 @@ iPhone App（最低 iOS 26）：内嵌浏览器打开视频资源网页，自动
 ## 四、已知限制（MVP）
 
 - **仅前台下载**：切后台 App 被挂起会中断任务（后续可上 background URLSession）
-- 无断点续传、无取消按钮
+- **无断点续传**：失败后只能整任务重试；下载页已有取消入口（等待中/下载中均可取消并确认）
 - 不导出单文件 MP4（TS→MP4 重封装需要 ffmpeg；如需 AirDrop 单文件，后续再加）
 - 签名 URL 有时效：嗅探到后尽快点下载
 - **WAF TLS 指纹拦截（已自动兜底）**：部分视频资源站点的 WAF 按客户端 TLS 握手特征掐非浏览器连接，URLSession 在部分真机网络下握手即被 RST（报 `-1200` TLS错误导致安全连接失败）。App 内置 WebKitFetcher 兜底：连接层错误时自动改走 WKDownload（与浏览页同源的 Safari TLS 栈，已被实测证明可过 WAF），成功后进程内 sticky 不再回头。失败信息会附带视频源域名便于定位。
@@ -70,12 +72,27 @@ iPhone App（最低 iOS 26）：内嵌浏览器打开视频资源网页，自动
 ```bash
 cd iOS/smoke
 
-# 目录整理后按域拆分，冒烟工具要显式列出依赖的 Swift 文件：
-# - Shared/DownloadModels.swift（TaskState / DownloadError，三条命令都要，漏列报找不到类型）
-# - coretest 额外需要 Shared/DramaModels.swift + Drama/DramaCache.swift（--library 会测剧集缓存）
+# 目录整理后按域拆分，冒烟工具要显式列出依赖的 Swift 文件。
+# 下面这组是 coretest / deduptest / playtest / videocli 的公共依赖（漏会报找不到类型）：
+# DramaCoverCacheStub.swift 是 macOS 桩：真实 DramaCoverCache 依赖 UIKit，不能进 macOS 冒烟。
+SMOKE_DEPS=(
+  ../SmartDownloader/Shared/DownloadModels.swift
+  ../SmartDownloader/Shared/DramaModels.swift
+  ../SmartDownloader/Shared/PlaybackProgress.swift
+  ../SmartDownloader/Downloads/Downloader.swift
+  ../SmartDownloader/Downloads/StaleDownloadService.swift
+  ../SmartDownloader/Downloads/DiskUsageService.swift
+  ../SmartDownloader/Drama/DramaCache.swift
+  ../SmartDownloader/Drama/DramaDatabase.swift
+  ../SmartDownloader/Drama/DramaDetailData.swift
+  ../SmartDownloader/Drama/EpisodeActionsStore.swift
+  ../SmartDownloader/Drama/RecommendedDrama.swift
+  DramaCoverCacheStub.swift
+  ../SmartDownloader/Infra/WebKitFetcher.swift
+)
 
 # 1. 下载核心: 真实下载 Apple bipbop 测试流(BYTERANGE+多码率), 产出 out/smoke_test/ 本地 HLS 文件夹
-swiftc -O -o coretest main.swift ../SmartDownloader/Shared/DownloadModels.swift ../SmartDownloader/Shared/DramaModels.swift ../SmartDownloader/Downloads/Downloader.swift ../SmartDownloader/Drama/DramaCache.swift ../SmartDownloader/Infra/WebKitFetcher.swift
+swiftc -O -o coretest main.swift "${SMOKE_DEPS[@]}"
 SMARTDOWNLOADER_DIR="$PWD/out" ./coretest
 # 期望: RESULT: DONE -> .../out/smoke_test/playlist.m3u8
 # 加 SMARTDOWNLOADER_FORCE_WEBKIT=1 强制走 WebKit 兜底通道，验证 WKDownload 链路
@@ -85,9 +102,12 @@ rm -rf out/library_check
 SMARTDOWNLOADER_DIR="$PWD/out/library_check" ./coretest --library
 # 期望: LIBRARY: series_eps=["第01集", "第02集"] / standalone=2 / downloadedSorts=[1, 2] → RESULT: DONE
 #       收编后 series_eps 含 第03集(1)、downloaded=[1, 2, 3] → RESULT: DONE
+# 1c. 同集去重 5 断言（改动 download 去重逻辑后必跑）
+swiftc -O -o deduptest deduptest.swift "${SMOKE_DEPS[@]}"
+SMARTDOWNLOADER_DIR="$PWD/out/dedup-fixture" ./deduptest
 
 # 2. 播放验证: 启动内置本地服务, AVPlayer 实际播放并确认进度推进
-swiftc -O -o playtest playtest.swift ../SmartDownloader/Infra/LocalMediaServer.swift ../SmartDownloader/Shared/DownloadModels.swift ../SmartDownloader/Downloads/Downloader.swift ../SmartDownloader/Infra/WebKitFetcher.swift
+swiftc -O -o playtest playtest.swift "${SMOKE_DEPS[@]}" ../SmartDownloader/Infra/LocalMediaServer.swift
 SMARTDOWNLOADER_DIR="$PWD/out" ./playtest out/smoke_test
 # 期望: RESULT: PLAYING currentTime=1.xx s
 
@@ -96,7 +116,7 @@ swiftc -O -o fetchtest fetchtest.swift
 ./fetchtest "<任意URL>" --browser
 
 # 4. 真实剧集端到端: 用 App 同款栈调站点接口取新鲜 m3u8(站点地址从剧集页 URL 解析), 再交给 coretest 下载
-swiftc -O -o videocli videocli.swift ../SmartDownloader/Shared/DownloadModels.swift ../SmartDownloader/Downloads/Downloader.swift ../SmartDownloader/Infra/WebKitFetcher.swift
+swiftc -O -o videocli videocli.swift "${SMOKE_DEPS[@]}"
 ./videocli "<剧集页URL>"    # 输出 M3U8: <url>
 SMARTDOWNLOADER_DIR="$PWD/out" ./coretest "<该url>" ep1
 
@@ -140,6 +160,8 @@ iOS/
 │   │   ├── DramaCache.swift        #   drama_cache/drama_related 缓存读写 + 批量读
 │   │   ├── EpisodeActionsStore.swift   # episode_actions 集级行为数据（点赞/收藏/播放进度）
 │   │   ├── DramaFavorites.swift    #   drama_favorites 剧级收藏
+│   │   ├── DramaUpdateStore.swift  #   drama_update_state 更新状态
+│   │   ├── DramaUpdateChecker.swift#   收藏更新批量检查
 │   │   ├── DramaCoverCache.swift   #   封面本地缓存（密文 CDN → WebView 解密落盘）
 │   │   ├── DramaMetaHarvester.swift#   收割 WebView（封面解密/推荐/简介/tags 采集）
 │   │   ├── DramaPageViewModel.swift#   详情页 VM（SWR 缓存优先编排 + 下载阶段映射）
@@ -155,6 +177,7 @@ iOS/
 │   │   ├── PlaybackProgressViewModel.swift # 播放进度列表 VM
 │   │   ├── DownloadsView.swift     #   下载页（双 tab/排序/批量编辑）
 │   │   ├── DiskUsageService.swift  #   磁盘占用计算（三级缓存增量重算）
+│   │   ├── StaleDownloadService.swift # 未播放旧集候选扫描
 │   │   └── DownloadsSortPreferences.swift # 排序偏好持久化
 │   ├── Browser/                    # 浏览域（WKWebView + 注入 JS）
 │   │   ├── BrowserView.swift       #   浏览页 + WebViewContainer（嗅探注册/底部工具条）
@@ -171,8 +194,8 @@ iOS/
 │   │   ├── AppLaunchPreferences.swift  # 启动 tab 偏好
 │   │   ├── DramaRoutePreferences.swift # 「打开 Web 剧集页」路由偏好
 │   │   ├── SettingsViewModel.swift #   设置 VM（恢复默认收口）
-│   │   ├── SettingsView.swift      #   设置页
-│   │   └── QuickLinkEditorSheet.swift  # 站点编辑弹层
+│   │   ├── DownloadRetentionPreferences.swift # 未播放视频保留期偏好
+│   │   └── SettingsView.swift      #   设置页（内含私有 QuickLinkEditorSheet）
 │   ├── Profile/                    # 「我的」域（纸本轨）
 │   │   ├── ProfileViewModel.swift  #   四分类装配（历史/收藏/追更/点赞，后台串行队列）
 │   │   └── ProfileView.swift       #   我的页（分页容器 + 封面墙 + 二级页路由）
@@ -188,7 +211,7 @@ iOS/
 │       ├── PlaybackQueueService.swift  # 上下滑资源调度唯一入口（推荐算法接入点）
 │       ├── PlaybackPlayerService.swift # 单 AVPlayer 常驻 + 预热池（秒开）
 │       ├── PlaybackProgressTracker.swift # 进度落库与续播
-│       ├── PlayerPreferences.swift #   静音/清屏/剩余时间显示偏好
+│       ├── PlayerPreferences.swift #   静音/全屏音量手势/清屏/剩余时间/倍速偏好
 │       ├── PlayerGesturePolicy.swift   # 横滑快进换算纯函数
 │       ├── PlayerBrightnessVolume.swift # 横屏左亮度/右音量手势 Service
 │       ├── PlayerOrientationTrigger.swift # 重力姿态判稳自动进/出全屏
@@ -212,12 +235,13 @@ iOS/
 └── smoke/                          # macOS 冒烟工具（不需要手机即可验证下载核心）
     ├── main.swift                  #   冒烟总入口（SMARTDOWNLOADER_DIR 下跑真实流端到端）
     ├── deduptest.swift             #   同集去重 5 断言（改动去重逻辑后必跑）
+    ├── DramaCoverCacheStub.swift   #   macOS 冒烟桩（真实封面缓存依赖 UIKit）
     ├── playtest.swift              #   本地 HLS 播放验证
     ├── fetchtest.swift             #   站点连通诊断（--browser 加 Safari 头）
     ├── videocli.swift              #   命令行：剧集页 URL → 新鲜 m3u8
     ├── dumpdrama.swift             #   站点接口采集
-    ├── snapshot3.sh                #   三机型视觉快照矩阵（5 态 × 3 机型）
-    └── WebKitFetcher.swift         #   冒烟所需的下载兜底实现
+    └── snapshot3.sh                #   三机型视觉快照矩阵（5 态 × 3 机型）
+```
 ```
 
 工程文件为 Xcode 26 新格式（文件夹同步组），无需 xcodegen：新 Swift 文件放进**对应域目录**即自动参与编译（根目录只留 `App.swift`，规则见 `AGENTS.md`「目录」）。`Info.plist` 必须留在根（`INFOPLIST_FILE` 写死路径），`iOS/LaunchSplashView.swift` 是显式工程引用、不在同步文件夹内。

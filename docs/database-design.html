@@ -66,11 +66,11 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;margin-top:26px}
 
 <header class="hero">
   <h1>SmartDownloader · iOS 数据库设计</h1>
-  <p>一个 SQLite 文件、六张表：剧集元数据 + 集清单 + 集级行为数据（含播放进度）+ 详情接口整包与推荐剧 + 剧级收藏</p>
+  <p>一个 SQLite 文件、七张表：剧集元数据 + 集清单 + 集级行为数据（含播放进度）+ 详情接口整包与推荐剧 + 剧级收藏 + 收藏更新状态</p>
   <div class="facts">
     <div class="fact"><b>库文件</b><span>Documents/drama_cache.sqlite3</span></div>
-    <div class="fact"><b>表数量</b><span>6（drama_cache / drama_episodes / episode_actions / local_actions / drama_related / drama_favorites）</span></div>
-    <div class="fact"><b>schema 版本</b><span>PRAGMA user_version = 3</span></div>
+    <div class="fact"><b>表数量</b><span>7（drama_cache / drama_episodes / episode_actions / local_actions / drama_related / drama_favorites / drama_update_state）</span></div>
+    <div class="fact"><b>schema 版本</b><span>PRAGMA user_version = 4</span></div>
     <div class="fact"><b>驱动</b><span>系统 libsqlite3，无第三方依赖</span></div>
     <div class="fact"><b>连接策略</b><span>每次调用 open → 用 → close；详情落库包在一个事务里</span></div>
     <div class="fact"><b>线程</b><span>主线程约定（与 DramaCache 一致）</span></div>
@@ -87,6 +87,7 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;margin-top:26px}
     <li><a href="#t4">表 4 · local_actions（本地资源兜底）</a></li>
     <li><a href="#t5">表 5 · drama_related（推荐剧）</a></li>
     <li><a href="#t6">表 6 · drama_favorites（剧级收藏）</a></li>
+    <li><a href="#t7">表 7 · drama_update_state（收藏更新状态）</a></li>
     <li><a href="#detailcols">详情接口整包与提升列（v2）</a></li>
     <li><a href="#pagemeta">page_meta JSON 内部字段</a></li>
     <li><a href="#identity">键规则与身份解析</a></li>
@@ -101,9 +102,10 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;margin-top:26px}
 <section id="overview">
   <h2><span class="no">01</span>总览与 ER 关系图</h2>
   <p class="lead">
-    六张表住在同一个文件里。<code>drama_cache</code> 与 <code>drama_episodes</code> 由 <code>DramaCache</code> 维护（站点元数据镜像）；
+    七张表住在同一个文件里。<code>drama_cache</code> 与 <code>drama_episodes</code> 由 <code>DramaCache</code> 维护（站点元数据镜像）；
     <code>episode_actions</code> 与 <code>local_actions</code> 由 <code>EpisodeActionsStore</code> 维护（用户行为数据）；
-    <code>drama_related</code> 由 <code>DramaCache</code> 写快照；<code>drama_favorites</code> 由 <code>DramaFavorites</code> 维护（剧级收藏）。
+    <code>drama_related</code> 由 <code>DramaCache</code> 写快照；<code>drama_favorites</code> 由 <code>DramaFavorites</code> 维护（剧级收藏）；
+    <code>drama_update_state</code> 由 <code>DramaUpdateStore</code> 维护（收藏剧的更新提示状态）。
     两组表<strong>没有外键约束</strong>，关联靠「同一套主键字段 + 代码约定」，删除时的联动由代码显式执行。
     建表与版本迁移统一在 <code>Drama/DramaDatabase.swift</code>：整库只有一个 <code>user_version</code>，
     两个 Service 各管一段会互相跳过对方的建表，所以谁开库都走同一个入口。
@@ -117,6 +119,11 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;margin-top:26px}
     <b>v3 新增（剧级收藏入库）：</b><code>drama_favorites</code> 表（键 <code>(site, drama_id)</code> + <code>created_at</code>）。
     收藏是「关系」数据，入库后可与 <code>drama_cache</code> / <code>episode_actions</code> / <code>drama_related</code> JOIN
     （基于收藏的本地推荐、最近收藏排序）。旧 UserDefaults 键 <code>DramaDetail.favorite.*</code> 一次性搬入，读路径永远走库。
+  </div>
+  <div class="note ok">
+    <b>v4 新增（收藏更新提示）：</b><code>drama_update_state</code> 表（键 <code>(site, drama_id)</code>）。
+    <code>baseline_sort</code> = 用户已确认到的集号，<code>latest_sort</code> = 最近一次批量检查看到的线上集号；
+    「有更新」由 <code>latest &gt; baseline</code> 现算，不另落列，避免两处真相漂移。
   </div>
 
   <div class="er">
@@ -183,6 +190,27 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;margin-top:26px}
     </div>
   </div>
 
+  <div class="er">
+    <div class="erbox">
+      <h4>drama_update_state</h4>
+      <div class="tag">一部收藏剧一行 · PK (site, drama_id) · 只存收藏剧</div>
+      <ul>
+        <li>baseline_sort / latest_sort</li>
+        <li>latest_status / checked_at</li>
+        <li>fail_count（失败退避）</li>
+      </ul>
+    </div>
+    <div class="conn"><div class="lbl">1 : 1<br>与 drama_favorites 同键</div><div class="line"></div></div>
+    <div class="erbox" style="border-style:dashed">
+      <h4>drama_favorites</h4>
+      <div class="tag">取消收藏即删本表行，同时删 update_state</div>
+      <ul>
+        <li>created_at</li>
+        <li>红边 = latest &gt; baseline 现算</li>
+      </ul>
+    </div>
+  </div>
+
   <div class="note">
     <b>为什么是「id 主表 + 路径兜底表」两张行为表：</b>
     剧集页入口带着 <code>(site, drama_id)</code>，能精确定位到服务端 <code>episode_id</code>，
@@ -198,7 +226,7 @@ footer{color:var(--muted);font-size:12.5px;text-align:center;margin-top:26px}
     <tr><td>打开方式</td><td><code>sqlite3_open_v2(path, READWRITE | CREATE)</code>，每次调用开一次、用完 <code>sqlite3_close</code></td></tr>
     <tr><td>事务</td><td>批量写包在 <code>DramaDatabase.transaction</code> 里（<code>saveDetail</code> 一次事务写整包 + 提升列 + 每集元数据 + 推荐快照；<code>saveInfo</code> 一次事务写剧信息 + 集清单合并）；单条写各自 autocommit。事务不查中间语句结果、失败不 ROLLBACK（缓存场景可接受，失败形态是部分提交）</td></tr>
     <tr><td>索引</td><td>只有主键自带的索引，<strong>没有额外 CREATE INDEX</strong>；按 <code>name</code> 反查剧是全表扫（剧数量级小）</td></tr>
-    <tr><td>日志模式</td><td>默认（未开 WAL）；busy_timeout=100ms（2026-11-14，后台批量读并发时防 SQLITE_BUSY）</td></tr>
+    <tr><td>日志模式</td><td><b>WAL</b>（2026-11-16 审查 P2-3 开启，读不阻塞写、写不阻塞读；<code>journal_mode</code> 是文件级持久属性，重复设置幂等）；busy_timeout=100ms 仍保留作为兜底</td></tr>
     <tr><td>外键</td><td>未声明 FOREIGN KEY，未开 <code>PRAGMA foreign_keys</code>；一致性由代码保证</td></tr>
     <tr><td>时间字段</td><td>一律 <code>ISO8601DateFormatter().string(from: Date())</code> 的 TEXT，非 Unix 时间戳</td></tr>
     <tr><td>布尔字段</td><td>SQLite 无 BOOLEAN，用 <code>INTEGER</code> 0/1</td></tr>
@@ -620,6 +648,40 @@ ALTER TABLE drama_cache ADD COLUMN tags TEXT;</code></pre>
   </div>
 </section>
 
+<section id="t7">
+  <h2><span class="no">05e</span>表 7 · <span class="mono">drama_update_state</span>（收藏更新状态）</h2>
+  <p class="lead">
+    一行 = 一部<strong>已收藏</strong>剧的更新检查状态（v4 新增）。红边提示的规则是
+    <code>latest_sort &gt; baseline_sort</code>：<code>baseline</code> 是用户已经看到的集号（进剧集页 / 点收藏时抬高），
+    <code>latest</code> 是最近一次批量检查从站点看到的集号。两者都在表里，<strong>「有没有更新」不落列</strong>，避免两份真相漂移。
+    维护方 <code>Drama/DramaUpdateStore.swift</code>（读写）+ <code>Drama/DramaUpdateChecker.swift</code>（启动/回前台编排）。
+  </p>
+  <table>
+    <tr><th>字段</th><th>类型</th><th>约束</th><th>含义与取值</th></tr>
+    <tr><td class="name">site</td><td class="type">TEXT</td><td><span class="badge b-pk">PK 1</span> <span class="badge b-notnull">NOT NULL</span></td><td>剧集站点 origin，与 <code>drama_favorites</code> / <code>drama_cache</code> 同一套身份</td></tr>
+    <tr><td class="name">drama_id</td><td class="type">TEXT</td><td><span class="badge b-pk">PK 2</span> <span class="badge b-notnull">NOT NULL</span></td><td>剧 id（服务端 <code>video_id</code> 字符串）</td></tr>
+    <tr><td class="name">baseline_sort</td><td class="type">INTEGER</td><td><span class="badge b-notnull">NOT NULL</span> DEFAULT 0</td><td>用户已确认到的集号；进剧集页、revalidate/手动刷新成功、点收藏时抬高</td></tr>
+    <tr><td class="name">latest_sort</td><td class="type">INTEGER</td><td><span class="badge b-null">可空</span></td><td>最近一次检查看到的线上集号；NULL = 还没检查成功过</td></tr>
+    <tr><td class="name">latest_status</td><td class="type">TEXT</td><td><span class="badge b-null">可空</span></td><td>线上更新状态快照（已完结等），供后续口径使用</td></tr>
+    <tr><td class="name">checked_at</td><td class="type">TEXT</td><td><span class="badge b-null">可空</span></td><td>ISO8601，最近一次成功检查时间</td></tr>
+    <tr><td class="name">fail_count</td><td class="type">INTEGER</td><td><span class="badge b-notnull">NOT NULL</span> DEFAULT 0</td><td>连续失败次数，用于 6 / 24 / 72 小时退避</td></tr>
+  </table>
+  <pre><code>CREATE TABLE IF NOT EXISTS drama_update_state (
+    site TEXT NOT NULL,
+    drama_id TEXT NOT NULL,
+    baseline_sort INTEGER NOT NULL DEFAULT 0,
+    latest_sort INTEGER,
+    latest_status TEXT,
+    checked_at TEXT,
+    fail_count INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (site, drama_id)
+);</code></pre>
+  <div class="note ok">
+    <b>边界</b>：只查收藏剧；检查只读、<strong>不写 <code>drama_cache</code></strong>（批量接口偶发半截集列表，走 <code>saveInfo</code> 会删掉本地已下载集）；
+    单轮最多 30 部、串行 + 200~500ms 抖动；取消收藏时删本表行，避免残留状态与重新收藏的旧基线串味。
+  </div>
+</section>
+
 <section id="detailcols">
   <h2><span class="no">05d</span>详情接口整包落库：采集时机与三种响应形态</h2>
   <p class="lead">
@@ -742,10 +804,10 @@ ALTER TABLE drama_cache ADD COLUMN tags TEXT;</code></pre>
   </p>
   <table>
     <tr><th>步骤</th><th>做什么</th><th>幂等策略</th></tr>
-    <tr><td>1 建表</td><td><code>CREATE TABLE IF NOT EXISTS</code> 六张表 + tags 列「先查再补」ALTER</td><td>天然幂等</td></tr>
+    <tr><td>1 建表</td><td><code>CREATE TABLE IF NOT EXISTS</code> 七张表 + tags 列「先查再补」ALTER</td><td>天然幂等</td></tr>
     <tr><td>2 补列</td><td>逐列查 <code>PRAGMA table_info</code>，缺哪列 ALTER 哪列（drama_cache 36 列 = api_detail + detail_fetched_at + 34 个提升列、drama_episodes 8 列）</td><td><b>不靠版本号判断列是否存在</b>：即使版本号被别的入口提前抬高，缺的列也补得上</td></tr>
     <tr><td>3 搬旧数据</td><td>把 UserDefaults 里的集级点赞/收藏/进度搬进行为表（见 8.2）；把剧级收藏搬进 <code>drama_favorites</code>（见 8.3）</td><td>各用独立标记门控（<code>EpisodeActions.legacyMigrated</code> / <code>DramaFavorites.legacyMigratedToSQLite</code>），<b>与 schema 版本解耦</b>，避免「版本已抬高 → 搬迁被跳过」丢用户数据</td></tr>
-    <tr><td>4 记版本</td><td><code>PRAGMA user_version = 3</code></td><td>只在低于当前版本时写</td></tr>
+    <tr><td>4 记版本</td><td><code>PRAGMA user_version = 4</code></td><td>只在低于当前版本时写</td></tr>
   </table>
   <table>
     <tr><th>版本</th><th>内容</th></tr>
@@ -793,7 +855,18 @@ ALTER TABLE drama_cache ADD COLUMN tags TEXT;</code></pre>
     搬迁不能跟着被跳过）。注意这与播放页<strong>每集</strong>收藏（<code>episode_actions.saved</code>）是两个维度，不共享存储。
   </p>
 
-  <h3>8.4 以后加字段怎么做</h3>
+  <h3>8.4 v3 → v4：新增 drama_update_state（收藏更新提示）</h3>
+  <table>
+    <tr><th>变化</th><th>规则</th></tr>
+    <tr>
+      <td>新表 <code>drama_update_state</code></td>
+      <td><code>CREATE TABLE IF NOT EXISTS</code>，主键 <code>(site, drama_id)</code>；纯新增，不迁移旧数据、不改既有表。
+      <code>baseline_sort</code> 在进剧集页 / 点收藏时抬高为当时的 <code>latest_sort</code>；取消收藏删行（由 <code>DramaUpdateStore</code> 负责）。
+      失败按 <code>fail_count</code> 退避（6/24/72 小时），连续两次连接层失败中止本轮检查。</td>
+    </tr>
+  </table>
+
+  <h3>8.5 以后加字段怎么做</h3>
   <pre><code>// 例：给每集加「观看次数」——在 DramaDatabase.addMissingColumns 的清单里加一行即可
 ("watch_count", "INTEGER")     // 逐列查 table_info，缺则 ALTER，天然幂等
 // 需要回填历史数据（新表 / 从 UserDefaults 搬家）就再加一段 migrate，并把 schemaVersion 抬到下一个版本号</code></pre>
@@ -832,7 +905,7 @@ ALTER TABLE drama_cache ADD COLUMN tags TEXT;</code></pre>
   <h3>9.2 磁盘</h3>
   <table>
     <tr><th>路径</th><th>内容</th><th>说明</th></tr>
-    <tr><td class="name">Documents/drama_cache.sqlite3</td><td>本文档描述的六张表</td><td>Finder 文件共享可见，可直接拷出来用 sqlite3 查</td></tr>
+    <tr><td class="name">Documents/drama_cache.sqlite3</td><td>本文档描述的七张表</td><td>Finder 文件共享可见，可直接拷出来用 sqlite3 查</td></tr>
     <tr><td class="name">Caches/DramaCovers/&lt;SHA256(site#dramaID)&gt;.img</td><td>剧集封面图片（主封面 + 推荐卡封面，按剧 id 键控）</td><td>本站图床下发<b>密文</b>，URLSession 直拉必 badData；图像数据由收割器在 WebView 里 canvas 导出后落盘。15 天过期（按文件修改时间判定，过期即删并允许重拉）、拉取失败保留旧文件、系统可回收。维护方 <code>Drama/DramaCoverCache.swift</code></td></tr>
     <tr><td class="name">Documents/Downloads/&lt;剧名&gt;/第NN集/</td><td>playlist.m3u8 + 切片（.ts）</td><td>「是否已下载」的真正账本：playlist.m3u8 存在即已下载</td></tr>
     <tr><td class="name">Documents/Downloads/&lt;条目名&gt;/</td><td>散装 HLS 的 playlist.m3u8 + 切片</td><td>无剧名归属，行为数据走 local_actions</td></tr>
@@ -968,9 +1041,9 @@ ORDER BY f.created_at DESC;</code></pre>
       <td>剧数量级小，暂不加；量大时 <code>CREATE INDEX idx_drama_name ON drama_cache(name)</code></td>
     </tr>
     <tr>
-      <td>6</td><td>未开 WAL；部分批量写仍无事务</td>
-      <td><code>reconcileDownloaded</code> 逐集 UPDATE = N 次 autocommit，集数多时偏慢</td>
-      <td><code>saveDetail</code> 已包在一个事务里；reconcile 可同样处理，读多写少场景可评估 WAL</td>
+      <td>6</td><td>WAL 已开；部分批量写仍无事务</td>
+      <td><code>reconcileDownloaded</code> 逐集 UPDATE = N 次 autocommit，集数多时偏慢；事务失败不 ROLLBACK，可能部分提交</td>
+      <td><code>saveDetail</code> 已包在一个事务里；<code>reconcileDownloaded</code> 可同样包事务，并补 ROLLBACK 兜底</td>
     </tr>
     <tr>
       <td>7</td><td>路径键脆弱</td>
@@ -978,8 +1051,8 @@ ORDER BY f.created_at DESC;</code></pre>
       <td>这是「没有服务端 id」的必然代价；能进剧集页缓存的集会自动升级到 id 主表</td>
     </tr>
     <tr>
-      <td>8</td><td>主线程 IO</td>
-      <td>所有读写在主线程（与 DramaCache 同约定）</td>
+      <td>8</td><td>主线程写、后台可读</td>
+      <td>写仍在主线程关键时机；批量读（列表行为数据 / 磁盘占用）可走后台队列（2026-11-14 放宽，连接按次开关 + WAL 兜底）</td>
       <td>列表侧已收敛为「按剧一次读全 + 本地表一次读全」，不再逐行开库</td>
     </tr>
     <tr>
@@ -1009,7 +1082,7 @@ ORDER BY f.created_at DESC;</code></pre>
   <h2><span class="no">12</span>代码落点索引</h2>
   <table>
     <tr><th>文件</th><th>职责</th><th>涉及表 / 存储</th></tr>
-    <tr><td class="name">Drama/DramaDatabase.swift</td><td><b>统一连接与迁移入口</b>：open()、六张表建表、逐列补列、两类旧 UserDefaults 搬迁（行为数据 + 剧级收藏，各自标记门控）、共用 bind/text/execWrite/fail/transaction</td><td>全部六张表</td></tr>
+    <tr><td class="name">Drama/DramaDatabase.swift</td><td><b>统一连接与迁移入口</b>：open()、七张表建表、逐列补列、两类旧 UserDefaults 搬迁（行为数据 + 剧级收藏，各自标记门控）、共用 bind/text/execWrite/fail/transaction</td><td>全部七张表</td></tr>
     <tr><td class="name">Drama/DramaCache.swift</td><td>元数据缓存：load、saveInfo（合并式 upsert）、markDownloaded、reconcileDownloaded、savePageMeta、allSorts、seriesIdentity；<b>saveDetail / rawDetail / detailData / relatedDramas / detailFetchedAt</b>（详情整包、档案读回、推荐剧、采集闸门）</td><td>drama_cache、drama_episodes、drama_related</td></tr>
     <tr><td class="name">Drama/EpisodeActionsStore.swift</td><td>行为数据<b>读写</b>：actions / episodeActions / allLocalActions、setLiked / setSaved / savePosition / removeActions、identity 解析（建表与迁移已移交 DramaDatabase）</td><td>episode_actions、local_actions</td></tr>
     <tr><td class="name">Shared/DramaModels.swift</td><td><code>MediaIdentity</code>、<code>DramaTarget</code>、<code>ApiDramaEpisode</code>（纯数据）</td><td>—（身份与行模型）</td></tr>
@@ -1024,6 +1097,8 @@ ORDER BY f.created_at DESC;</code></pre>
     <tr><td class="name">Drama/DramaDetailData.swift</td><td>详情接口完整模型（40+ 字段）+ Nuxt payload 解引用</td><td>saveDetail 的输入</td></tr>
     <tr><td class="name">Drama/DramaArchive.swift / RecommendedDrama.swift</td><td>档案分组展示行派生（纯函数）/ 推荐卡纯数据（displayTitle / displayPlayCount / displayBadge）</td><td>读 drama_cache.api_detail、drama_related</td></tr>
     <tr><td class="name">Drama/DramaFavorites.swift</td><td>剧级收藏：isFavorite / setFavorite / favoriteDramas（关系查询入口，展示字段 JOIN 取、本表不冗余）</td><td><b>drama_favorites</b>（v3 起不再用 UserDefaults）</td></tr>
+    <tr><td class="name">Drama/DramaUpdateStore.swift</td><td>收藏更新状态读写：baseline / latest / checked_at / fail_count 的 upsert、清理、红边判定字段</td><td><b>drama_update_state</b></td></tr>
+    <tr><td class="name">Drama/DramaUpdateChecker.swift</td><td>启动 / 回前台批量检查收藏剧更新（串行 + 抖动 + 单轮 30 部 + 失败退避）；只读不写 drama_cache</td><td>读 drama_favorites / drama_cache；写 drama_update_state</td></tr>
     <tr><td class="name">Settings/QuickLinkStore.swift</td><td>快捷站点列表 + 「浏览区默认加载站点 id」（三态：没点过 / 空串显式取消 / 合法 UUID）</td><td>UserDefaults（不在库里）</td></tr>
     <tr><td class="name">Settings/DramaRoutePreferences.swift</td><td>「打开 Web 剧集页」开关读写；路由判定每次现读现判</td><td>UserDefaults（不在库里）</td></tr>
     <tr><td class="name">Browser/BrowserStartPage.swift</td><td>起始页优先级决策（默认站点 &gt; 上次访问页 &gt; 空白）+ 上次访问页持久化</td><td>UserDefaults（不在库里）</td></tr>
@@ -1034,9 +1109,10 @@ ORDER BY f.created_at DESC;</code></pre>
 </section>
 
 <footer>
-  字段与约束逐条取自源码（DramaDatabase.swift / DramaCache.swift / EpisodeActionsStore.swift / DramaDetailData.swift / DramaFavorites.swift 等），schema v3 · 2026-11-14。<br>
+  字段与约束逐条取自源码（DramaDatabase.swift / DramaCache.swift / EpisodeActionsStore.swift / DramaDetailData.swift / DramaFavorites.swift / DramaUpdateStore.swift 等），schema v4 · 2026-11-21 校准。<br>
   v2 落库已用真实样本 api_https___yeguodj.com_3703.json 验证：整包原文一字不差回读、34 个提升列、4 集元数据、10 条推荐剧、v1→v2 升级不丢行为数据；<br>
-  v3 为剧级收藏入库（新增 drama_favorites + 旧 UserDefaults 收藏搬迁，独立标记门控），真机回归待验（日志锚点：<code>dramaFavorite SET</code> / <code>legacy dramaFavorites migrated=N</code>）。<br>
+  v3 为剧级收藏入库（新增 drama_favorites + 旧 UserDefaults 收藏搬迁，独立标记门控）；<br>
+  v4 为收藏更新提示（新增 drama_update_state；baseline/latest 现算红边，失败按 6/24/72h 退避），日志锚点 <code>PLAYER_DBG [Update]</code>。<br>
   如与代码不一致，以代码为准；改表结构请同步更新本文档与 AGENTS.md 架构约定第 6 条。
 </footer>
 

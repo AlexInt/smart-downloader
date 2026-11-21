@@ -1,4 +1,4 @@
-<!-- 本文件内容逐字搬自 AGENTS.md（2026-11-16 拆分），是对应域的完整约束。改动该域代码前必读；主文档 AGENTS.md 只保留结论索引与承重规则。 -->
+<!-- 本文件初版逐字搬自 AGENTS.md（2026-11-16 拆分），此后随代码增量校准；是对应域的完整约束。改动该域代码前必读；主文档 AGENTS.md 只保留结论索引与承重规则。 -->
 
 # 具体约定 · 剧集详情页与「我的」页（缓存 / SWR / 简介与文本测量 / 错误透出 / 封面证据链 / 分页容器）
 
@@ -12,11 +12,11 @@
 
 20. **「我的」页四个分类是分页容器，与下载页「下载中/已下载」同一个套路**（2026-11-15 用户要求「应该与下载-已下载一样可以左右滑动」）：
    - 分类 tab 与封面墙一起放进 `TabView(selection: $vm.category)` + `.tabViewStyle(.page(indexDisplayMode: .never))`，点 tab 与左右滑是同一条 selection 通道；**别再退回「Switch 内容 + 只有 tab 能切」**。
-   - **数据必须一次读全四个分类**（`ProfileViewModel.rawItems[Category]` + `items(for:)`）：四页同时在场，按需再查库会让滑到的那页先闪一下空态。`watchFilter` 的「已看完/未看完」也按分类各自索引（`finishedIndex[Category]`），别只保留一份。
+   - **数据必须一次读全四个分类**（`ProfileViewModel.rawItems[Category]` + `items(for:)`）：四页同时在场，按需再查库会让滑到的那页先闪一下空态。`watchFilter` 的「已下完/未下完」也按分类各自索引（`finishedIndex[Category]`），别只保留一份。**口径是下载口径**（最后一集已下载），不是播放口径；播放口径的「已看完」（距片尾 5s）只用于下载页逐集显示（P1-⑬ 已改名定口径）。
    - 顶部两段（身份行 + 分类 tab + 筛选胶囊）仍走 `safeAreaInset(edge: .top)` 钉在**页面级**（不是塞进每页），否则四页各钉一份、滑动时位置还会抖。
    - 底部 `.safeAreaPadding(.bottom, MainTab.barReservedHeight + 15)` 补在**外层 VStack** 上（分页页面不接收祖先安全区，见「纸本单轨视觉」第 3 条）。
    - 回到根页（`path` 变空）时 `reload()` 一次：二级页里可能改过收藏/点赞，分类不再各自 reload，不重读会看到旧数据。
-   - **reload 的装配必须在后台串行队列跑（`ProfileViewModel.loadQueue`），主线程只收结果赋 `rawItems`/`finishedIndex`**：四分类装配要对每部剧 `DramaCache.load`（历史+收藏+追更可达 127 部），曾在主线程同步装配且 `isFinished` 对每部再 load 一遍（合计 ~250 次全量 load），滑动返回的 pop 动画冻在半路 1.6s+，日志实证 `Gesture: System gesture gate timed out.` + `mainStall 1640`（2026-11-15）。别改回主线程同步装配；别把「已看完」判定改成独立二次查库（装配时顺手算，追更分类用 SQL 子查询取每剧最大 sort 集的 downloaded）；迟到结果按代际令牌丢弃。
+   - **reload 的装配必须在后台串行队列跑（`ProfileViewModel.loadQueue`），主线程只收结果赋 `rawItems`/`finishedIndex`**：四分类装配要对每部剧 `DramaCache.load`（历史+收藏+追更可达 127 部），曾在主线程同步装配且 `isFinished` 对每部再 load 一遍（合计 ~250 次全量 load），滑动返回的 pop 动画冻在半路 1.6s+，日志实证 `Gesture: System gesture gate timed out.` + `mainStall 1640`（2026-11-15）。别改回主线程同步装配；别把「已下完」判定改成独立二次查库（装配时顺手算，追更分类用 SQL 子查询取每剧最大 sort 集的 downloaded）；迟到结果按代际令牌丢弃。
    - 验收：模拟器点不了也滑不了，用 `-profilePreview 历史|收藏|追更|点赞` 直接落到某一页截图（Debug 专用），四页的空态/有数据态都要过一遍。
 
 21. **接口失败必须把错误信息爆出来，不许只留系统那句「未能读取数据，因为它的格式不正确」**（2026-11-15 用户要求）：
@@ -37,4 +37,4 @@
 ## 剧集详情页是可滚动画布（搬自 HANDOFF §4.8，勿轻易推翻）
 
 8. **剧集详情页是可滚动画布，不是固定 840**：设计稿 `.screen` 本来 `overflow-y:auto`，推荐/档案在首屏之外。缩放改按屏宽（`geo.size.width / 390`），`scaleEffect(anchor: .topLeading)` 后必须再给一层缩放后尺寸的 frame，否则 ScrollView contentSize 不对。**底部 CTA 已移除**；主屏 12 格直点（`tapEpisodeDirect`），「查看全部」是内联展开（`showAllEpisodesInline`），展开的 13+ 集走多选语义（`tapEpisode`）+ 底部工具条，两条点击路径按 `multiSelect` 分流、别合并。展开时 `pageLayout` 的 recoY 必须按 `contentBottomDesignY = 720 + extraEpisodeRows*56` 下推，否则推荐区会压住额外集。勿改回固定高度 / sheet / CTA。
-9. **播放页两条有意取舍（2026-11-13 用户拍板）**：① 全屏 = 观影模式——竖屏画布的信息区/点赞收藏/上滑提示在全屏控制层 `PlayerFullscreenControlsView` 不渲染（只有顶栏返回/清屏/静音 + 底栏进度条/时间），点赞收藏回竖屏卡片操作，勿当缺失补回全屏（原 `landscapeOverlay` 路线已随包 A 退役）；② 片源方向未知（`AVPlayerItem.presentationSize` 0×0）按竖屏 fill 处理，宁可不切换也不猜方向。详见 AGENTS「iOS 架构约定」第 12 条。
+9. **播放页两条有意取舍（2026-11-13 用户拍板）**：① 全屏 = 观影模式——竖屏画布的信息区（账号/简介/热评/上滑提示）不在全屏控制层渲染；全屏控制层现有：顶栏返回/标题/更多（含下一集）、左亮度、中播放/暂停、右锁定/静音，底栏两行 = 播放键·当前时间·进度条·总时长 + 点赞/收藏/倍速/清晰度/选集（点赞收藏已在底栏，不再是「回竖屏操作」）；原 `landscapeOverlay` 路线已随包 A 退役；② 片源方向未知（`AVPlayerItem.presentationSize` 0×0）按竖屏 fill 处理，宁可不切换也不猜方向。详见 AGENTS「iOS 架构约定」第 12 条。
