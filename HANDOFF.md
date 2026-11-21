@@ -31,6 +31,16 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
   ⑥ `DramaAPI.apiPost` 请求回调开头调 `finishTasksAndInvalidate()`，避免 ephemeral session 持有 delegate 到 App 退出。
 - 验证：Release build + analyze 通过；`coretest --library`（含新增 PARSE 断言）与 `deduptest` 5/5 全通过；畸形 BYTERANGE 最小复现退出码 133 → 0。
 
+### 已完成代码、待真机验证（2026-11-21：竖屏卡片 UIKit 化）
+
+- **竖屏播放卡片整张换成 UIKit**：`player/PortraitPlayerCardView.swift`（卡片 + `PortraitCardModel` + `GradientView` + 简介展开控件）+ `player/PortraitCardGlyphs.swift`（图标）；原 `player/DramaPlayerView.swift` 删除，VM/Service/全屏侧零改动。
+- **布局按用户要求用 Auto Layout**：390×840 画布内所有节点走 `pin(_:x:y:w:h:)`（设计坐标 → leading/top/width/height 约束），画布整体 `CGAffineTransform` 按 `min(w/390, h/840)` contain；随屏高/状态变的东西（压暗高度、暖光直径、全屏入口位置、进度填充/圆点/气泡 centerX）只改约束常量，无裸 frame。文本不写死高度（UILabel 垂直居中会让正文低 2pt，实测过）。
+- **手势等价迁移**：点按暂停 / 长按 2x（0.30s / 44pt）挂卡片；`shouldReceive` 遇 `UIControl` 拒收 = SwiftUI「Button 优先」的等价物；连续手势仍在分页容器。
+- **刷新**：订阅共享 VM `objectWillChange` 合并到下一拍刷新；快照（当前页/可播/toast）由容器 `update(model:)` 下发。缩略图沿用 `ScrubThumbnailService`（60ms 节流 + 1s 桶）。
+- **色值/字体收口**：补 `DWUIColor.overlayChip / overlayActionScrim / textBody / textHint / video* / glow*` 镜像与 `DWFont.uiCN/uiEN/uiSerif`；原 `DramaPlayerView` 的两处裸 hex 提成 `overlayActionScrim` token。
+- **验证**：与迁移前同参数截图逐元素比对（标题/简介/时间/轨道/胶囊/点赞收藏/全屏入口）**≤1px**；`snapshot3.sh` 三机型 × 播放页竖屏+全屏全 PASS 无裁切；Release 构建 + Analyze 通过；Debug 探针日志无 constraint 冲突。
+- **真机待验**：点按暂停、长按 2x、点按钮不连带暂停、点选集/清屏/静音、拖动 seek 与翻页手感、进/出全屏。
+
 ### 已完成代码、待真机验证（2026-11-21：拖动预览缩略图）
 
 - **竖屏 / 全屏拖动预览都加了缩略图**：时间气泡上方 120×68，底缘距气泡 4pt；竖屏与全屏共用 `ScrubThumbnailService`。
@@ -199,7 +209,7 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 | 4 | ~~审查第二批（7 条）~~ → **已完成**（2026-11-16 逐条提交：④`27ce095` ⑤`ec66f32` ⑧`c6b125b` ⑨`9b7211f` ⑬`9a0410e` ⑭`c18a245` ⑪`46b9e8c`，全量构建 0 error / 0 warning；明细见 §2 第二批小节） | ✅ |
 | 5 | ~~三机型快照首跑~~ → **已完成**（2026-11-16：`simctl create` 新建 SE 3 代 iOS 26.5 模拟器「SE3-快照」375×667，5 态 × 3 机型 15 张全 PASS——SE 播放页 0.79 contain 缩放控件完整无裁切（画布 310×667 水平居中留 ~33pt）、详情页安全区三档正确（顶部让出状态栏/灵动岛、页底无溢出）、下载页 3 列网格 103 / 112.7 / 125pt 全命中 (宽−44−20)/3；**零布局问题**。矩阵脚本固化 `iOS/smoke/snapshot3.sh`；坑：重装 App 换数据容器清样张，须 install 后再灌） | ✅ |
 | 5b | **快照复验（画面/选集上下排布 d4de1eb）**：15 张全 PASS——17 Pro/SE 竖屏画面止于选集胶囊顶、底部墨带完整、控件无裁切；全屏铺满不受影响；顺手修脚本两 bug（无参数设备列表被并成串、样张源在待重装设备旧容器内须先拷中性位置） | ✅ |
-| 6 | ❄️ **冻结（2026-11-16 用户指令：等后续安排）** 竖屏播放卡片界面从 SwiftUI 换 UIKit：动用户文件；VM/Service 零改动路线已验证；几日工程量+真机手势性能回归 | 冻结 |
+| 6 | ~~竖屏播放卡片从 SwiftUI 换 UIKit~~ → **已完成（2026-11-21，用户拍板「必须使用 Auto Layout」）**：新增 `PortraitPlayerCardView`（画布内全约束 + 整块 transform 缩放）+ `PortraitCardGlyphs`，VM/Service 零改动，原 `DramaPlayerView.swift` 删除；模拟器三机型矩阵 PASS、与迁移前逐元素 ≤1px；**待真机手感/性能回归**（点按/长按/点按钮不连带暂停） | ✅ |
 | 7 | ~~千行文件拆分~~ → **已完成**（2026-11-16 `b8be6e2`，执行者代理执行+主 agent 三重验证：构建过 / 简介禁区与下拉刷新 diff 零泄漏断言 / 三机型快照 15 张渲染一致）：DramaDetailView 1682 → 1134 行，拆出 DramaDetailPreview(63)/DramaDetailStates(81)/DramaDetailSections(173)/DramaDetailEpisodeGrid(287)；**下拉刷新整块未拆**（与 coverLayer.posterZoom 状态耦合，另轮处理）；建议真机抽测档案展开与下拉刷新。无障碍：**不允许做**（2026-11-21 用户指令：不指定就不允许做；评审 P1-⑫ 关闭） | ✅ |
 | 8 | ❄️ **冻结（2026-11-16 用户指令：等后续安排）** 本地推荐算法（接入点 = `PlaybackQueueService.resolveNext/Previous`） | 冻结 |
 | 9 | **A4 浏览页路由「有时原生有时 web」**：已定位为 SPA `pushState`（探针实测见 §6），方案已记录（`WKUserScript` 劫持 history 通知原生 + 关闭原生页清去重标记），**用户 2026-11-21「后续再说」——未开工** | 等确认 |

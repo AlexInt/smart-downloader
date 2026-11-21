@@ -4,7 +4,7 @@ import UIKit
 // MARK: - 切集冻帧 Service
 //
 // 为什么需要：切集 = `replaceCurrentItem`，AVPlayerLayer 会立刻丢掉旧画面、等新 item
-// 解出首帧才重新有内容。竖屏卡片上压着一层加载渐变（`DramaPlayerView` 的渐变兜底），
+// 解出首帧才重新有内容。竖屏卡片上压着一层加载渐变（`PortraitPlayerCardView` 的渐变兜底），
 // 这段空窗被渐变盖住；**全屏时视频层被搬到全屏容器里、没有那层渐变**，换 item 的那一下
 // 就直接露出容器黑底 —— 用户实报「全屏用选集中集数切集时会闪一下」。
 //

@@ -6,11 +6,11 @@ import Combine
 /// UIKit 原生纵向分页容器（ZFPlayer / 开源抖音实践）。
 /// `UIScrollView.isPagingEnabled` 由 UIKit 独占 pan。
 ///
-/// 卡片是 UIHostingController.rootView，只在 `refreshCards` 时重设；
-/// 因此当前页 **与** 播放就绪状态任一变化都必须刷新，否则视频层会一直被
-/// `opacity(isActive && isReady ? 1 : 0)` 藏在渐变后面（播放器在播但画面不显示）。
-/// toast 文案同理：它按值快照传入卡片（不随 playback 观察），变化时也必须刷新，
-/// 否则 dismiss 置 nil 后卡片不重绘，toast 永远收不回（老 bug 根因）。
+/// 卡片是 `PortraitPlayerCardView`（UIKit，2026-11-21 由 SwiftUI 迁入）：页面 frame 由本
+/// 容器摆放，卡片内部全部 Auto Layout。卡片自己订阅共享 ViewModel，但**快照字段**
+/// （当前页 / 是否可播 / toast）只在 `refreshCards` 时下发，任一变化都必须刷新——
+/// 否则挂着 `opacity(isActive && isReady ? 1 : 0)` 的加载渐变不会退（播放器在播但画面
+/// 不显示），toast 也不会收回（老 bug 根因）。
 struct PlayerPagingScrollView: UIViewRepresentable {
     let slots: [PlayableEpisode]
     @Binding var currentSort: Int?
@@ -28,7 +28,10 @@ struct PlayerPagingScrollView: UIViewRepresentable {
     /// 不是从右向左的」——横向跟手与呈现轴错位，且工程量不值。恢复简单版：
     /// 拖过阈值立即触发 onEdgeBack（dismiss 走系统自带的下滑消失动画，方向正确）
     var onPullBeyondEnd: () -> Void = {}
-    let makeCard: (PlayableEpisode) -> AnyView
+    /// 造卡（每集一张，slots 变化时重建）
+    let makeCard: (PlayableEpisode) -> PortraitPlayerCardView
+    /// 造卡片的快照数据（当前页 / 可播 / toast），刷新时逐卡下发
+    let cardModel: (PlayableEpisode) -> PortraitCardModel
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
@@ -48,8 +51,9 @@ struct PlayerPagingScrollView: UIViewRepresentable {
         print("PLAYER_DBG [UIScroll] makeUIView paging=\(scroll.isPagingEnabled) interaction=\(scroll.isUserInteractionEnabled)")
 
         // 只挂「连续」手势：水平 seek 与左缘返回必须与系统分页 pan 共存，所以留在 UIKit 层。
-        // 点按暂停 / 长按倍速是离散手势，已放回卡片内用 SwiftUI 手势（深度优先解析，
-        // Button 天然优先于卡片手势，点控件不连带暂停，无需控件区判定表）。
+        // 点按暂停 / 长按倍速是离散手势，挂在卡片自己身上（PortraitPlayerCardView）：
+        // 卡片的 gestureRecognizer(_:shouldReceive:) 遇到 UIControl 直接拒绝，
+        // 保证点按钮不连带暂停，不需要控件区判定表。
         let seekPan = UIPanGestureRecognizer(target: context.coordinator,
                                              action: #selector(Coordinator.didSeekPan(_:)))
         seekPan.cancelsTouchesInView = false
@@ -184,7 +188,7 @@ struct PlayerPagingScrollView: UIViewRepresentable {
         var seekPan: UIPanGestureRecognizer?
         var edgePan: UIScreenEdgePanGestureRecognizer?
         private var builtSorts: [Int] = []
-        private var hosts: [Int: UIHostingController<AnyView>] = [:]
+        private var cards: [Int: PortraitPlayerCardView] = [:]
         private var startApplied = false
         private var lastRefreshedSort: Int?
         private var lastRefreshedReady: Bool?
@@ -230,7 +234,7 @@ struct PlayerPagingScrollView: UIViewRepresentable {
 
         // MARK: 离散手势
 
-        // 点按暂停 / 长按倍速已移回卡片内 SwiftUI 手势（见 DramaPlayerView body 末尾），
+        // 点按暂停 / 长按倍速挂在卡片自己身上（PortraitPlayerCardView.installGestures），
         // 这里不再挂 UITapGestureRecognizer / UILongPressGestureRecognizer。
 
         // MARK: 系统 pan 独占（横滑上下晃动修复 2026-11-14）
@@ -359,7 +363,7 @@ struct PlayerPagingScrollView: UIViewRepresentable {
                 }
                 // 2026-11-16 手势 A 档：拖动中不实时 seek（行业全如此），只挂目标预览；
                 // 松手才真正 seek（commitScrubThenEndGesture），拖动中目标时间由
-                // HUD 上的气泡跟随（DramaPlayerView.progressHud）
+                // HUD 上的气泡跟随（PortraitPlayerCardView 的进度 HUD）
                 parent.playback.scrubPreview(fraction: fraction)
             case .ended, .cancelled, .failed:
                 // 结束分支分两路（2026-11-16 手势 A 档）：.ended 提交暂存目标（seek 落稳
@@ -444,16 +448,17 @@ struct PlayerPagingScrollView: UIViewRepresentable {
                 || lastRefreshedReady != parent.isReady
                 || lastRefreshedToast != parent.activeToast
                 || lastRefreshedSlotsKey != slotsKey
-            guard !hosts.isEmpty, changed else { return }
+            guard !cards.isEmpty, changed else { return }
             lastRefreshedSort = parent.currentSort
             lastRefreshedReady = parent.isReady
             lastRefreshedToast = parent.activeToast
             lastRefreshedSlotsKey = slotsKey
             let current = parent.currentSort
+            // 逐卡下发快照：UIKit 卡片是「复用」的，不再重建 hosting rootView
             for slot in parent.slots {
-                hosts[slot.sort]?.rootView = parent.makeCard(slot)
+                cards[slot.sort]?.update(model: parent.cardModel(slot))
             }
-            print("PLAYER_DBG [CHECK] refreshCards current=\(current.map(String.init) ?? "nil") isReady=\(parent.isReady) toast=\(parent.activeToast ?? "nil") activeHost=\(current.flatMap { hosts[$0] } != nil)")
+            print("PLAYER_DBG [CHECK] refreshCards current=\(current.map(String.init) ?? "nil") isReady=\(parent.isReady) toast=\(parent.activeToast ?? "nil") activeCard=\(current.flatMap { cards[$0] } != nil)")
         }
 
         func rebuildIfNeeded(in scroll: PagingScrollView) {
@@ -469,13 +474,14 @@ struct PlayerPagingScrollView: UIViewRepresentable {
             lastLaidSizeKey = ""   // 强制下方的 layoutPages 真正落 frame（新 host 还没排过）
             print("PLAYER_DBG [CHECK] rebuild sorts=\(sorts) count=\(sorts.count)")
 
-            hosts.values.forEach { $0.view.removeFromSuperview() }
-            hosts.removeAll()
+            cards.values.forEach { $0.removeFromSuperview() }
+            cards.removeAll()
             for slot in parent.slots {
-                let host = UIHostingController(rootView: parent.makeCard(slot))
-                host.view.backgroundColor = .clear
-                scroll.addSubview(host.view)
-                hosts[slot.sort] = host
+                let card = parent.makeCard(slot)
+                card.backgroundColor = .clear
+                card.update(model: parent.cardModel(slot))
+                scroll.addSubview(card)
+                cards[slot.sort] = card
             }
             layoutPages(in: scroll)
         }
@@ -499,13 +505,13 @@ struct PlayerPagingScrollView: UIViewRepresentable {
             guard geometryChanged else { return }
             lastLaidSizeKey = sizeKey
             for (index, slot) in parent.slots.enumerated() {
-                hosts[slot.sort]?.view.frame =
+                cards[slot.sort]?.frame =
                     CGRect(x: 0, y: CGFloat(index) * height, width: width, height: height)
             }
             scroll.contentSize = CGSize(width: width,
                                         height: height * CGFloat(parent.slots.count))
-            let first = hosts[parent.slots.first?.sort ?? -1]?.view.frame ?? .zero
-            let last = hosts[parent.slots.last?.sort ?? -1]?.view.frame ?? .zero
+            let first = cards[parent.slots.first?.sort ?? -1]?.frame ?? .zero
+            let last = cards[parent.slots.last?.sort ?? -1]?.frame ?? .zero
             print("PLAYER_DBG [CHECK] layout bounds=\(width)x\(height) contentSize=\(scroll.contentSize) firstFrame=\(first) lastFrame=\(last)")
             // 几何变化（App 已锁竖屏，正常只剩首次布局）后把当前页顶对齐视口兜底；
             // 一次性首屏定位仍走 applyStartOffsetIfNeeded。
@@ -516,7 +522,7 @@ struct PlayerPagingScrollView: UIViewRepresentable {
         /// 视频容器对位活跃卡 + gravity 跟随片源方向（updateUIView 与几何变化后都会调）。
         /// 2026-11-16 布局改版：画面只铺到**选集胶囊顶部**（画布 y=770），底部带（70 画布
         /// 单位）独立墨色 —— 画面与选集区上下排布，不再铺到屏幕底（用户实报「画面底部拉到
-        /// 屏幕底部」）。胶囊 y 在 DramaPlayerView 画布里，胶囊挪位这里要跟。
+        /// 屏幕底部」）。胶囊 y 在竖屏卡片画布里（`PortraitPlayerCardView.M`），胶囊挪位这里要跟。
         /// 画布纵向居中（scaleEffect 默认 center）：带顶屏幕 y = (页高−840×scale)/2 + 770×scale。
         /// 全屏不受影响：videoLayer 搬运的「视频显示带」基于 surface bounds，自动适配。
         func updateSurfaceContainer(in scroll: PagingScrollView) {
@@ -539,7 +545,7 @@ struct PlayerPagingScrollView: UIViewRepresentable {
     }
 
     /// 画面区高度（页内）：选集胶囊顶部（画布 y=770）以上 + 画布纵向居中偏移。
-    /// 纯函数版供 DramaPlayerView 的全屏按钮定位共用（同口径，勿复制公式）
+    /// 纯函数版供竖屏卡片的全屏入口定位共用（同口径，勿复制公式）
     static func surfaceHeight(width: CGFloat, height: CGFloat) -> CGFloat {
         guard width > 0, height > 0 else { return height }
         let scale = min(width / DWLayout.designWidth, height / DWLayout.designHeight)

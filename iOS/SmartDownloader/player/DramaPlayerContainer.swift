@@ -5,7 +5,7 @@ import SwiftUI
 /// 组装根：只注入依赖，不含任何业务逻辑。
 /// 分层：PlaybackQueueService / PlaybackPlayerService / PlayerPreferences（Service）
 /// → DramaPlayerViewModel / PlayerFeedViewModel（ViewModel）
-/// → PlayerFeedView / DramaPlayerView / Components/ToastView（View）。
+/// → PlayerFeedView / PortraitPlayerCardView / Components/ToastView（View）。
 struct DramaPlayerContainer: View {
     let request: ImmersivePlaybackRequest
     /// 下载管理器（选集面板的下载态与单集下载都依赖它；预览宿主可省）

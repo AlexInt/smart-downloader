@@ -33,7 +33,8 @@ struct PlayerFeedView: View {
                         activeToast: vm.toastText,
                         onEdgeBack: onClose,
                         onPullBeyondEnd: { vm.pulledBeyondEnd() },
-                        makeCard: { slot in AnyView(card(for: slot)) }
+                        makeCard: { slot in makeCard(for: slot) },
+                        cardModel: { slot in cardModel(for: slot) }
                     )
                     .ignoresSafeArea()
 
@@ -149,6 +150,15 @@ struct PlayerFeedView: View {
                     vm.playback.setPlaybackRate(rate)
                 }
             }
+            // 竖屏暂停定帧（`-playerPaused` 原本只作用于全屏；模拟器点不了播放按钮，
+            // 补这一条才能截到「暂停 → 中央播放三角」那一态）
+            if PlayerPreviewFlags.paused, !PlayerPreviewFlags.fullscreen {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                    guard vm.playback.isPlaying else { return }
+                    print("PLAYER_DBG [Preview] portrait pause override")
+                    vm.playback.togglePlayback()
+                }
+            }
             if let fraction = PlayerPreviewFlags.scrubPreview {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                     vm.playback.debugPinScrubPreview(fraction: fraction)
@@ -178,7 +188,7 @@ struct PlayerFeedView: View {
         scrollID ?? vm.currentSort ?? vm.episodeItems.first?.sort ?? 1
     }
 
-    // MARK: - 顶部悬浮条（2026-11-16 从卡片 DramaPlayerView 抽离：顶栏固定不随卡片滚，
+    // MARK: - 顶部悬浮条（2026-11-16 从卡片抽离：顶栏固定不随卡片滚，
     //    停稳后数据换当前集；清屏态常驻语义与原卡片一致。画布坐标同源，勿另造一套）
 
     private var topBar: some View {
@@ -316,25 +326,28 @@ struct PlayerFeedView: View {
         .accessibilityLabel("更多")
     }
 
-    @ViewBuilder
-    private func card(for slot: PlayableEpisode) -> some View {
-        DramaPlayerView(
+    /// 造一张竖屏卡片（UIKit）。卡片自己订阅共享 ViewModel，这里只给「这集是谁 + 是不是当前页」。
+    private func makeCard(for slot: PlayableEpisode) -> PortraitPlayerCardView {
+        let card = PortraitPlayerCardView(playback: vm.playback)
+        card.onRequestEpisodePanel = {
+            print("PLAYER_DBG [FeedView] open episode panel current=\(currentEpisodeIndex)")
+            showRatePanel = false
+            showEpisodePanel = true
+        }
+        return card
+    }
+
+    /// 卡片快照：当前页 / 是否可播 / 边界 toast（邻卡一律 nil，避免共享状态串页）
+    private func cardModel(for slot: PlayableEpisode) -> PortraitCardModel {
+        PortraitCardModel(
             episode: .local(seriesName: vm.seriesName,
                             intro: vm.intro,
                             tags: vm.tags,
                             index: slot.sort,
                             total: vm.totalEpisodes),
-            playback: vm.playback,
             isActive: vm.currentSort == slot.sort,
-            hasNextEpisode: vm.hasNext(after: slot.sort),
             isEpisodeAvailable: slot.isAvailable,
-            nextEpisodeAvailable: vm.nextIsAvailable(after: slot.sort),
-            toastText: vm.currentSort == slot.sort ? vm.toastText : nil,
-            onRequestEpisodePanel: {
-                print("PLAYER_DBG [FeedView] open episode panel current=\(currentEpisodeIndex)")
-                showRatePanel = false
-                showEpisodePanel = true
-            }
+            toastText: vm.currentSort == slot.sort ? vm.toastText : nil
         )
     }
 

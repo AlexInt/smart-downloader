@@ -117,10 +117,10 @@ View → ViewModel → Service → 系统能力 / Model
 
 ### 布局缩放与机型适配（2026-11-16 成文；缘起：用户对「designFrame 不考虑其他设备」的担忧）
 
-1. **designFrame 的适用边界**：`designFrame(x,y,w,h)`（`Shared/DesignTokens.swift:284`）是设计稿坐标的裸 `.position()` 映射，**只允许出现在「按画布整页对齐」的骨架页**——现状仅 `DramaDetailView`（17 处）与 `DramaPlayerView`（19 处，用户文件）两个文件。**不要再往列表页/设置页/浏览页/我的页加 designFrame**：那些页面是流式布局（List/ScrollView/VStack + 常量 + 容器现算），混入绝对坐标会失去机型自适应。
+1. **designFrame 的适用边界**：`designFrame(x,y,w,h)`（`Shared/DesignTokens.swift`）是设计稿坐标的裸 `.position()` 映射，**只允许出现在「按画布整页对齐」的骨架页**——现状仅 `DramaDetailView`（17 处）一个 SwiftUI 文件。**不要再往列表页/设置页/浏览页/我的页加 designFrame**：那些页面是流式布局（List/ScrollView/VStack + 常量 + 容器现算），混入绝对坐标会失去机型自适应。**竖屏播放卡片已改 UIKit**（2026-11-21，`player/PortraitPlayerCardView.swift`）：画布内一律用 `NSLayoutConstraint`（`pin(_:x:y:w:h:)` 把设计坐标翻成 leading/top/width/height），整块画布仍按 min 双轴 `CGAffineTransform` contain 缩放，**不要再给这张卡写裸 frame 摆放**。
 2. **三套缩放策略，新页面按内容性质对号入座**（不是偏好选择）：
    - **骨架画布页**（整页按画布对齐、内容纵向流可滚动）→ **width-scale**：`scale = geo.size.width / 390`，画布 `scaleEffect(scale, anchor: .topLeading)` + 外层 frame 补真实占位（范本 `DramaDetailView.swift:167-186`，含「scaleEffect 不改布局尺寸」注释）；纵向高度差异由 ScrollView 吸收。
-   - **整页设计页**（横纵都按画布整体呈现、不可滚动）→ **min 双轴**：`scale = min(w/390, h/840)`（范本 `DramaPlayerView.swift:88-92`，用户文件）；小屏整页等比缩小、UI 完整为先。
+   - **整页设计页**（横纵都按画布整体呈现、不可滚动）→ **min 双轴**：`scale = min(w/390, h/840)`（范本 `player/PortraitPlayerCardView.layoutSubviews`，UIKit：画布固定 390×840 + 居中约束 + `CGAffineTransform`）；小屏整页等比缩小、UI 完整为先。
    - **流式内容**（列表/网格/弹层）→ **容器现算**：`PosterGrid` `.flexible()`、`EpisodeGridMetrics.cell(availableWidth:)`、`GeometryReader` 现量；禁 `UIScreen.main`（既有约定）。
    - 全屏控制层沿用画布单位 × `sx`（`PlayerFullscreenControlsView.M.edge`），与 width-scale 同性质。
 3. **机型适配的验收 = 三机型快照，不靠推理**：布局相关改动（designFrame 数值、缩放策略、安全区处理）必须在**小屏（375pt 级，如 iPhone SE 或等效）/ 标准（iPhone 17 Pro 402×874）/ Max（iPhone 17 Pro Max）**三档模拟器各截关键态（详情页顶部+页底、播放页竖屏+全屏、下载页）。已实证安全区差异会咬人（下拉刷新阈值踩过灵动岛坑），这类问题只能跑出来看，模拟器命令见「模拟器视觉验收」节。**首跑已过（2026-11-16，全 PASS）**——SE 上播放页 0.79 缩放与详情页安全区从推理值变成了实证值；矩阵截图命令 `iOS/smoke/snapshot3.sh`。

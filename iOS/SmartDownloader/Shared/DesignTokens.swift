@@ -146,6 +146,9 @@ extension DWColor {
     static let overlayTrack     = Color(hex: "#E8E6DF")
     /// 横屏半透明圆角方钮底（画布 22:31 / 22:36：#8C9190 @ 0.42）
     static let overlayButton    = Color(hex: "#8C9190")
+    /// 右侧互动衬底的渐变墨（画布 2:207：横向 #0F1212 a0 → a0.52）。
+    /// 2026-11-21 从 `DramaPlayerView` 的两处裸 hex 提成 token（`DWUIColor.overlayActionScrim` 镜像）
+    static let overlayActionScrim = Color(hex: "#0F1212")
     /// 倍速抽屉底（画布 22:77 #1C1E1F）
     static let ratePanel        = Color(hex: "#1C1E1F")
     /// 倍速抽屉选项文字（画布 22:79 #E8E6DF）
@@ -174,7 +177,8 @@ extension DWColor {
 //     （同名同值），改色先改 DWColor 再同步这里，两处不同值 = 违反单源；
 //   ② UIKit 代码禁止再写裸 hex，一律 `DWUIColor.<token>`；
 //   ③ UIColor(hex:) 解析器全库唯一，就在下面这个 extension（全屏控制层那份
-//     私设拷贝已删）。DramaPlayerView 的 2 处裸 hex 属用户文件暂缓（待用户拍板）。
+//     私设拷贝已删）。竖屏卡片迁 UIKit 时，原 `DramaPlayerView` 的 2 处裸 hex 已提成
+//     `DWColor.overlayActionScrim`（2026-11-21）。
 
 extension UIColor {
     /// 唯一的 UIColor hex 解析器（与 Color(hex:) 同口径）
@@ -199,6 +203,10 @@ enum DWUIColor {
     static let overlayGold        = UIColor(hex: "#F5C451")
     /// 未播轨道（镜像 DWColor.overlayTrack）
     static let overlayTrack       = UIColor(hex: "#E8E6DF")
+    /// 选集胶囊底（镜像 DWColor.overlayChip）
+    static let overlayChip        = UIColor(hex: "#22262A")
+    /// 右侧互动衬底渐变墨（镜像 DWColor.overlayActionScrim）
+    static let overlayActionScrim = UIColor(hex: "#0F1212")
     /// 半透明圆角方钮底（画布 22:31 #8C9190 @0.42，镜像 DWColor.overlayButton）
     static let overlayButton      = UIColor(hex: "#8C9190")
     /// 倍速抽屉底（画布 22:77 #1C1E1F，镜像 DWColor.ratePanel）
@@ -220,6 +228,17 @@ enum DWUIColor {
     static let episodeCellStroke  = UIColor(hex: "#A05142")
     /// 抽屉压暗层（画布 22:75 #0B0C0E a0.28，镜像 DWColor.drawerDim）
     static let drawerDim          = UIColor(hex: "#0B0C0E")
+    /// 正文（镜像 DWColor.textBody）
+    static let textBody           = UIColor(hex: "#E2E2E8")
+    /// 弱提示（镜像 DWColor.textHint）
+    static let textHint           = UIColor(hex: "#9A9AA5")
+    /// 加载渐变三段（镜像 DWColor.videoTop / videoMid / videoBottom(=background)）
+    static let videoTop           = UIColor(hex: "#16101F")
+    static let videoMid           = UIColor(hex: "#2E1530")
+    static let videoBottom        = UIColor(hex: "#0A0A0F")
+    /// 加载态暖光（镜像 DWColor.glowCenter / glowEdge）
+    static let glowCenter         = UIColor(hex: "#F28C73")
+    static let glowEdge           = UIColor(hex: "#994073")
 }
 
 // MARK: - Design Tokens · 底部标签栏（画布 19:225 / 22:157）
@@ -261,6 +280,44 @@ enum DWFont {
         useBundledFonts
             ? .custom("Noto Serif SC", size: size).weight(weight)
             : .system(size: size, weight: weight, design: .serif)
+    }
+
+    // MARK: - UIKit 镜像（与上面三个一一对应，竖屏播放卡片等 UIKit 岛屿用）
+    //
+    // 字重映射只覆盖画布用到的档位（regular / medium / semibold / bold / heavy），
+    // 其余落到 .regular；字体族与 `useBundledFonts` 同一开关，改字体只改这里。
+
+    static func uiCN(_ size: CGFloat, _ weight: Font.Weight = .regular) -> UIFont {
+        useBundledFonts
+            ? UIFont(name: "Noto Sans SC", size: size) ?? .systemFont(ofSize: size, weight: uiWeight(weight))
+            : .systemFont(ofSize: size, weight: uiWeight(weight))
+    }
+
+    static func uiEN(_ size: CGFloat, _ weight: Font.Weight = .regular) -> UIFont {
+        useBundledFonts
+            ? UIFont(name: "Inter", size: size) ?? .systemFont(ofSize: size, weight: uiWeight(weight))
+            : .systemFont(ofSize: size, weight: uiWeight(weight))
+    }
+
+    static func uiSerif(_ size: CGFloat, _ weight: Font.Weight = .regular) -> UIFont {
+        let base = UIFont.systemFont(ofSize: size, weight: uiWeight(weight))
+        if useBundledFonts, let custom = UIFont(name: "Noto Serif SC", size: size) { return custom }
+        guard let descriptor = base.fontDescriptor.withDesign(.serif) else { return base }
+        return UIFont(descriptor: descriptor, size: size)
+    }
+
+    static func uiWeight(_ weight: Font.Weight) -> UIFont.Weight {
+        switch weight {
+        case .ultraLight: return .ultraLight
+        case .thin: return .thin
+        case .light: return .light
+        case .medium: return .medium
+        case .semibold: return .semibold
+        case .bold: return .bold
+        case .heavy: return .heavy
+        case .black: return .black
+        default: return .regular
+        }
     }
 }
 
