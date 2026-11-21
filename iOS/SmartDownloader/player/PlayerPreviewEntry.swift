@@ -37,6 +37,10 @@ enum PlayerPreviewFlags {
     /// `-playerIntroPreview`：注入一段长简介，验收竖屏剧名下的展开/收起
     static var introPreview: Bool { args.contains("-playerIntroPreview") }
 
+    /// `-playerRate 1.5`：启动 2s 后切到该倍速。模拟器点不了倍速面板，
+    /// 用它验收「顶栏倍速文案是否随倍速更新」（2026-11-21 用户实报竖屏不刷新）
+    static var rate: Double? { value(after: "-playerRate").flatMap(Double.init) }
+
     /// `-playerFullscreen`：进页后自动转横进全屏
     static var fullscreen: Bool { args.contains("-playerFullscreen") }
 

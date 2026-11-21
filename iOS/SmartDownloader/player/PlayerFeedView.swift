@@ -143,6 +143,12 @@ struct PlayerFeedView: View {
                     vm.playback.beginFastForward()
                 }
             }
+            if let rate = PlayerPreviewFlags.rate {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                    print("PLAYER_DBG [Preview] rate override → \(rate)×")
+                    vm.playback.setPlaybackRate(rate)
+                }
+            }
         }
         // 全屏必须等 isReady：enterFullscreen 内部会拦「未就绪 + 竖屏片源」
         .onReceive(vm.playback.$isReady.removeDuplicates()) { ready in
@@ -276,10 +282,10 @@ struct PlayerFeedView: View {
         } label: {
             HStack(spacing: 5) {
                 OverlayRateGlyph(size: 16, color: DWColor.overlayInk)
-                Text(vm.playback.playbackRate == 1.0 ? "倍速" : vm.playback.rateShortText)
-                    .font(DWFont.cn(12, .regular))
-                    .foregroundStyle(DWColor.overlayInk)
-                    .lineLimit(1)
+                // 倍速文案单独观察 playback：本页只观察 vm（feed 状态），
+                // 倍速存在 vm.playback（另一个 ObservableObject）上——直接读属性
+                // 不会随倍速刷新（2026-11-21 用户实报「选完倍速界面没更新」）
+                TopBarRateTitle(playback: vm.playback)
             }
             .frame(width: 54, height: 26)
             .contentShape(Rectangle())
@@ -341,5 +347,19 @@ struct PlayerFeedView: View {
                     .buttonStyle(.borderedProminent)
             }
         }
+    }
+}
+
+/// 顶栏倍速文案（默认档「倍速」，选过档位「1.5×」）。
+/// 单独观察 `DramaPlayerViewModel`：`PlayerFeedView` 只订阅 feed 状态，
+/// 不单独订阅时面板/全屏抽屉改倍速、回到竖屏后文案仍是旧档位。
+private struct TopBarRateTitle: View {
+    @ObservedObject var playback: DramaPlayerViewModel
+
+    var body: some View {
+        Text(playback.playbackRate == 1.0 ? "倍速" : playback.rateShortText)
+            .font(DWFont.cn(12, .regular))
+            .foregroundStyle(DWColor.overlayInk)
+            .lineLimit(1)
     }
 }

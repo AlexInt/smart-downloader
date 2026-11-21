@@ -259,6 +259,7 @@ cd iOS && xcodebuild -project SmartDownloader.xcodeproj -scheme SmartDownloader 
 | `-playerMoreMenu` | 配合 `-playerPreview`（竖屏）或 `-playerPreview -playerFullscreen`（横屏）：直接打开自定义「更多」popup |
 | `-playerFastForward` | 配合 `-playerPreview`（竖屏）或 `-playerPreview -playerFullscreen`（横屏）：直接进长按 2x 态，验提示胶囊 |
 | `-playerIntroPreview` | 配合 `-playerPreview`：注入长简介，验竖屏剧名下的展开/收起 |
+| `-playerRate 1.5` | 配合 `-playerPreview`：启动 2s 后切到该倍速，验顶栏倍速文案是否随倍速刷新 |
 | `-playerPaused` | 配合 `-playerPreview [-playerFullscreen]`：进页后立刻暂停，用于截「播放三角」那一态（默认片源在播 = 暂停双竖条） |
 | `-playerFreezePreview` | 配合 `-playerPreview -playerFullscreen`：进页 10s 后手动挂一次切集冻帧（6s 看门狗自动放掉）。模拟器切不了集，用它验证冻帧层在全屏容器里铺得对不对：间隔 2s 截两张、`diffimg` 比画面区应 0.000%（挂冻帧）/ 5%+（正常播放） |
 
