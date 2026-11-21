@@ -15,6 +15,8 @@ struct PlayerFeedView: View {
     @State private var showRatePanel = false
     /// 竖屏浮层：选集面板（先做简单版，画布完整版 19:62 留待后续）
     @State private var showEpisodePanel = false
+    /// 竖屏「更多」自定义 popup（2026-11-21）
+    @State private var showMoreMenu = false
 
     var body: some View {
         Group {
@@ -98,6 +100,13 @@ struct PlayerFeedView: View {
                 onClose: { showRatePanel = false }
             )
         }
+        .onReceive(vm.playback.$isFullscreen.removeDuplicates()) { full in
+            guard full else { return }
+            // 进全屏时收起竖屏所有浮层，避免返回竖屏后菜单还挂着
+            showMoreMenu = false
+            showRatePanel = false
+            showEpisodePanel = false
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             // 进后台是落库的关键时机之一（用户可能直接划掉 App，内存值不落盘就丢），
             // 同时记下播放意图：无 background audio 权限，进程挂起后播放器连接必断
@@ -122,6 +131,11 @@ struct PlayerFeedView: View {
             if let panel = PlayerPreviewFlags.verticalPanel {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
                     if panel == "rate" { showRatePanel = true } else { showEpisodePanel = true }
+                }
+            }
+            if PlayerPreviewFlags.moreMenu, !PlayerPreviewFlags.fullscreen {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    showMoreMenu = true
                 }
             }
         }
@@ -165,7 +179,50 @@ struct PlayerFeedView: View {
                 .designFrame(272, 68, 54, 26)
             moreButton
                 .designFrame(344, 72, 20, 20)
+
+            if showMoreMenu {
+                moreMenuLayer
+                    .zIndex(20)
+            }
         }
+    }
+
+    /// 竖屏「更多」：自定义锚定 popup（替代系统 Menu）。
+    private var moreMenuLayer: some View {
+        ZStack(alignment: .topLeading) {
+            Color.black.opacity(0.14)
+                .contentShape(Rectangle())
+                .onTapGesture { showMoreMenu = false }
+                .frame(width: DWLayout.designWidth, height: DWLayout.designHeight)
+
+            PlayerMoreMenu(items: moreMenuItems) { item in
+                showMoreMenu = false
+                item.action()
+            }
+            .designFrame(184, 100, PlayerMoreMenuStyle.width, 152, alignment: .topLeading)
+        }
+        .frame(width: DWLayout.designWidth, height: DWLayout.designHeight, alignment: .topLeading)
+    }
+
+    private var moreMenuItems: [PlayerMoreMenuItem] {
+        [
+            PlayerMoreMenuItem(id: "replay", title: "从头播放", icon: "arrow.counterclockwise") {
+                vm.playback.seek(fraction: 0)
+                print("PLAYER_DBG [CHECK] more menu → replay from start")
+            },
+            PlayerMoreMenuItem(id: "clean",
+                               title: vm.playback.isCleanScreen ? "退出清屏" : "清屏模式",
+                               icon: "rectangle.dashed") {
+                vm.playback.isCleanScreen.toggle()
+                print("PLAYER_DBG [CHECK] more menu → cleanScreen=\(vm.playback.isCleanScreen)")
+            },
+            PlayerMoreMenuItem(id: "mute",
+                               title: vm.playback.isMuted ? "取消静音" : "静音",
+                               icon: vm.playback.isMuted ? "speaker.slash" : "speaker") {
+                vm.playback.isMuted.toggle()
+                print("PLAYER_DBG [CHECK] more menu → muted=\(vm.playback.isMuted)")
+            },
+        ]
     }
 
     /// 顶部标题：剧集名 + 第n集（格式与全屏控制层 updateTitle 逐字一致，勿两处分叉）
@@ -214,28 +271,17 @@ struct PlayerFeedView: View {
     /// 更多（画布 2:99：20×20 三点）。清屏入口已在右下角常驻，这里收容「从头播放」
     /// 等补充操作；静音项与右下角静音钮同一状态源（vm.playback.isMuted）
     private var moreButton: some View {
-        Menu {
-            Button {
-                vm.playback.seek(fraction: 0)
-                print("PLAYER_DBG [CHECK] more menu → replay from start")
-            } label: {
-                Label("从头播放", systemImage: "arrow.counterclockwise")
-            }
-            Button {
-                vm.playback.isCleanScreen = true
-            } label: {
-                Label("清屏模式", systemImage: "rectangle.dashed")
-            }
-            Button {
-                vm.playback.isMuted.toggle()
-            } label: {
-                Label(vm.playback.isMuted ? "取消静音" : "静音", systemImage: vm.playback.isMuted ? "speaker.slash" : "speaker")
-            }
+        Button {
+            print("PLAYER_DBG [CHECK] more button tap → custom more menu")
+            showRatePanel = false
+            showEpisodePanel = false
+            showMoreMenu.toggle()
         } label: {
             OverlayMoreGlyph(size: CGSize(width: 20, height: 20), color: DWColor.overlayInk)
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
+        .buttonStyle(.plain)
         .accessibilityLabel("更多")
     }
 

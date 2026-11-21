@@ -2,7 +2,7 @@
 
 > 给接手的 AI 编码代理：**先读 `AGENTS.md`**（硬性禁止 + 架构/日志/网络/并发约定，最高优先级）。本文只讲「做到哪了 / 还剩什么 / 怎么验」。**实现细节与防回归约束在 AGENTS 与代码注释里，完整过程在 git 历史**，本文不重复每个 build 日志。
 > 
-> 最后更新：2026-11-21 · 全屏播放器 UI/手势对齐咪咕 + 音量手势设置与下载保留期配置已完成代码、待真机验证（见 §2 最新条）· 剧集页本剧下载管理已完成代码、待真机手势验证 · 文档已按代码全量校准（2026-11-21）· 此前 30 个验证点 82 处已全部销账（用户逐一确认通过）· `feat/drama-page-paper` 已合并至 `main`，后续修复直接在 `main` 上提交 · 基准提交见 `git log -1`
+> 最后更新：2026-11-21 · 全屏播放器 UI/手势对齐咪咕 + 音量手势设置与下载保留期配置已完成代码、待真机验证（见 §2 最新条）· 剧集页本剧下载管理 + 播放器「更多」自定义 popup 已完成代码、待真机手势验证 · 文档已按代码全量校准（2026-11-21）· 此前 30 个验证点 82 处已全部销账（用户逐一确认通过）· `feat/drama-page-paper` 已合并至 `main`，后续修复直接在 `main` 上提交 · 基准提交见 `git log -1`
 
 ## 1. 项目一览
 
@@ -41,6 +41,15 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 - **音频会话**：`PlaybackPlayerService.activateAudioSession(reason:)` 在装载实际集时设置并激活 `AVAudioSession.Category.playback` + `.moviePlayback`；解决此前未配置会话、沿用系统默认类别时静音拨片可能令视频无声的问题。`teardown()` 用 `.notifyOthersOnDeactivation` 释放会话并让其他音频恢复。
 - **诊断日志**：`PLAYER_DBG [Service] audioSession ACTIVE` 记录原因 / category / mode / 系统输出音量；失败会打 `[CHECK] audioSession ACTIVATE FAIL`。
 - 验证：iOS Simulator Debug 构建通过；模拟器不能代表 iPhone 静音拨片、扬声器/蓝牙路由与硬件输出，需真机确认。App 自身静音偏好仍独立有效（喇叭带斜杠时仍会静音）。
+
+### 已完成代码、待真机验证（2026-11-21：播放器「更多」自定义 popup）
+
+- **开源调研**：对比 aheze/Popovers、qusc/SwiftUI-Popover、exyte/AnchoredPopup、DYPopoverView、Sheeeeeeeeet、ChidoriMenu；均能实现，但项目零第三方依赖，且横屏菜单要挂进旋转容器，最终自写。
+- **竖屏**：`PlayerFeedView.moreButton` 从系统 `Menu` 改为普通 Button + `PlayerMoreMenu` overlay；卡片锚在三点下方，点空白关闭，项为从头播放/清屏/静音。
+- **横屏**：`PlayerFullscreenController.presentMoreMenu` 从 `UIAlertController` 改为 `PlayerMoreMenuView`（UIKit Auto Layout + UIStackView），挂在全屏控制层内随容器旋转；项为下一集/清屏/静音。**先 addSubview 再 install**，否则跨 source 约束无共同祖先会崩（首轮截图实证并已修）；teardown/退出会收掉菜单。
+- **共享样式** `PlayerMoreMenuStyle`：宽 188 / 行高 46 / r14 / 墨底 / 白描边 / overlayInk 文字，横竖屏同一套 metrics 与色值。
+- **调试**：新增 `-playerMoreMenu`（竖屏；配合 `-playerFullscreen` 验横屏）。
+- **验证**：Debug/Release 构建通过、Analyze 通过；竖屏 popup 截图（锚在三点下方）与横屏 popup 截图（旋转后卡片/文案方向正确）通过；实体机点按项、点外关闭、旋转中开菜单仍待回归。
 
 ### 已完成代码、待真机验证（2026-11-21：剧集页本剧下载管理）
 

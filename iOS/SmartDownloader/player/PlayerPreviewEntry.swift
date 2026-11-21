@@ -28,6 +28,9 @@ enum PlayerPreviewFlags {
     /// `-playerPanel rate|episode`：竖屏浮层定帧
     static var verticalPanel: String? { value(after: "-playerPanel") }
 
+    /// `-playerMoreMenu`：竖屏/全屏直接打开「更多」自定义 popup（模拟器点不了三点点）
+    static var moreMenu: Bool { args.contains("-playerMoreMenu") }
+
     /// `-playerFullscreen`：进页后自动转横进全屏
     static var fullscreen: Bool { args.contains("-playerFullscreen") }
 

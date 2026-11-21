@@ -560,6 +560,7 @@ iOS/
 │       ├── FullscreenDrawers.swift  #   全屏抽屉（选集/清晰度）
 │       ├── PlaybackFreezeFrame.swift#   切集冻帧（换集不黑闪）
 │       ├── PlayerOverlayGlyphs.swift#   播放页自绘图元库
+│       ├── PlayerMoreMenu.swift     #   横竖屏「更多」自定义 popup
 │       ├── PlayerPreviewEntry.swift #   Debug 定帧入口（#if DEBUG）
 │       └── DramaPlayerContainer.swift   # fullScreenCover 组装根
 ├── LaunchSplashView.swift          # 启动屏（Logo 淡入）

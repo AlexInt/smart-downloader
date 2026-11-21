@@ -254,6 +254,7 @@ cd iOS && xcodebuild -project SmartDownloader.xcodeproj -scheme SmartDownloader 
 | `-dramaAutoDeletePreview` | 配合 `-dramaPreview`：启动 1s 后自动执行删除本剧已下载（验证任务/目录/行为数据三处删除） |
 | `-downloadsSeries <剧名>` | 下载页启动即推入该剧详情（模拟器点不了海报卡；验证同集去重后「一集只有一行」） |
 | `-playerLocked` | 配合 `-playerPreview -playerFullscreen -playerPinControls`：进全屏后直接置锁定态，只剩解锁钮（看锁定视觉与控件收起） |
+| `-playerMoreMenu` | 配合 `-playerPreview`（竖屏）或 `-playerPreview -playerFullscreen`（横屏）：直接打开自定义「更多」popup |
 | `-playerPaused` | 配合 `-playerPreview [-playerFullscreen]`：进页后立刻暂停，用于截「播放三角」那一态（默认片源在播 = 暂停双竖条） |
 | `-playerFreezePreview` | 配合 `-playerPreview -playerFullscreen`：进页 10s 后手动挂一次切集冻帧（6s 看门狗自动放掉）。模拟器切不了集，用它验证冻帧层在全屏容器里铺得对不对：间隔 2s 截两张、`diffimg` 比画面区应 0.000%（挂冻帧）/ 5%+（正常播放） |
 

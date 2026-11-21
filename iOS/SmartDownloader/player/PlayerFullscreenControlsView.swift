@@ -871,6 +871,13 @@ final class PlayerFullscreenControlsView: UIView {
 
     // MARK: 动作
 
+    #if DEBUG
+    /// 样张定帧：模拟器点不了「更多」三点，直接走同一回调打开自定义 popup。
+    func debugOpenMoreMenu() {
+        onMore?(moreButton)
+    }
+    #endif
+
     @objc private func backTapped() {
         print("PLAYER_DBG [Fullscreen] back icon → exitFullscreen")
         onBack?()

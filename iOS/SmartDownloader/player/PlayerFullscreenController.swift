@@ -84,6 +84,8 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
     private unowned let surface: PlayerSurfaceUIView
     private var container: FullscreenPlayerView?
     private var controls: PlayerFullscreenControlsView?
+    /// 横屏「更多」自定义 popup（2026-11-21）
+    private var moreMenuView: PlayerMoreMenuView?
     /// 当前全屏旋转方向（+π/2 / -π/2）：进/出/转体动画与控制层安全区映射都要用
     private var rotationAngle: CGFloat = .pi / 2
     private var cancellables = Set<AnyCancellable>()
@@ -175,7 +177,8 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
             print("PLAYER_DBG [Fullscreen] teardown noop reason=neverEntered")
             return
         }
-        // 抽屉随容器一起销毁：先摘掉面板与缩小的视频矩形，避免 restoreVideoLayer 拿到被改的层
+        // 抽屉/更多菜单随容器一起销毁：先摘掉浮层，避免 restoreVideoLayer 拿到被改的层
+        dismissMoreMenu(animated: false)
         dismissDrawer(animated: false)
         restoreVideoLayer()
         container?.removeFromSuperview()
@@ -344,8 +347,8 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
             self?.playback.exitFullscreen()
         }
         // ── 新回调接线（画布 22:1 的更多 / 倍速 / 选集 / 下一集 / 清晰度）──
-        controls.onMore = { [weak self, weak controls] source in
-            self?.presentMoreMenu(from: source, anchorView: controls)
+        controls.onMore = { [weak self] source in
+            self?.presentMoreMenu(from: source)
         }
         controls.onRateTapped = { [weak self] in
             self?.presentDrawer(.rate)
@@ -388,6 +391,11 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
             self.flushPending()
             #if DEBUG
             self.previewApplyAfterEnter()
+            if PlayerPreviewFlags.moreMenu {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                    self.controls?.debugOpenMoreMenu()
+                }
+            }
             #endif
         })
         if playback.videoPixelSize.width > 0 {
@@ -410,6 +418,7 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
     private func performExit() {
         guard let container, let window = surface.window else {
             print("PLAYER_DBG [Fullscreen] exit FORCE CLEAN reason=noWindow hadContainer=\(container != nil)")
+            dismissMoreMenu(animated: false)
             dismissDrawer(animated: false)
             container?.removeFromSuperview()
             self.container = nil
@@ -700,33 +709,44 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
 
     // MARK: 更多菜单 / 下一集 / 提示
 
-    private func presentMoreMenu(from source: UIView, anchorView: UIView?) {
-        guard let host = controls ?? anchorView else { return }
-        let sheet = UIAlertController(title: nil, message: nil, preferredStyle: .actionSheet)
-        // 下一集：原底栏左侧位置已改为播放/暂停（用户 2026-11-15），功能移到这里不丢
-        sheet.addAction(UIAlertAction(title: "下一集", style: .default) { [weak self] _ in
-            print("PLAYER_DBG [Fullscreen] menu next episode")
-            self?.advanceToNextEpisode()
-        })
-        sheet.addAction(UIAlertAction(title: playback.isCleanScreen ? "退出清屏" : "清屏模式",
-                                      style: .default) { [weak self] _ in
-            self?.playback.isCleanScreen.toggle()
-            print("PLAYER_DBG [Fullscreen] menu cleanScreen=\(self?.playback.isCleanScreen ?? false)")
-        })
-        sheet.addAction(UIAlertAction(title: playback.isMuted ? "取消静音" : "静音",
-                                      style: .default) { [weak self] _ in
-            self?.playback.isMuted.toggle()
-            print("PLAYER_DBG [Fullscreen] menu muted=\(self?.playback.isMuted ?? false)")
-        })
-        sheet.addAction(UIAlertAction(title: "取消", style: .cancel))
-        // iPad / 横屏安全：popover 需要 sourceView，否则 iPad 上崩溃
-        if let pop = sheet.popoverPresentationController {
-            pop.sourceView = source
-            pop.sourceRect = source.bounds
-            pop.permittedArrowDirections = []
-        }
-        host.window?.rootViewController?.presentedTop().present(sheet, animated: true)
-        controls?.keepVisible()
+    private func presentMoreMenu(from source: UIView) {
+        guard let controls else { return }
+        dismissMoreMenu(animated: false)
+        let items: [PlayerMoreMenuItem] = [
+            PlayerMoreMenuItem(id: "next", title: "下一集", icon: "forward.end") { [weak self] in
+                print("PLAYER_DBG [Fullscreen] more menu next episode")
+                self?.advanceToNextEpisode()
+            },
+            PlayerMoreMenuItem(id: "clean",
+                               title: playback.isCleanScreen ? "退出清屏" : "清屏模式",
+                               icon: "rectangle.dashed") { [weak self] in
+                guard let self else { return }
+                self.playback.isCleanScreen.toggle()
+                print("PLAYER_DBG [Fullscreen] more menu cleanScreen=\(self.playback.isCleanScreen)")
+            },
+            PlayerMoreMenuItem(id: "mute",
+                               title: playback.isMuted ? "取消静音" : "静音",
+                               icon: playback.isMuted ? "speaker.slash" : "speaker") { [weak self] in
+                guard let self else { return }
+                self.playback.isMuted.toggle()
+                print("PLAYER_DBG [Fullscreen] more menu muted=\(self.playback.isMuted)")
+            },
+        ]
+        let menu = PlayerMoreMenuView(items: items,
+                                      source: source,
+                                      onDismiss: { [weak self] in self?.moreMenuView = nil })
+        controls.addSubview(menu)
+        menu.install(in: controls)
+        moreMenuView = menu
+        controls.keepVisible()
+        print("PLAYER_DBG [Fullscreen] more menu open items=\(items.count)")
+    }
+
+    private func dismissMoreMenu(animated: Bool) {
+        guard let menu = moreMenuView else { return }
+        moreMenuView = nil
+        menu.dismiss(animated: animated)
+        print("PLAYER_DBG [Fullscreen] more menu dismiss animated=\(animated)")
     }
 
     private func advanceToNextEpisode() {
