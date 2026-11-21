@@ -16,6 +16,8 @@ import SwiftUI
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var viewModel = SettingsViewModel()
+    /// 外观（跟随系统 / 浅色 / 深色）：写入即全局生效
+    @ObservedObject private var appearance = AppearanceStore.shared
 
     /// 「启动进入」选择面板（设计稿行尾是「›」，语义为推入选择页，用底部面板承接）
     @State private var showsLaunchPicker = false
@@ -25,6 +27,8 @@ struct SettingsView: View {
     @State private var showsRestoreConfirm = false
     /// 左缘右滑返回的跟手位移（系统手势在隐藏导航栏的页上不可靠，见 edgeBackGesture）
     @State private var edgeDragWidth: CGFloat = 0
+    /// 外观选择半屏
+    @State private var showsAppearancePicker = false
 
     var body: some View {
         ZStack {
@@ -45,6 +49,9 @@ struct SettingsView: View {
             if args.contains("-settingsRetentionSheet") {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showsRetentionPicker = true }
             }
+            if args.contains("-settingsAppearanceSheet") {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showsAppearancePicker = true }
+            }
         }
         #endif
         // 站点编辑器（新增/修改共用）
@@ -64,11 +71,26 @@ struct SettingsView: View {
         ScrollView {
             VStack(spacing: 0) {
                 launchGroup
+                appearanceGroup
                 dramaGroup
                 playerGroup
                 downloadGroup
                 quickLinkGroup
                 versionFooter
+                    .halfSheet(isPresented: $showsAppearancePicker,
+                               detents: [.height(300)],
+                               theme: .paper) {
+                        SettingsChoiceSheet(
+                            title: "外观",
+                            items: AppearanceMode.allCases,
+                            label: { $0.title },
+                            isSelected: { $0 == appearance.mode },
+                            onSelect: { mode in
+                                appearance.mode = mode
+                                showsAppearancePicker = false
+                            },
+                            onClose: { showsAppearancePicker = false })
+                    }
             }
             .padding(.horizontal, DWLayout.edge)
             .padding(.top, 6)          // 30:2 分组列表 padding top
@@ -154,6 +176,31 @@ struct SettingsView: View {
                     showsLaunchPicker = false
                 },
                 onClose: { showsLaunchPicker = false })
+        }
+    }
+
+    // MARK: - 分组 · 显示（外观）
+
+    private var appearanceGroup: some View {
+        SettingsGroup("显示", topPadding: 8) {
+            PaperRow(action: { showsAppearancePicker = true }) {
+                HStack(spacing: 0) {
+                    Text("外观")
+                        .font(DWFont.cn(14))
+                        .foregroundStyle(DWColor.paperInk)
+                    Spacer(minLength: 8)
+                    Text(appearance.mode.title)
+                        .font(DWFont.cn(13))
+                        .foregroundStyle(DWColor.paperInkSub)
+                    ChevronShape()
+                        .stroke(DWColor.paperLineIdle,
+                                style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                        .frame(width: 6, height: 12)
+                        .padding(.leading, 6)
+                }
+            }
+        } footnote: {
+            SettingsFootnote("「跟随系统」随 iPhone 的深浅色自动切换；播放页始终深色。")
         }
     }
 

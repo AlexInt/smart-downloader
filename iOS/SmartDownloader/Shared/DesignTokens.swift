@@ -62,49 +62,62 @@ enum DWColor {
 //
 // 与墨本轨（详情页/播放页的深底）并行的第二套视觉：「我的」页是域级浅色页，
 // 色值全部来自画布节点实读，勿凭目测调整。
+
+// MARK: - 纸本轨动态色（2026-11-21 深浅模式）
+//
+// 纸本页从「写死浅色」改为浅/深成对：跟随系统外观，App 层的
+// `.preferredColorScheme(AppearanceStore.mode.colorScheme)` 提供一个用户覆盖。
+// 规则：**纸本 token 必须成对**，以后新加纸本色也要给 dark 值；
+// 墨本轨（overlay*/rate*/episode*）与播放页不参与，始终是深色。
+private func dwDynamic(light: String, dark: String) -> Color {
+    Color(uiColor: UIColor { traits in
+        traits.userInterfaceStyle == .dark ? UIColor(hex: dark) : UIColor(hex: light)
+    })
+}
+
 extension DWColor {
     /// 宣纸底
-    static let paper         = Color(hex: "#F2F0EA")
+    static let paper = dwDynamic(light: "#F2F0EA", dark: "#14171A")
     /// 墨字（标题/选中态）
-    static let paperInk      = Color(hex: "#1C1E1F")
+    static let paperInk = dwDynamic(light: "#1C1E1F", dark: "#EDEAE2")
     /// 次级墨（未选中 tab / 进度文案）
-    static let paperInkSub   = Color(hex: "#8C9190")
+    static let paperInkSub = dwDynamic(light: "#8C9190", dark: "#9BA0A1")
     /// 图标与辅助操作文字（夜间/设置/筛选/编辑）
-    static let paperIcon     = Color(hex: "#5A5F60")
+    static let paperIcon = dwDynamic(light: "#5A5F60", dark: "#B3B8B8")
     /// 朱砂（选中短线 / 选中胶囊态语义色）
-    static let paperCinnabar = Color(hex: "#A05243")
+    static let paperCinnabar = dwDynamic(light: "#A05243", dark: "#C46F5D")
     /// 剧集更新提示金（纸本上比朱砂更醒目；不要与失败红混用）
-    static let paperGold     = Color(hex: "#B8892F")
+    static let paperGold = dwDynamic(light: "#B8892F", dark: "#D3A64B")
     /// 胶囊选中底
-    static let paperChipSel  = Color(hex: "#E2DED5")
+    static let paperChipSel = dwDynamic(light: "#E2DED5", dark: "#2A2E30")
     /// 胶囊未选底
-    static let paperChipIdle = Color(hex: "#EAE7DF")
+    static let paperChipIdle = dwDynamic(light: "#EAE7DF", dark: "#1E2224")
     /// 纸本轨栏底顶部的发丝分隔线（与白底网页交界处才不会糊成一片）
-    static let paperHairline = Color(hex: "#E0DBD1")
+    static let paperHairline = dwDynamic(light: "#E0DBD1", dark: "#2A2E2F")
     /// 导航栏下方分隔线（画布 24:67，比组间细线深一档）
-    static let paperDivider  = Color(hex: "#DDD9D0")
+    static let paperDivider = dwDynamic(light: "#DDD9D0", dark: "#2C3031")
     /// 分组之间的细线（画布 30:11 / 30:19）
-    static let paperRule     = Color(hex: "#E4E0D6")
+    static let paperRule = dwDynamic(light: "#E4E0D6", dark: "#262A2B")
     /// 最弱的一档线：行尾箭头（30:9）、未选圆圈、页脚版本号（30:37）
-    static let paperLineIdle = Color(hex: "#B9BCB9")
+    static let paperLineIdle = dwDynamic(light: "#B9BCB9", dark: "#4C5253")
     /// 开关关闭态轨道（画布 30:16）；开启态复用朱砂 `paperCinnabar`
-    static let paperSwitchOff = Color(hex: "#C9CCC9")
+    static let paperSwitchOff = dwDynamic(light: "#C9CCC9", dark: "#3B4142")
     /// 开关钮 / 勾选反白（画布 30:17）
-    static let paperKnob     = Color(hex: "#F7F5F0")
+    static let paperKnob = dwDynamic(light: "#F7F5F0", dark: "#EDEAE2")
 
     // 浏览页 / 下载页（画布 22:284 / 2:2）新增的四档
     /// 输入框与站点胶囊底（22:297 / 22:305，比纸底深一档的"纸面凹槽"）
-    static let paperField     = Color(hex: "#E7E4DE")
+    static let paperField = dwDynamic(light: "#E7E4DE", dark: "#1F2325")
     /// 输入框与站点胶囊描边（22:297 stroke #C2BFB8；画布给 0.8/0.9 不透明度，用时再压）
-    static let paperFieldLine = Color(hex: "#C2BFB8")
+    static let paperFieldLine = dwDynamic(light: "#C2BFB8", dark: "#3A4041")
     /// 网页内容区兜底底色（22:321，比纸底深一档）
-    static let paperCanvas    = Color(hex: "#EDEAE2")
+    static let paperCanvas = dwDynamic(light: "#EDEAE2", dark: "#1A1E20")
     /// 进度轨道 / 分段下的细线（2:37 / 2:45 / 19:303）
-    static let paperTrack     = Color(hex: "#C4C7C3")
+    static let paperTrack = dwDynamic(light: "#C4C7C3", dark: "#3A4041")
     /// 进度条已下载部分（2:46，比 shell 更沉的墨）
-    static let paperTrackFill = Color(hex: "#35393B")
+    static let paperTrackFill = dwDynamic(light: "#35393B", dark: "#E8E6DF")
     /// 最弱一档说明文字（22:326 占位说明 / 前进禁用态 22:331）
-    static let paperFaint     = Color(hex: "#A2A6AD")
+    static let paperFaint = dwDynamic(light: "#A2A6AD", dark: "#6E7476")
 
     // 剧集页海报占位（2026-11-14 纸本化）：纸本里没有紫色渐变可用，
     // 无封面时给一块"墨"——白剧名压在底部 scrim 上仍然立得住。

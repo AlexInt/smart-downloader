@@ -106,6 +106,11 @@ struct DramaDetailView: View {
     @ObservedObject var vm: DramaPageViewModel
     @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// App 的浅/深取值（来自根视图 preferredColorScheme 或系统）。
+    /// 本页会用 `.preferredColorScheme(statusBarScheme)` 单独控制状态栏文字色，
+    /// 那会把整页环境的 colorScheme 一起翻掉 —— 内容必须钉回 App 的取值，
+    /// 否则浅色下滚到海报顶部，纸面内容会莫名变深。
+    @Environment(\.colorScheme) private var appColorScheme
     /// 左缘右滑返回的跟手位移（系统 pop 手势在导航栏隐藏时失效，这里自己补）
     @State private var edgeDragWidth: CGFloat = 0
     /// 简介两行测量：文字实际渲染超过两行才允许出现「展开/收起」（用户拍板 2026-11-13）
@@ -284,6 +289,9 @@ struct DramaDetailView: View {
         }
         .ignoresSafeArea()
         .background(DWColor.paper.ignoresSafeArea())
+        // 内容固定用 App 的深浅（见 appColorScheme 注释）：只让 preferredColorScheme
+        // 去影响状态栏，不跟着把纸面色翻掉
+        .environment(\.colorScheme, appColorScheme)
         // 设计稿是沉浸式全屏，状态栏之上不叠系统导航栏；返回用屏内自带按钮
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
@@ -292,7 +300,8 @@ struct DramaDetailView: View {
         // 状态栏文字（用户 2026-11-15：剧集页要白色）：
         // 压在海报上时 .dark 让系统画白字；滚过海报、顶栏换纸底后必须翻回 .light，
         // 否则白字落在宣纸上直接消失。加载/错误态整页也是纸底（没有海报），同样用 .light。
-        // 色值全是字面量，跟随外观的只有系统状态栏。
+        // 注意：这只是「状态栏/系统控件」的偏好，页面内容的深浅由上面的
+        // `.environment(\.colorScheme, appColorScheme)` 钉住。
         .preferredColorScheme(statusBarScheme)
         // 本剧下载管理（2026-11-21）：从选集标题行「管理」进入，全剧集统一勾选。
         // 半屏呈现、标题/关闭、圆角、背景统一走 Components/HalfSheet。

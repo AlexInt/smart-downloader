@@ -31,6 +31,14 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
   ⑥ `DramaAPI.apiPost` 请求回调开头调 `finishTasksAndInvalidate()`，避免 ephemeral session 持有 delegate 到 App 退出。
 - 验证：Release build + analyze 通过；`coretest --library`（含新增 PARSE 断言）与 `deduptest` 5/5 全通过；畸形 BYTERANGE 最小复现退出码 133 → 0。
 
+### 已完成代码、待真机验证（2026-11-21：深浅模式）
+
+- **入口**：`AppearanceStore.mode`（跟随系统 / 浅色 / 深色，`Settings.appearance`）→ App 根 `preferredColorScheme`；设置页新增「显示 → 外观」，用统一 `HalfSheet` 选择。
+- **token**：纸本 20 个颜色改为 `dwDynamic(light:dark:)` 成对（纸底 #14171A、墨字 #EDEAE2、朱砂 #C46F5D、金 #D3A64B、胶囊 #1E2224/#2A2E30、细线 #262A2B…），墨本轨与播放页不变。
+- **剧集页**：保留 `preferredColorScheme(statusBarScheme)` 控状态栏，同时把内容环境 `.environment(\.colorScheme, appColorScheme)` 钉回 App 取值，避免浅色下滚到海报顶部纸面变深。
+- **启动**：`LaunchBackground` 补 dark 外观；`LaunchSplashView` 的一笔墨改模板着色（`paperInk`），深色下翻纸白。
+- **验证**：Debug/Release + Analyze 通过；模拟器深色下截了 下载空态 / 设置（含外观半屏）/ 剧集页，浅色回归截了设置页。
+
 ### 已完成代码、待真机验证（2026-11-21：设置返回 / 半屏统一 / 下载空态 / 剧集骨架屏）
 
 - **设置页右滑返回**：新增与剧集页同款 `edgeBackGesture`（30pt 内起手、横向主导、过 80pt 或预测 180pt 才退，跟手位移 ≤160），不再依赖 `swipeBackEnabled`（隐藏导航栏时系统手势不可靠）。

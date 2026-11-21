@@ -1,10 +1,10 @@
 <!-- 本文件初版逐字搬自 AGENTS.md（2026-11-16 拆分），此后随代码增量校准；是对应域的完整约束。改动该域代码前必读；主文档 AGENTS.md 只保留结论索引与承重规则。 -->
 
-# 纸本单轨视觉 · 完整约束（16 条）
+# 纸本视觉（浅/深双外观）· 完整约束（16 条）
 
-### 纸本单轨视觉（2026-11-14 起全 App 唯一视觉轨）
+### 纸本视觉（2026-11-14 起；2026-11-21 起支持深浅双外观）
 
-浏览（画布 `22:284`）/ 下载（`2:2` `19:272` `34:1`）/ 我的（`19:63`）/ 设置（`24:43`）/ 剧集详情（`22:163` `30:104`，2026-11-14）**五页都已是宣纸底纸本视觉**，全 App 视觉单轨化完成。深色墨本轨只残留在播放页。
+浏览（画布 `22:284`）/ 下载（`2:2` `19:272` `34:1`）/ 我的（`19:63`）/ 设置（`24:43`）/ 剧集详情（`22:163` `30:104`）**五页都是纸本视觉，浅色与深色各一套**（同一批 token 成对给出）。播放页仍是墨本深色、不随外观切换。
 
 1. **栏底恒为纸**：`MainTabBar` 已删掉 `forcePaper` 参数与 `@Environment(\.colorScheme)` 双轨判定。页面色值全是写死的十六进制，深色外观下照样是宣纸底，「深色外观压墨」只会造成一屏里深浅两截。**不要再加回双轨**，也不要在 Scene 层加 `preferredColorScheme(.light)`（`DramaDetailView` 与播放页会跟着变浅）。
 2. **纸底统一上提到 App 容器**（`App.swift`）：`.background(DWColor.paper.ignoresSafeArea())` 由容器先铺一次。页面允许把纸色写在 `.background(DWColor.paper.ignoresSafeArea())` 里（下载/我的/设置/剧集页现状如此），**但禁止把 `.ignoresSafeArea()` 直接挂在页面内容容器/根视图上**——那会连**顶部**安全区一起吃掉，根视图于是多拿一个状态栏高度、底边溢出到 tab bar 后面（浏览页底部工具条整行被盖，就是这么丢的）。
@@ -37,4 +37,13 @@
 - **剧集页首次加载 = 骨架屏，不是转圈**：`DramaDetailStates.loadingState` → `DramaDetailSkeleton`，按详情页区块顺序摆块（海报 → 剧名 → 副标 → 标签 → 两行简介 → 分节线 → 选集标题 → 6 列选集格 → 底部主按钮），块色 `paperChipSel`，整体呼吸 1.0 ↔ 0.72 / 0.9s 往复。只在 `vm.loading`（首载/切剧）出现，静默刷新不置 loading，不受影响。定帧参数 `-dramaSkeletonPreview`（配合 `-dramaPreview`）。
 - **设置页里的选择面板统一 `HalfSheet`**：启动进入、未播放视频保留期都用 `SettingsChoiceSheet`（标题左 / 关闭 X 右 / 纸底 / r20 / 52 行高 / 朱砂勾），**不要再用 `confirmationDialog` 或自绘标题的 sheet**。同层只挂一个 `.sheet`：站点编辑器挂主视图、启动选择挂导航栏、保留期挂 ScrollView，三棵子树互不抢占。
 - **设置页右滑返回用自绘左缘手势**：系统 `interactivePopGestureRecognizer` 在隐藏导航栏的页面上不可靠，改为与剧集页同一套 `edgeBackGesture`（30pt 内起手、横向主导 >1.2、过 80pt 或预测位移过 180pt 才退，跟手位移上限 160）。
+
+## 深浅模式（2026-11-21）
+
+- **单一入口**：`AppearanceStore.mode`（跟随系统 / 浅色 / 深色，`Settings.appearance` 持久化）→ App 根 `preferredColorScheme(mode.colorScheme)`。设置页「显示 → 外观」用统一 `HalfSheet` 选择。**页面里不要再各自设 `preferredColorScheme`**（唯一例外：剧集页的状态栏控制，见下）。
+- **token 成对**：纸本 20 个 token 在 `Shared/DesignTokens.swift` 用 `dwDynamic(light:dark:)` 成对声明（浅色值保持不变，深色值：#14171A 纸底 / #EDEAE2 墨字 / #C46F5D 朱砂 / #D3A64B 金 / #1E2224 · #2A2E30 胶囊 / #262A2B 细线 等）。**新加纸本色也必须给 dark 值**，不要再写 `Color(hex:)` 单值。
+- **播放页始终深色**：`overlay*` / `rate*` / `episode*` 是写死的墨本 token，不参与动态；播放页自绘背景与状态栏隐藏，不受外观影响。
+- **剧集页的状态栏例外**：为了「海报压顶栏时白字、滚过海报后黑字」，`DramaDetailView` 仍用自己的 `.preferredColorScheme(statusBarScheme)`，但它同时把**内容环境**钉回 App 的取值（`.environment(\.colorScheme, appColorScheme)`，`appColorScheme` 来自父环境），否则浅色下滚到顶部整页纸面会变深。
+- **启动屏**：`LaunchBackground` 颜色资源补了 dark 外观（#14171A）；`LaunchSplashView` 的「一笔墨」用 `.renderingMode(.template)` + `paperInk` 着色，深色下自动翻成纸白（只换色，不重画图形）。
+- **验收**：模拟器 `simctl ui booted appearance dark` 后截 下载空态 / 设置 / 剧集页 三张（已过）；浅色回归截设置页（已过）。`-settingsTab -settingsPreview -settingsAppearanceSheet` 可直接落到外观半屏。
 

@@ -106,11 +106,11 @@ View → ViewModel → Service → 系统能力 / Model
 
 8 个功能域：`Shared/`（跨域纯数据+设计系统）· `Drama/` · `Downloads/` · `Browser/` · `Settings/` · `Profile/` · `Infra/` · `player/`；`Components/` 是全局通用 UI；根目录只留 `App.swift` 与 `Info.plist`/`Media.xcassets`（两批迁移已完成，不要再往根目录新增 Swift 文件）。**每个域的完整文件清单、职责与边界 → 详见 `docs/agents/domains.md`（新增文件归域前必读）**。域内五层规则见下。
 
-### 纸本单轨视觉（2026-11-14 起全 App 唯一视觉轨）
+### 纸本视觉 + 深浅双外观（2026-11-21 起）
 
-浏览/下载/我的/设置/剧集详情五页已全部宣纸底纸本视觉，深色墨本轨只残留播放页。**16 条完整约束（图标画布还原与像素 diff 验收 / 几何常量 / DWColor token 纪律 / 下拉刷新三态 / 海报墨块 / PosterGrid 等）→ 详见 `docs/agents/paper-visual.md`（改任何视觉前必读）**。三条承重规则常驻：
+浏览/下载/我的/设置/剧集详情五页是**纸本视觉的浅色与深色两套**（同一套 token，浅/深成对）；播放页仍是墨本深色、不跟随外观。切换入口只有一个：`AppearanceStore.mode`（跟随系统 / 浅色 / 深色）→ App 根 `preferredColorScheme`。旧说法「深色墨本轨只残留播放页」已过时。**16 条完整约束（图标画布还原与像素 diff 验收 / 几何常量 / DWColor token 纪律 / 下拉刷新三态 / 海报墨块 / PosterGrid 等）→ 详见 `docs/agents/paper-visual.md`（改任何视觉前必读）**。三条承重规则常驻：
 
-1. **栏底恒为纸**：MainTabBar 无 `forcePaper`/`colorScheme` 双轨；页面色值全是写死的十六进制。不要再加回双轨，也不要在 Scene 层加 `preferredColorScheme(.light)`（会连带变浅播放页等墨本页面）。
+1. **栏底跟随纸 token**：`MainTabBar` 无 `forcePaper`/`colorScheme` 双轨；纸底色在 `DWColor` 里浅/深成对（`dwDynamic`），栏自动跟随。**外观只允许在 App 根下发一次 `preferredColorScheme(AppearanceStore.mode.colorScheme)`**，页面里不要再各自设（唯一例外：剧集页的状态栏控制，见 `paper-visual.md` 深浅模式一节）。不要写死 `preferredColorScheme(.light)`。
 2. **纸底统一上提到 App 容器**（App.swift 一次 `.background(DWColor.paper.ignoresSafeArea())`）；页面允许把纸色写在 `.background(DWColor.paper.ignoresSafeArea())` 里（下载/我的/设置/剧集页现状都这样），**但不要把 `.ignoresSafeArea()` 直接挂在页面内容容器/根视图上**——那会连**顶部**安全区一起吃掉，根视图多拿一个状态栏高度、底边溢出到 tab bar 后面（浏览页底部工具条曾整行被盖）。
 3. **【承重规则】`safeAreaInset` 的 62pt 不会传下来**：自定义 tab bar 走 App 层 safeAreaInset，系统只把它自带的 34pt 底部安全区算进内容区，栏本身 62pt 实高不传给任何页面。任何带底部内容的全屏页必须显式 `.safeAreaPadding(.bottom, MainTab.barReservedHeight)`（下载/我的/浏览三处已有，新增页面一律先加这句）。
 
@@ -237,6 +237,8 @@ cd iOS && xcodebuild -project SmartDownloader.xcodeproj -scheme SmartDownloader 
 | `-startEditMode` | 下载页直接进编辑模式 |
 | `-downloadsSortMenu` | 下载页「已下载」直接打开排序 popup（并自动落到已下载分段） |
 | `-settingsPreview` | 配置启动 tab 为「我的」时直接 push 设置页（纸本设置页机型快照验收，样张/定帧数据清理跳过） |
+| `-settingsTab` | 启动直接落到「我的」tab（模拟器点不了 tab bar；配合上面的设置页定帧参数） |
+| `-settingsLaunchSheet` / `-settingsRetentionSheet` / `-settingsAppearanceSheet` | 配合 `-settingsTab -settingsPreview`：启动 0.6s 后直接弹出对应选择半屏 |
 | `-autoTestDownload <URL>` | 启动即自动下载（真机蜂窝链路冒烟） |
 | `-perfLog` | Release 启用主线程卡顿探针（Debug 常开） |
 | `-dramaPreview` | 直接弹剧集页纸本样张（注入固定 30 集 + 推荐 + 档案，全程不联网） |

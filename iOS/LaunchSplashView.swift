@@ -18,10 +18,14 @@ struct LaunchSplashView: View {
             DWColor.paper.ignoresSafeArea()
 
             VStack(spacing: brandGap) {
+                // 一笔墨是单色墨稿（资产只有 #1C1E1F + alpha）：按纸本墨色模板渲染，
+                // 深色模式下才会翻成纸白；不重画图形，只换着色。
                 Image("LaunchLogo")
+                    .renderingMode(.template)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .frame(width: 120, height: 120)
+                    .foregroundStyle(DWColor.paperInk)
 
                 Text("观 影")
                     .font(DWFont.serif(34, .medium))

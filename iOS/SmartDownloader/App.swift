@@ -20,6 +20,8 @@ struct SmartDownloaderApp: App {
     @StateObject private var progressVM = PlaybackProgressViewModel()
     /// 启动落在哪个 tab 由设置页配置（`AppLaunchPreferences`），Service 内部默认「下载」；
     /// 浏览页必须保持 tag 最小（.browser = 0），它是保活容器的底层
+    /// 外观（跟随系统 / 浅色 / 深色）：只在这里下发一次，页面不各自设 preferredColorScheme
+    @StateObject private var appearance = AppearanceStore.shared
     @State private var selectedTab: MainTab = AppLaunchPreferences().launchTab
     /// 启动 splash：盖住冷启动（库扫描/本地服务预启），停留 1.2s 后淡出
     @State private var showSplash = true
@@ -139,6 +141,11 @@ struct SmartDownloaderApp: App {
                         .allowsHitTesting(false)
                 }
             }
+            // 深浅模式唯一入口：nil = 跟随系统。纸本色 token 已做成浅/深成对，
+            // 这里一下发，浏览/下载/我的/设置/剧集页全部跟随；播放页自己的深色是显式色值，不受影响。
+            // 剧集页例外：它为了「海报压顶栏时的白字状态栏」仍在自己页面里强制
+            // preferredColorScheme，并把内容环境的 colorScheme 钉回 App 的取值。
+            .preferredColorScheme(appearance.mode.colorScheme)
             .onChange(of: selectedTab) { old, new in
                 print("PERF_DBG tabSwitch \(old)->\(new) t=\(Self.uptimeMs())")
                 // 「我的」页离开时它会被 ZStack 销毁（if selectedTab == .settings），
@@ -164,6 +171,10 @@ struct SmartDownloaderApp: App {
                 let args = ProcessInfo.processInfo.arguments
                 if args.contains("-downloadsSortMenu") {
                     selectedTab = .downloads
+                }
+                // 深浅色/纸本页样张：直接落到「我的」（模拟器点不了 tab bar）
+                if args.contains("-settingsTab") {
+                    selectedTab = .settings
                 }
                 if !args.contains("-dramaPreview"), !args.contains("-playerPreview"),
                    !args.contains("-downloadsSeries"), !args.contains("-settingsPreview") {
