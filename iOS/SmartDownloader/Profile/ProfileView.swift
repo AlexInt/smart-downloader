@@ -58,6 +58,11 @@ struct ProfileView: View {
                 #if DEBUG
                 // 分类定帧（`-profilePreview 收藏`）：模拟器既点不了 tab 也滑不了分页
                 if let preview = Self.previewCategory { viewModel.category = preview }
+                // 设置页纸本验收：模拟器无法点击齿轮进入二级页，用 `-settingsPreview` 直接推入设置。
+                if ProcessInfo.processInfo.arguments.contains("-settingsPreview"), path.isEmpty {
+                    print("PROFILE_DBG preview settings → push SettingsView")
+                    path = [.settings]
+                }
                 #endif
             }
             .onChange(of: viewModel.category) { _, new in

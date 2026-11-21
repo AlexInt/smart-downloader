@@ -20,7 +20,7 @@ import AVFoundation
 // 未播轨道 #E8E6DF @0.30、当前点朱砂 #A05243。旧版横屏用的纯白 0.45/0.95 + 白点色温不一致
 // （2026-11-15 用户实报「全屏进度条颜色与竖屏不一致」）。
 //
-// 可见性 = 手动呼出（点按/进入全屏，3s 自动收起）或 scrubbing（seek 中常驻）。
+// 可见性 = 手动呼出（点按/进入全屏，5s 自动收起）或 scrubbing（seek 中常驻）。
 // insets 为容器本地坐标的安全区（由控制器按旋转方向从窗口安全区映射，避灵动岛）。
 
 // 全屏容器本地坐标的 UIColor hex 解析器已收口到 Shared/DesignTokens.swift 的
@@ -60,6 +60,9 @@ final class PlayerFullscreenControlsView: UIView {
     private let progressTrack = UIView()
     private let progressFill = UIView()
     private let progressDot = UIView()
+    /// 全屏控制层收起后的常驻细进度线（咪咕 ExtraBtmProgressView 同类提示）
+    private let miniProgressTrack = UIView()
+    private let miniProgressFill = UIView()
     private let totalTimeLabel = UILabel()
     // 点赞 / 收藏：只留图标（用户 2026-11-15：数字移除，本地只记状态不报数）
     private let likeButton = UIButton(type: .custom)
@@ -98,15 +101,19 @@ final class PlayerFullscreenControlsView: UIView {
     var localInsets: UIEdgeInsets = .zero {
         didSet { setNeedsLayout() }
     }
-    /// 手动呼出态（点按/进入全屏置位，3s 后收起）
+    /// 手动呼出态（点按/进入全屏置位，5s 后收起；咪咕默认边区控件约 5s）
     private var userVisible = false
     private var hideWork: DispatchWorkItem?
+    /// 咪咕同型反馈：全屏左/右竖滑调节时，顶栏从全不透明降到 0.4。
+    private var isAdjustmentGestureActive = false
     /// 当前播放进度（0…1），布局进度条与圆点用
     private var progress: CGFloat = 0
     /// 布局对账日志只打一次
     private var didLogLayout = false
     /// 可见性状态翻转才打日志（降噪）
     private var lastLoggedVisible: Bool?
+    /// 边缘滑入/滑出只在可见性切换时打一次输入值与目标方向，避免每次 layout 刷屏
+    private var lastMotionLoggedVisible: Bool?
 
     // MARK: 回调（由控制器接线）
 
@@ -261,6 +268,15 @@ final class PlayerFullscreenControlsView: UIView {
         previewBubble.isHidden = true
         previewBubble.isUserInteractionEnabled = false
         addSubview(previewBubble)
+
+        // 控件收起时的常驻细进度线：独立于控制栏；锁定态仍遵守「只显示解锁钮」
+        miniProgressTrack.backgroundColor = DWUIColor.overlayTrack.withAlphaComponent(0.30)
+        miniProgressTrack.isUserInteractionEnabled = false
+        miniProgressTrack.accessibilityElementsHidden = true
+        miniProgressTrack.alpha = 0
+        addSubview(miniProgressTrack)
+        miniProgressFill.backgroundColor = DWUIColor.overlayInk
+        miniProgressTrack.addSubview(miniProgressFill)
 
         // 亮度/音量指示浮层：黑 0.55 胶囊 + 白字，居中（独立 alpha 管理，
         // 不进 updateVisibility 的 controls 数组——控件收起时竖滑也要有反馈）
@@ -428,7 +444,7 @@ final class PlayerFullscreenControlsView: UIView {
 
     // MARK: 可见性
 
-    /// 点按/进入全屏呼出，3s 自动收起；seek 中强制可见。
+    /// 点按/进入全屏呼出，5s 自动收起；seek 中强制可见。
     /// 锁定态（画布 22:31）例外：只呼出「解锁」这一枚，否则锁了以后无法解开
     func showTransient() {
         userVisible = true
@@ -438,8 +454,18 @@ final class PlayerFullscreenControlsView: UIView {
             self?.updateVisibility(animated: true)
         }
         hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
         updateVisibility(animated: true)
+    }
+
+    /// 全屏播放区空白处单击 = 在「边缘控件全显」与「自动收起态」之间切换。
+    /// 播放/暂停只由独立的播放按钮控制，避免点屏幕既想收控件又意外暂停。
+    func toggleTransient() {
+        if isChromeVisible {
+            hideTransient()
+        } else {
+            showTransient()
+        }
     }
 
     /// 外部操作（打开抽屉/选中档位）后重新计时，别让控件在手势中途消失
@@ -461,13 +487,20 @@ final class PlayerFullscreenControlsView: UIView {
         updateVisibility(animated: true)
     }
 
+    /// 全屏竖滑亮度/音量期间让顶栏稍微透出画面，松手后恢复。
+    func setAdjustmentGestureActive(_ active: Bool) {
+        guard active != isAdjustmentGestureActive else { return }
+        isAdjustmentGestureActive = active
+        updateVisibility(animated: true)
+    }
+
     /// 锁定解锁状态（画布 22:31 锁图标：锁定后用实心锁+朱砂底提示，解开则回到半透明底）
     func updateLockAppearance(locked: Bool) {
         lockGlyph.isLocked = locked
     }
 
     /// 控制层此刻是否真的画在屏幕上（清屏态为 false）。
-    /// 容器点按靠它区分「第一次点按 = 呼出控件」与「控件已在 = 暂停/播放」（2026-11-15 用户拍板）。
+    /// 容器点按用它在「边缘控件呼出 / 收起」之间切换；播放状态由播放按钮单独控制。
     /// 与 `updateVisibility` 共用同一口径，别各写一份判断。
     var isChromeVisible: Bool {
         let locked = playback.isFullscreenLocked
@@ -476,13 +509,12 @@ final class PlayerFullscreenControlsView: UIView {
 
     private func updateVisibility(animated: Bool) {
         let locked = playback.isFullscreenLocked
-        // 锁定态：点按只呼出解锁钮，其余一律不显示（含压暗——锁屏看电影不该有控件噪点）
+        // 锁定态：只显示解锁钮，其余一律不显示（含压暗——锁屏看电影不该有控件噪点）
         let visible = isChromeVisible
         if visible != lastLoggedVisible {
             lastLoggedVisible = visible
             print("PLAYER_DBG [Fullscreen] controls visible=\(visible) user=\(userVisible) scrub=\(playback.isScrubbing) locked=\(locked)")
         }
-        let alpha: CGFloat = visible ? 1 : 0
         let normalControls: [UIView] = [
             backButton, titleLabel, moreButton,
             brightnessButton, playPauseButton,
@@ -491,24 +523,87 @@ final class PlayerFullscreenControlsView: UIView {
             rateButton, qualityButton, episodeButton,
             subtitleLabel, progressTrack, progressDot
         ]
-        var controls = normalControls
-        controls.append(volumeButton)
-        controls.append(lockButton)
         let apply = {
-            normalControls.forEach { $0.alpha = locked ? 0 : alpha }
-            // 锁定态呼出层只有解锁钮；未锁定则跟随正常可见性
-            self.volumeButton.alpha = locked ? 0 : alpha
-            self.lockButton.alpha = alpha
-            // 压暗不随控件淡出：画布把压暗当画面语言（全屏看电影时上下留暗是常态）
-            // 但清屏/锁定态应更克制——只在可见时给暗，避免整片灰
-            self.topScrimView.alpha = locked ? 0 : alpha
-            self.bottomScrimView.alpha = locked ? 0 : alpha
+            // 边缘栏与 Migu 一样按各自屏幕边缘位移；中央播放钮只做轻淡出。
+            normalControls.forEach { $0.alpha = locked ? 0 : 1 }
+            let topAlpha: CGFloat = locked ? 0 : (self.isAdjustmentGestureActive ? 0.4 : 1)
+            self.backButton.alpha = topAlpha
+            self.titleLabel.alpha = topAlpha
+            self.moreButton.alpha = topAlpha
+            self.playPauseButton.alpha = locked || !visible ? 0 : 1
+            self.volumeButton.alpha = locked ? 0 : 1
+            // 锁定态呼出层只有解锁钮。
+            self.lockButton.alpha = locked ? (visible ? 1 : 0) : 1
+            self.topScrimView.alpha = locked ? 0 : 1
+            self.bottomScrimView.alpha = locked ? 0 : 1
+            // 未锁定且控制栏收起时留细进度线；锁定态仍严格只留解锁钮。
+            self.miniProgressTrack.alpha = !locked && !visible ? 1 : 0
+            self.applyChromeMotion(visible: visible, geometry: self.currentGeometry())
         }
         if animated {
-            UIView.animate(withDuration: 0.2, animations: apply)
+            UIView.animate(withDuration: 0.3, delay: 0,
+                           options: [.curveEaseInOut, .beginFromCurrentState],
+                           animations: apply)
         } else {
             apply()
         }
+    }
+
+    private func currentGeometry() -> FullscreenLayoutGeometry {
+        FullscreenLayoutGeometry(containerSize: bounds.size,
+                                 localInsets: localInsets,
+                                 screenSize: window?.bounds.size ?? .zero)
+    }
+
+    /// 把各栏整体滑出各自的可见边界；布局用画布系数与屏幕可见带算位移，
+    /// 容器尺寸/安全区变化时仍能确保控件完整离屏，而不是只偏移一个写死距离。
+    private func applyChromeMotion(visible: Bool, geometry: FullscreenLayoutGeometry) {
+        if lastMotionLoggedVisible != visible {
+            lastMotionLoggedVisible = visible
+            print("PLAYER_DBG [Fullscreen] chromeMotion mode=\(visible ? "edgeIn" : "edgeOut") "
+                  + "duration=0.3 bounds=\(bounds) visibleY=\(geometry.visibleTop)...\(geometry.visibleBottom)")
+        }
+        let topGroup: [UIView] = [topScrimView, backButton, titleLabel, moreButton]
+        let bottomGroup: [UIView] = [
+            bottomScrimView, subtitleLabel, barPlayButton,
+            currentTimeLabel, totalTimeLabel, progressTrack, progressDot
+        ]
+        let leftGroup: [UIView] = [brightnessButton, likeButton, saveButton]
+        let rightGroup: [UIView] = [lockButton, volumeButton, rateButton, qualityButton, episodeButton]
+
+        func layoutRect(_ view: UIView) -> CGRect {
+            CGRect(x: view.center.x - view.bounds.width / 2,
+                   y: view.center.y - view.bounds.height / 2,
+                   width: view.bounds.width, height: view.bounds.height)
+        }
+        func union(_ views: [UIView]) -> CGRect {
+            views.reduce(CGRect.null) { $0.union(layoutRect($1)) }
+        }
+        func apply(_ views: [UIView], transform: CGAffineTransform) {
+            for view in views where view.transform != transform {
+                view.transform = transform
+            }
+        }
+        guard !visible else {
+            apply(topGroup + bottomGroup + leftGroup + rightGroup, transform: .identity)
+            playPauseButton.transform = .identity
+            return
+        }
+
+        let top = union(topGroup)
+        let bottom = union(bottomGroup)
+        let left = union(leftGroup)
+        let right = union(rightGroup)
+        let gap: CGFloat = 8
+        apply(topGroup, transform: CGAffineTransform(
+            translationX: 0, y: geometry.visibleTop - top.maxY - gap))
+        apply(bottomGroup, transform: CGAffineTransform(
+            translationX: 0, y: geometry.visibleBottom - bottom.minY + gap))
+        apply(leftGroup, transform: CGAffineTransform(
+            translationX: -left.maxX - gap, y: 0))
+        apply(rightGroup, transform: CGAffineTransform(
+            translationX: bounds.width - right.minX + gap, y: 0))
+        playPauseButton.transform = CGAffineTransform(scaleX: 0.88, y: 0.88)
     }
 
     // MARK: 布局（横屏本地坐标，frame 直排）
@@ -530,40 +625,40 @@ final class PlayerFullscreenControlsView: UIView {
         func Y(_ designY: CGFloat) -> CGFloat { geo.Y(designY) }
 
         // 压暗层
-        topScrimView.frame = CGRect(x: 0, y: 0, width: w, height: min(Y(96), bounds.height))
+        setLayoutFrame(CGRect(x: 0, y: 0, width: w, height: min(Y(96), bounds.height)), for: topScrimView)
         topScrim.frame = topScrimView.bounds
-        bottomScrimView.frame = CGRect(x: 0, y: Y(250), width: w, height: max(bounds.height - Y(250), 1))
+        setLayoutFrame(CGRect(x: 0, y: Y(250), width: w, height: max(bounds.height - Y(250), 1)), for: bottomScrimView)
         bottomScrim.frame = bottomScrimView.bounds
 
         // ── 顶栏 ──
         // 返回：18×20，左缘钉 X(edge)，命中区 44
-        backButton.frame = centered(at: CGPoint(x: X(M.edge) + 9, y: Y(M.topRowMidY)), size: 44)
+        setLayoutFrame(centered(at: CGPoint(x: X(M.edge) + 9, y: Y(M.topRowMidY)), size: 44), for: backButton)
         backGlyph.frame = CGRect(x: (44 - 18) / 2, y: (44 - 20) / 2, width: 18, height: 20)
         // 剧名与集数：左缘 122（返回墨迹右缘 + 6），右缘不撞更多按钮。
         // 字号由 13 提到 16（2026-11-15 用户实报「太小了」），高度随之放大并保持中心在顶栏中线
         let titleLeft = X(122)
         let titleRight = X(M.edgeRight - 20)
         let titleH = 22 * s
-        titleLabel.frame = CGRect(x: titleLeft, y: Y(M.topRowMidY) - titleH / 2,
-                                  width: max(titleRight - titleLeft, 40), height: titleH)
+        setLayoutFrame(CGRect(x: titleLeft, y: Y(M.topRowMidY) - titleH / 2,
+                              width: max(titleRight - titleLeft, 40), height: titleH), for: titleLabel)
         titleLabel.font = Self.serifFont(16 * s, weight: .medium)
         // 更多：16×20，**墨迹**右缘钉 X(edgeRight)（⋮ 圆点窄，盒子补 moreInkInset），命中区 44
-        moreButton.frame = centered(at: CGPoint(x: X(M.edgeRight + M.moreInkInset) - 8, y: Y(41)), size: 44)
+        setLayoutFrame(centered(at: CGPoint(x: X(M.edgeRight + M.moreInkInset) - 8, y: Y(41)), size: 44), for: moreButton)
         moreGlyph.frame = CGRect(x: (44 - 16) / 2, y: (44 - 20) / 2, width: 16, height: 20)
 
         // ── 中部 ──
         // 亮度：26×26，左缘钉 X(edge)，命中区 44
-        brightnessButton.frame = centered(at: CGPoint(x: X(M.edge) + 13, y: Y(193)), size: 44)
+        setLayoutFrame(centered(at: CGPoint(x: X(M.edge) + 13, y: Y(193)), size: 44), for: brightnessButton)
         brightnessGlyph.frame = CGRect(x: (44 - 26) / 2, y: (44 - 26) / 2, width: 26, height: 26)
         // 暂停/播放：画布 48×48 @(398,174)，命中区 48（本身够大，不再扩）
-        playPauseButton.frame = CGRect(x: X(398), y: Y(174), width: 48 * s, height: 48 * s)
+        setLayoutFrame(CGRect(x: X(398), y: Y(174), width: 48 * s, height: 48 * s), for: playPauseButton)
         playPauseGlyph.frame = CGRect(origin: .zero, size: playPauseButton.bounds.size)
         playPauseGlyph.glyphScale = s
         // 锁 / 音量：44×44，右缘钉 X(edgeRight)（画布 734+44=778 时右留白只有 66，和其他行不齐）
         let sideBox = 44 * s
-        lockButton.frame = CGRect(x: X(M.edgeRight) - sideBox, y: Y(118), width: sideBox, height: sideBox)
+        setLayoutFrame(CGRect(x: X(M.edgeRight) - sideBox, y: Y(118), width: sideBox, height: sideBox), for: lockButton)
         lockGlyph.frame = lockButton.bounds
-        volumeButton.frame = CGRect(x: X(M.edgeRight) - sideBox, y: Y(172), width: sideBox, height: sideBox)
+        setLayoutFrame(CGRect(x: X(M.edgeRight) - sideBox, y: Y(172), width: sideBox, height: sideBox), for: volumeButton)
         volumeGlyph.frame = volumeButton.bounds
         lockGlyph.glyphScale = s
         volumeGlyph.glyphScale = s
@@ -571,20 +666,20 @@ final class PlayerFullscreenControlsView: UIView {
 
         // 字幕：画布 184×33 @(326,330)，水平居中
         let subtitleW = min(184 * geo.sx, w - 40)
-        subtitleLabel.frame = CGRect(x: (w - subtitleW) / 2, y: Y(330), width: subtitleW, height: 33 * s)
+        setLayoutFrame(CGRect(x: (w - subtitleW) / 2, y: Y(330), width: subtitleW, height: 33 * s), for: subtitleLabel)
         subtitleLabel.font = Self.sansFont(23 * s, weight: .bold)
 
         // ── 底栏 ──
         // 播放/暂停：20×20，左缘钉 X(edge)（整行左端 = 左边距线），命中区 44
-        barPlayButton.frame = centered(at: CGPoint(x: X(M.edge) + 10, y: Y(320)), size: 44)
+        setLayoutFrame(centered(at: CGPoint(x: X(M.edge) + 10, y: Y(320)), size: 44), for: barPlayButton)
         let barGlyphRect = CGRect(x: (44 - 20) / 2, y: (44 - 20) / 2, width: 20, height: 20)
         barPlayPauseGlyph.frame = barGlyphRect
         barPlayPauseGlyph.glyphScale = s
         // 当前时间：右对齐，贴轨道左端 -timeGap（盒宽 70 以容 1:23:45）
         let timeW = 70 * geo.sx
         currentTimeLabel.textAlignment = .right
-        currentTimeLabel.frame = CGRect(x: X(M.trackLeading - M.timeGap) - timeW,
-                                        y: Y(311), width: timeW, height: 14 * s)
+        setLayoutFrame(CGRect(x: X(M.trackLeading - M.timeGap) - timeW,
+                              y: Y(311), width: timeW, height: 14 * s), for: currentTimeLabel)
         currentTimeLabel.font = Self.monoFont(11 * s)
         // 总时长：右对齐，墨迹右缘钉 X(edgeRight) —— 整行右端 = 右边距线。
         // 盒宽按时长文字实测宽度（00:24 与 1:23:45 不一样），这样轨道右端能恒留 timeGap
@@ -592,14 +687,14 @@ final class PlayerFullscreenControlsView: UIView {
         totalTimeLabel.textAlignment = .right
         let totalW = ceil(totalTimeLabel.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude,
                                                             height: 14 * s)).width)
-        totalTimeLabel.frame = CGRect(x: X(M.edgeRight) - totalW, y: Y(311),
-                                      width: totalW, height: 14 * s)
+        setLayoutFrame(CGRect(x: X(M.edgeRight) - totalW, y: Y(311),
+                              width: totalW, height: 14 * s), for: totalTimeLabel)
         // 进度轨道：左端 166，右端 = 时长墨迹左缘 - timeGap
         let trackX = X(M.trackLeading)
         let trackRight = X(M.edgeRight) - totalW - X(M.timeGap)
         let trackW = max(trackRight - trackX, 1)
         let trackH = max(2 * s, 2)
-        progressTrack.frame = CGRect(x: trackX, y: Y(M.trackY), width: trackW, height: trackH)
+        setLayoutFrame(CGRect(x: trackX, y: Y(M.trackY), width: trackW, height: trackH), for: progressTrack)
         progressTrack.layer.cornerRadius = trackH / 2
         // 拖动预览（2026-11-16 手势 A 档）：松手才 seek，拖动中填充/圆点先走到目标位
         let shownProgress = previewFraction ?? progress
@@ -608,10 +703,24 @@ final class PlayerFullscreenControlsView: UIView {
         progressFill.layer.cornerRadius = trackH / 2
         // 圆点 8×8：中心落在轨道中线上
         let dotSize = max(8 * s, 8)
-        progressDot.frame = CGRect(x: trackX + fillW - dotSize / 2,
-                                   y: Y(M.trackY) + trackH / 2 - dotSize / 2,
-                                   width: dotSize, height: dotSize)
+        setLayoutFrame(CGRect(x: trackX + fillW - dotSize / 2,
+                              y: Y(M.trackY) + trackH / 2 - dotSize / 2,
+                              width: dotSize, height: dotSize), for: progressDot)
         progressDot.layer.cornerRadius = dotSize / 2
+
+        // 控件收起时的细进度线：置于可见屏幕带底缘内侧，不与完整控制层的主轨重叠。
+        // 取当前真实播放进度（非 previewFraction），避免松手预览残影留在线上。
+        let miniX = X(M.edge)
+        let miniRight = X(M.edgeRight)
+        let miniH = max(2 * s, 2)
+        let miniY = geo.visibleBottom - max(localInsets.bottom, 6 * s) - miniH
+        setLayoutFrame(CGRect(x: miniX, y: miniY,
+                              width: max(miniRight - miniX, 1), height: miniH), for: miniProgressTrack)
+        miniProgressTrack.layer.cornerRadius = miniH / 2
+        miniProgressFill.frame = CGRect(x: 0, y: 0,
+                                        width: miniProgressTrack.bounds.width * min(max(progress, 0), 1),
+                                        height: miniH)
+        miniProgressFill.layer.cornerRadius = miniH / 2
 
         // 预览气泡：中心 x = 目标点在轨道上的位置（钳进屏幕带防出屏），
         // 底缘在时间行（Y(311)）上方 4pt；宽按文字实测 + 16 内边距
@@ -649,6 +758,10 @@ final class PlayerFullscreenControlsView: UIView {
         layoutTool(qualityButton, designX: 658, designW: 36, scale: s, X: X, Y: Y)
         layoutToolTrailing(episodeButton, scale: s, X: X, Y: Y)
 
+        // safe area / 横屏方向变化后重新计算边缘位移；日常进度 tick 下 transform 相同，
+        // applyChromeMotion 内的相等判断会避免每秒重启一次动画。
+        applyChromeMotion(visible: isChromeVisible, geometry: geo)
+
         // 一次性布局对账日志（排障用，按约定保留）
         if !didLogLayout {
             didLogLayout = true
@@ -657,6 +770,13 @@ final class PlayerFullscreenControlsView: UIView {
     }
 
     // MARK: 布局辅助
+
+    /// Use bounds+center rather than frame for edge-sliding views. UIView.frame is undefined
+    /// while transform != identity; progress updates relayout this view several times per second.
+    private func setLayoutFrame(_ frame: CGRect, for view: UIView) {
+        view.bounds = CGRect(origin: .zero, size: frame.size)
+        view.center = CGPoint(x: frame.midX, y: frame.midY)
+    }
 
     private func centered(at center: CGPoint, size: CGFloat) -> CGRect {
         CGRect(x: center.x - size / 2, y: center.y - size / 2, width: size, height: size)
@@ -672,8 +792,8 @@ final class PlayerFullscreenControlsView: UIView {
         let iconSize = 18 * glyphScale * s
         let pad = 5 * s
         let midY = Y(designMidY)
-        button.frame = CGRect(x: X(designX) - pad, y: midY - iconSize / 2 - pad,
-                              width: iconSize + pad * 2, height: iconSize + pad * 2)
+        setLayoutFrame(CGRect(x: X(designX) - pad, y: midY - iconSize / 2 - pad,
+                              width: iconSize + pad * 2, height: iconSize + pad * 2), for: button)
         glyph.frame = CGRect(x: pad, y: pad, width: iconSize, height: iconSize)
         glyph.glyphScale = s * glyphScale
     }
@@ -683,8 +803,8 @@ final class PlayerFullscreenControlsView: UIView {
                             X: (CGFloat) -> CGFloat, Y: (CGFloat) -> CGFloat) {
         let midY = Y(M.toolMidY)
         // 命中区 60×40，文字按画布原位
-        button.frame = CGRect(x: X(designX) - 12, y: midY - 20,
-                              width: max(designW * s, 24) + 24, height: 40)
+        setLayoutFrame(CGRect(x: X(designX) - 12, y: midY - 20,
+                              width: max(designW * s, 24) + 24, height: 40), for: button)
         button.titleLabel?.font = button.titleLabel?.font.withSize(12 * s)
     }
 
@@ -695,8 +815,8 @@ final class PlayerFullscreenControlsView: UIView {
         let textW = ceil(button.titleLabel?.intrinsicContentSize.width ?? 24 * s)
         let hitW = max(textW + 24, 44)
         button.contentHorizontalAlignment = .right
-        button.frame = CGRect(x: X(M.edgeRight) - hitW, y: Y(M.toolMidY) - 20,
-                              width: hitW, height: 40)
+        setLayoutFrame(CGRect(x: X(M.edgeRight) - hitW, y: Y(M.toolMidY) - 20,
+                              width: hitW, height: 40), for: button)
     }
 
     // MARK: 动作

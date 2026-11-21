@@ -17,6 +17,12 @@ struct PlayerPreferences {
         nonmutating set { defaults.set(newValue, forKey: Self.mutedKey) }
     }
 
+    /// 全屏右半区竖滑是否允许调系统音量。默认关闭（key 不存在时 bool 为 false）。
+    var isVolumeGestureEnabled: Bool {
+        get { defaults.bool(forKey: Self.volumeGestureEnabledKey) }
+        nonmutating set { defaults.set(newValue, forKey: Self.volumeGestureEnabledKey) }
+    }
+
     /// 清屏模式：隐藏界面信息只看画面
     var isCleanScreen: Bool {
         get { defaults.bool(forKey: Self.cleanScreenKey) }
@@ -41,6 +47,7 @@ struct PlayerPreferences {
     }
 
     private static let mutedKey = "DramaPlayer.muted"
+    private static let volumeGestureEnabledKey = "DramaPlayer.volumeGestureEnabled"
     private static let cleanScreenKey = "DramaPlayer.cleanScreen"
     private static let showRemainingTimeKey = "DramaPlayer.showRemainingTime"
     private static let playbackRateKey = "DramaPlayer.playbackRate"

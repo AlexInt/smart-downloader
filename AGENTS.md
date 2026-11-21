@@ -126,7 +126,7 @@ View → ViewModel → Service → 系统能力 / Model
 1. 上下滑资源调度唯一入口是 `PlaybackQueueService` → 详见 `docs/agents/conventions-player.md`
 2. 播放页用 UIKit 原生分页 → 详见 `docs/agents/conventions-player.md`
 3. 播放器采用单播放器常驻 + 滚动停稳防抖后切 item（ZFPlayer / 开源抖音实践），禁止每次滑动新建 AVPlayer → 详见 `docs/agents/conventions-player.md`
-4. 全屏 seekPan 全向 + 轴锁定：横向 = 相对 scrub（拖动位移/屏宽换算进度）**松手才 seek**（拖动中只挂预览），纵向 = 左亮度右音量（`PlayerBrightnessVolume`）；竖屏左缘 30pt 起手不 seek（保留 edgePan） → 详见 `docs/agents/conventions-player.md`
+4. 全屏 seekPan 全向 + 轴锁定：横向 = 相对 scrub（拖动位移/屏宽换算进度）**松手才 seek**（拖动中只挂预览），横向 6pt 锁轴；纵向 = 左亮度右音量，20pt 死区后按 Migu velocity 增量（亮度 `/8000`、音量 `/10000`），右侧音量由设置开关控制且默认关闭；竖屏左缘 30pt 起手不 seek（保留 edgePan） → 详见 `docs/agents/conventions-player.md`
 5. 所有持久化统一走 Service，ViewModel 里不得出现 `UserDefaults.standard` / `FileManager` → 详见 `docs/agents/conventions-data.md`
 6. 每一集自己的行为数据（点赞 / 收藏 / 进度）一律进 SQLite 的 `episode_actions` 表，不许散进 UserDefaults → 详见 `docs/agents/conventions-data.md`
 7. 建表与迁移只有一个入口 `Drama/DramaDatabase.swift` → 详见 `docs/agents/conventions-data.md`
@@ -224,6 +224,7 @@ cd iOS && xcodebuild -project SmartDownloader.xcodeproj -scheme SmartDownloader 
 |---|---|
 | `-startDownloadedPage` | 下载页直接落在「已下载」分段 |
 | `-startEditMode` | 下载页直接进编辑模式 |
+| `-settingsPreview` | 配置启动 tab 为「我的」时直接 push 设置页（纸本设置页机型快照验收，样张/定帧数据清理跳过） |
 | `-autoTestDownload <URL>` | 启动即自动下载（真机蜂窝链路冒烟） |
 | `-perfLog` | Release 启用主线程卡顿探针（Debug 常开） |
 | `-dramaPreview` | 直接弹剧集页纸本样张（注入固定 30 集 + 推荐 + 档案，全程不联网） |

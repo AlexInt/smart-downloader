@@ -126,6 +126,9 @@ final class DramaPlayerViewModel: ObservableObject {
             print("PLAYER_DBG [Playback] muted=\(isMuted) → persist + applyPlayer")
         }
     }
+    /// 全屏右半区竖滑调系统音量：设置页持久化，默认关闭。
+    /// 播放 VM 在创建时快照；播放器 fullScreenCover 打开期间不能同时进入设置页。
+    private(set) var isVolumeGestureEnabled = false
 
     /// 清屏模式：隐藏界面信息（信息区/进度/互动栏/字幕/上滑提示/压暗），只留视频与常驻控件
     @Published var isCleanScreen = false {
@@ -235,6 +238,7 @@ final class DramaPlayerViewModel: ObservableObject {
     init(playerService: PlaybackPlayerService) {
         self.playerService = playerService
         isMuted = preferences.isMuted
+        isVolumeGestureEnabled = preferences.isVolumeGestureEnabled
         isCleanScreen = preferences.isCleanScreen
         showRemainingTime = preferences.showRemainingTime
         // 恢复常驻倍速：直接写字段不走 didSet 之外的重活——init 阶段 player 还没 item，
@@ -265,7 +269,7 @@ final class DramaPlayerViewModel: ObservableObject {
                 self.onPlaybackEnded?()
             }
         }
-        print("PLAYER_DBG [Playback] VM init muted=\(isMuted) cleanScreen=\(isCleanScreen) remaining=\(showRemainingTime)")
+        print("PLAYER_DBG [Playback] VM init muted=\(isMuted) volumeGesture=\(isVolumeGestureEnabled) cleanScreen=\(isCleanScreen) remaining=\(showRemainingTime)")
     }
 
     /// 滚动停稳后才调用：单播放器常驻，切集只换 item。

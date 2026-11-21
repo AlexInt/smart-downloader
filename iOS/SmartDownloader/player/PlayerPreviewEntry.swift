@@ -34,7 +34,7 @@ enum PlayerPreviewFlags {
     /// `-playerDrawer rate|episodes`：全屏后自动展开右侧抽屉
     static var drawer: String? { value(after: "-playerDrawer") }
 
-    /// `-playerPinControls`：每 2s 重置一次控件显隐计时（否则 3s 后自动收起，截到空屏）
+    /// `-playerPinControls`：每 2s 重置一次控件显隐计时（否则 5s 后自动收起，截到空屏）
     static var pinControls: Bool { args.contains("-playerPinControls") }
 
     /// `-playerLocked`：全屏后直接置锁定态（只剩解锁钮），用于截锁定态视觉

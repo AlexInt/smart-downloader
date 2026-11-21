@@ -2,7 +2,8 @@ import Foundation
 
 // MARK: - 启动清理：很久没看且从没播过的已下载剧集（Service）
 //
-// 用户拍板 2026-11-20：15 天 + 从未播放的集在启动时自动移除，
+// 用户拍板 2026-11-20：超过配置期限 + 从未播放的集在启动时自动移除，
+// 默认期限 15 天，可在「我的 → 设置 → 下载管理」调整或关闭自动清理；
 // 以后要看用户会自己重新下载。删之前不弹确认。
 //
 // 口径（只看「剧名/第NN集/playlist.m3u8」两级结构）：
@@ -26,7 +27,11 @@ enum StaleDownloadService {
     }
 
     /// 扫描超过 olderThanDays 天、且从未有过任何观看/互动行为的已下载集
-    static func candidates(olderThanDays: Int = 15, now: Date = Date()) -> [Candidate] {
+    static func candidates(olderThanDays: Int, now: Date = Date()) -> [Candidate] {
+        guard olderThanDays > 0 else {
+            print("CACHE OK[cleanup] skip reason=disabled olderThan=\(olderThanDays)")
+            return []
+        }
         let fm = FileManager.default
         let root = DownloadEngine.downloadsDir
         guard let seriesDirs = try? fm.contentsOfDirectory(

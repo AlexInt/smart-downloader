@@ -160,13 +160,14 @@ struct SmartDownloaderApp: App {
                 Self.startStallProbeIfNeeded()
                 // 收藏更新检查（后台串行，不阻塞首屏；每次进 App 都查，样张模式跳过）
                 DramaUpdateChecker.shared.checkIfNeeded(reason: "launch")
-                // 启动清理：15 天 + 从未播放的已下载集自动移除（样张/定帧模式跳过，免得清掉样张）
+                // 启动清理：按设置的保留期限移除从未播放的已下载集（样张/定帧模式跳过）
                 let args = ProcessInfo.processInfo.arguments
                 if !args.contains("-dramaPreview"), !args.contains("-playerPreview"),
-                   !args.contains("-downloadsSeries") {
+                   !args.contains("-downloadsSeries"), !args.contains("-settingsPreview") {
                     let downloadManager = manager
                     DispatchQueue.global(qos: .utility).async {
-                        let stale = StaleDownloadService.candidates(olderThanDays: 15)
+                        let retentionDays = DownloadRetentionPreferences().days
+                        let stale = StaleDownloadService.candidates(olderThanDays: retentionDays)
                         DispatchQueue.main.async { downloadManager.removeStaleDownloads(stale) }
                     }
                 }

@@ -2,7 +2,8 @@ import SwiftUI
 
 /// 设置页（画布 24:43「设置页 · 纸本」，390×844）。
 ///
-/// 纸本轨的二级页：宣纸底 + 自绘导航栏（返回箭头 / 衬线标题 / 恢复默认）+ 三组设置。
+/// 纸本轨的二级页：宣纸底 + 自绘导航栏（返回箭头 / 衬线标题 / 恢复默认）+
+/// 启动 / 剧集页 / 播放器 / 下载管理 / 快捷站点设置组。
 /// 几何全部取自画布节点实读，间距是按设计稿逐行实测标定的（不是目测）：
 /// 导航栏 63 = padding 10 + 内容 43 + padding 10，分隔线 1；
 /// 组标行高 16、行 40、脚注行高 14（fs10 × 1.4）、组间 4、组间细线 1。
@@ -16,6 +17,8 @@ struct SettingsView: View {
 
     /// 「启动进入」选择面板（设计稿行尾是「›」，语义为推入选择页，用底部面板承接）
     @State private var showsLaunchPicker = false
+    /// 已下载视频的自动过期期限
+    @State private var showsRetentionPicker = false
     /// 恢复默认会清掉用户自建的站点，先确认
     @State private var showsRestoreConfirm = false
 
@@ -24,6 +27,8 @@ struct SettingsView: View {
             VStack(spacing: 0) {
                 launchGroup
                 dramaGroup
+                playerGroup
+                downloadGroup
                 quickLinkGroup
                 versionFooter
             }
@@ -43,7 +48,17 @@ struct SettingsView: View {
             Button("恢复默认", role: .destructive) { viewModel.restoreDefaults() }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("启动进入、剧集页开关与快捷站点都会回到出厂状态，自建的站点会被清掉。")
+            Text("启动进入、剧集页开关、播放器音量手势、视频保留期限与快捷站点都会回到默认状态；自建站点会被清掉。")
+        }
+        .confirmationDialog("已下载视频保留期限", isPresented: $showsRetentionPicker, titleVisibility: .visible) {
+            ForEach(SettingsViewModel.downloadRetentionOptions, id: \.self) { days in
+                Button(days == 0 ? "关闭自动清理" : "\(days) 天") {
+                    viewModel.downloadRetentionDays = days
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只清理超过期限且从未播放、未点赞或收藏的已下载集。")
         }
     }
 
@@ -147,6 +162,58 @@ struct SettingsView: View {
             }
         } footnote: {
             SettingsFootnote("关闭（默认）：点进剧集用原生剧集页。开启：浏览页内直接打开网页版剧集页（保留网页的播放/解锁能力），立即生效。")
+        }
+    }
+
+    // MARK: - 分组 · 播放器
+
+    private var playerGroup: some View {
+        SettingsGroup("播放器", topPadding: 10) {
+            PaperRow(action: nil) {
+                HStack(spacing: 0) {
+                    Text("全屏手势调节音量")
+                        .font(DWFont.cn(14))
+                        .foregroundStyle(DWColor.paperInk)
+                    Spacer(minLength: 8)
+                    Button {
+                        withAnimation(.easeOut(duration: 0.18)) {
+                            viewModel.volumeGestureEnabled.toggle()
+                        }
+                    } label: {
+                        PaperSwitch(isOn: viewModel.volumeGestureEnabled)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("全屏手势调节音量")
+                    .accessibilityValue(viewModel.volumeGestureEnabled ? "开启" : "关闭")
+                }
+            }
+        } footnote: {
+            SettingsFootnote("默认关闭。开启后，全屏右半屏竖滑可调系统音量；播放器静音时仍不响应。左半屏亮度手势不受影响。")
+        }
+    }
+
+    // MARK: - 分组 · 下载管理
+
+    private var downloadGroup: some View {
+        SettingsGroup("下载管理", topPadding: 10) {
+            PaperRow(action: { showsRetentionPicker = true }) {
+                HStack(spacing: 0) {
+                    Text("未播放视频保留期")
+                        .font(DWFont.cn(14))
+                        .foregroundStyle(DWColor.paperInk)
+                    Spacer(minLength: 8)
+                    Text(viewModel.downloadRetentionLabel)
+                        .font(DWFont.cn(13))
+                        .foregroundStyle(DWColor.paperInkSub)
+                    ChevronShape()
+                        .stroke(DWColor.paperLineIdle,
+                                style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+                        .frame(width: 6, height: 12)
+                        .padding(.leading, 6)
+                }
+            }
+        } footnote: {
+            SettingsFootnote("启动时自动清理超期且从未播放、未点赞或收藏的已下载集；选“关闭”则保留全部。")
         }
     }
 

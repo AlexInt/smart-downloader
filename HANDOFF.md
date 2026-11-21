@@ -2,7 +2,7 @@
 
 > 给接手的 AI 编码代理：**先读 `AGENTS.md`**（硬性禁止 + 架构/日志/网络/并发约定，最高优先级）。本文只讲「做到哪了 / 还剩什么 / 怎么验」。**实现细节与防回归约束在 AGENTS 与代码注释里，完整过程在 git 历史**，本文不重复每个 build 日志。
 > 
-> 最后更新：2026-11-20 · 收藏更新提示（启动批量检查 + 红点）已完成代码、待真机验证（见 §2 首条）· 此前 30 个验证点 82 处已全部销账（用户逐一确认通过）· `feat/drama-page-paper` 已合并至 `main`，后续修复直接在 `main` 上提交 · 基准提交见 `git log -1`
+> 最后更新：2026-11-21 · 全屏播放器 UI/手势对齐咪咕 + 音量手势设置与下载保留期配置已完成代码、待真机验证（见 §2 最新条）· 此前 30 个验证点 82 处已全部销账（用户逐一确认通过）· `feat/drama-page-paper` 已合并至 `main`，后续修复直接在 `main` 上提交 · 基准提交见 `git log -1`
 
 ## 1. 项目一览
 
@@ -34,7 +34,7 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 ### 已完成代码、待真机验证（2026-11-20：更新红边 + 旧集自动清理）
 
 - **收藏更新提示改红边**：`PosterCardModel.showsUpdateBorder` 替换 `showsUpdateDot`，整卡描边从 0.5pt `paperRule` 换成 1.5pt `paperCinnabar` 朱砂细边；封面角红点移除。纸本单轨 token 不变，模拟器定帧截图已确认外观。
-- **启动清理旧集**：新增 `Downloads/StaleDownloadService.swift`，后台扫描「落盘超过 15 天 + 从未播放（无进度、未点赞/收藏）」的已下载集；主线程由 `DownloadManager.removeStaleDownloads` 调既有 `deleteTasks(ids:)` 一次删文件 / 任务 / 行为数据。样张参数（`-dramaPreview` / `-playerPreview` / `-downloadsSeries`）跳过。冒烟：20 天未播集候选 1，落一次播放进度后候选 0。
+- **启动清理旧集**：新增 `Downloads/StaleDownloadService.swift`，后台扫描「超过设置保留期 + 从未播放（无进度、未点赞/收藏）」的已下载集（默认 15 天，可在设置调整或关闭）；主线程由 `DownloadManager.removeStaleDownloads` 调既有 `deleteTasks(ids:)` 一次删文件 / 任务 / 行为数据。样张参数（`-dramaPreview` / `-playerPreview` / `-downloadsSeries`）跳过。冒烟：20 天未播集候选 1，落一次播放进度后候选 0。
 
 ### 已完成代码、待真机验证（2026-11-21：播放器无声修复）
 
@@ -42,9 +42,16 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 - **诊断日志**：`PLAYER_DBG [Service] audioSession ACTIVE` 记录原因 / category / mode / 系统输出音量；失败会打 `[CHECK] audioSession ACTIVATE FAIL`。
 - 验证：iOS Simulator Debug 构建通过；模拟器不能代表 iPhone 静音拨片、扬声器/蓝牙路由与硬件输出，需真机确认。App 自身静音偏好仍独立有效（喇叭带斜杠时仍会静音）。
 
+### 已完成代码、待真机验证（2026-11-21：全屏播放器 UI/手势 + 设置配置）
+
+- **全屏控件**：顶栏/底栏/左栏/右栏按各自屏幕边缘位移显隐，0.3s easeInOut；空白区单击在显/隐间切换，不再改变播放状态（播放/暂停只由播放按钮负责）；呼出 5s 自动收起；未锁定收起态保留 2pt 细进度线，锁定态仍只显示解锁钮。
+- **亮度/音量竖滑**：按 Migu velocity 增量（亮度 `/8000`、音量 `/10000`），竖直方向 20pt 死区；按起手左右侧锁定；竖滑时顶栏 alpha=0.4。横向 seek 保持原 6pt 轴锁与松手 seek。
+- **设置**：新增「全屏手势调节音量」开关，默认关闭；新增「未播放视频保留期」15/30/60/90 天及关闭选项。恢复默认会重置音量手势为关、保留期为 15 天。
+- **验证**：Debug build 通过；PlayerPreferences/DownloadRetentionPreferences 最小测试确认默认 `false / 15` 且持久化读写通过；iPhone 17 Pro Simulator 播放器样张可见态/收起态已检查（播放器画面朝向受 App 锁竖屏与 simulator 姿态限制，需实体横向握持回归）；全屏音量需在设置打开后才响应。设置页三机型快照与实体机手势仍待验证。
+
 ### 文档产出（2026-11-20）
 
-- `docs/ios-player-comparison.html`：咪咕视频短视频播放器（`Pods/MGSquare` + `MGPublicUI` 分页 + `MGPlayerSDK` 头文件）与本项目 `player/` 的只读对比，覆盖架构/分页/播放器持有/手势/全屏/清晰度/数据/日志/取舍，并附逐条源码行号索引；第 13 章含 UI 显隐与手势时序，以及差异是否值得改的逐项判断。分页容器、预加载条数与去重短路均回源码二次核对。当前只给出建议，未改播放器代码、未自动排期。
+- `docs/ios-player-comparison.html`：咪咕视频短视频播放器（`Pods/MGSquare` + `MGPublicUI` 分页 + `MGPlayerSDK` 头文件）与本项目 `player/` 的只读对比，覆盖架构/分页/播放器持有/手势/全屏/清晰度/数据/日志/取舍，并附逐条源码行号索引；第 13 章含 UI 显隐与手势时序，以及差异是否值得改的逐项判断。分页容器、预加载条数与去重短路均回源码二次核对。报告本身只做事实对照；对应的播放器/设置改动见 §2「2026-11-21：全屏播放器 UI/手势 + 设置配置」。
 
 ### 已完成代码、待真机验证（2026-11-20：收藏更新提示）
 
@@ -52,7 +59,7 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
   - 数据：`DramaDatabase` v4 新增 `drama_update_state`（`baseline_sort` = 用户已确认集号、`latest_sort` = 线上集号、`checked_at` / `fail_count`）；红点 = `latest > baseline` 现算，不落列。逻辑在 `Drama/DramaUpdateStore.swift`（读写）+ `Drama/DramaUpdateChecker.swift`（编排）。
   - 时机：`App.swift` 冷启动 `onAppear` + `scenePhase == .active`，**每次进 App / 回前台都查**，靠 `running` 在飞标志吸收冷启动双触发，单轮最多 30 部、串行 + 200~500ms 抖动；单剧失败 6/24/72h 退避，连续两次连接层失败中止本轮；样张模式（`-dramaPreview` / `-playerPreview`）零网络。
   - 边界：**只查收藏**；**只读不写 `drama_cache`**（批量接口偶发半截集列表，走 `saveInfo` 会删掉本地已下载集）；已完结剧跳过（沿用追更口径）。
-  - 「已读」：进剧集页（缓存展示 / revalidate 成功 / 手动刷新成功）与点收藏时抬 `baseline`；取消收藏删状态行；`ProfileViewModel` 收藏分类批量读状态，`PosterCardModel.showsUpdateDot` 在封面右上角画朱砂点（纸白描边）。
+  - 「已读」：进剧集页（缓存展示 / revalidate 成功 / 手动刷新成功）与点收藏时抬 `baseline`；取消收藏删状态行；`ProfileViewModel` 收藏分类批量读状态，`PosterCardModel.showsUpdateBorder` 在卡片外沿画朱砂细边。
   - 验收锚点：`PLAYER_DBG [Update]` 全链路日志（round begin / request / success / failure / backoff / abort / round end / acknowledge）；红点出现与进页消失需真机（要真实站点收藏）。
 
 ### 已完成代码、待真机验证（2026-11-16 本批：审查第一批 + 手势 A 档）

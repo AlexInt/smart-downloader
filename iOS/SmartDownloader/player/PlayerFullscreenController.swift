@@ -101,10 +101,14 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
     private var seekChangedRejectLogged = false
     /// 静音期间音量手势的拒绝日志同样每次手势只打一条（同降噪口径）
     private var mutedVolumeSkipLogged = false
-    /// 本手势的轴向锁定（2026-11-16 手势 A 档）：首个 ≥6pt 主导方向定轴，
-    /// 全程不换——横向 = seek 预览，纵向 = 左半亮度 / 右半音量。
-    /// nil = 还没定（起手 <6pt 的微动）
+    private var disabledVolumeGestureSkipLogged = false
+    /// 本手势的轴向锁定（2026-11-16 A 档；2026-11-21 竖滑阈值参考 Migu）：
+    /// 横向候选 ≥6pt 可锁；纵向候选必须过 20pt 死区才锁，全程不换。
+    /// 横向 = seek 预览，纵向 = 左半亮度 / 右半音量；nil = 方向/阈值尚未满足。
     private var panAxisLocked: PanAxis?
+    /// 竖滑沿用咪咕语义：按触摸起点决定左亮度 / 右音量，整次手势不换边。
+    private var panStartPoint: CGPoint?
+    private var panVerticalSideLeft: Bool?
     enum PanAxis: String { case horizontal, vertical }
     /// 当前打开的右侧抽屉（画布 22:72 倍速 / 22:73 选集，同时只允许一个）
     private(set) var openDrawer: FullscreenDrawerKind?
@@ -375,7 +379,7 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
             self.isAnimating = false
             print("PLAYER_DBG [Fullscreen] enter done")
             self.controls?.alpha = 1
-            self.controls?.showTransient()   // 进入全屏后呼出控制层，3s 自动收起
+            self.controls?.showTransient()   // 进入全屏后呼出控制层，5s 自动收起
             self.flushPending()
             #if DEBUG
             self.previewApplyAfterEnter()
@@ -873,22 +877,14 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
             print("PLAYER_DBG [CHECK] fullscreen TAP SKIP reason=seekGestureActive")
             return
         }
-        // 锁定态（画布 22:31）：点按只做一件事——呼出解锁钮。不暂停、不切换控件层
-        if playback.isFullscreenLocked {
-            print("PLAYER_DBG [CHECK] fullscreen TAP locked → reveal unlock only")
-            controls?.showTransient()
-            return
-        }
-        // 清屏态（控件全收起）：第一下点按只呼出控件，不暂停/播放。
-        // 否则「想点一下调出控件」会把正看着的片子停掉 —— 2026-11-15 用户实报。
-        if controls?.isChromeVisible != true {
-            print("PLAYER_DBG [CHECK] fullscreen TAP chrome=hidden → reveal controls only")
-            controls?.showTransient()
-            return
-        }
-        print("PLAYER_DBG [CHECK] fullscreen TAP chrome=visible → togglePlayback")
-        playback.togglePlayback()
-        controls?.showTransient()
+        // 全屏空白播放区单击只切控制层显隐：
+        // - 隐藏 → 呼出（包含锁定态只呼出解锁钮）
+        // - 显示 → 收起（咪咕播放器同一语义）
+        // 播放/暂停由独立的大按钮与底栏按钮控制，不让「想收控件」意外暂停视频。
+        let visible = controls?.isChromeVisible == true
+        print("PLAYER_DBG [CHECK] fullscreen TAP locked=\(playback.isFullscreenLocked) "
+              + "chrome=\(visible) → \(visible ? "hideControls" : "showControls")")
+        controls?.toggleTransient()
     }
 
     @objc private func handleLongPress(_ long: UILongPressGestureRecognizer) {
@@ -919,18 +915,33 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
         switch pan.state {
         case .began:
             scrubBaseFraction = playback.progress
+            panStartPoint = pan.location(in: view)
+            panVerticalSideLeft = nil
             seekChangedRejectLogged = false
             mutedVolumeSkipLogged = false
+            disabledVolumeGestureSkipLogged = false
+            controls?.setAdjustmentGestureActive(false)
             panAxisLocked = nil            // 每次手势重新锁轴（首个 ≥6pt 主导方向定轴）
             playback.beginSeekGesture()
             print("PLAYER_DBG [CHECK] fullscreen seekPan began scrubBase=\(String(format: "%.2f", scrubBaseFraction ?? 0))")
         case .changed:
             let t = pan.translation(in: view)
-            // 轴锁定（2026-11-16 手势 A 档）：首个 ≥6pt 的主导方向定轴，全程不换——
-            // 行业做法；不锁的话 seek 拖动稍微带点纵向就窜到亮度/音量，来回横跳
+            // 轴锁定：横向候选 6pt 即可锁（保留既有 seek 灵敏度）；纵向候选还要满足
+            // Migu 同型的 20pt 死区，避免轻微手抖先锁成亮度/音量。
             if panAxisLocked == nil {
                 guard abs(t.x) > 6 || abs(t.y) > 6 else { return }
-                panAxisLocked = abs(t.x) >= abs(t.y) ? .horizontal : .vertical
+                let candidate: PanAxis = abs(t.x) >= abs(t.y) ? .horizontal : .vertical
+                // 横向 seek 保留 6pt 灵敏起手；竖滑等到咪咕的 20pt 死区外再锁轴，
+                // 避免起手的微小纵向抖动抢走后续真正的横向 seek。
+                if candidate == .vertical, abs(t.y) < 20 { return }
+                panAxisLocked = candidate
+                if candidate == .vertical {
+                    let startX = panStartPoint?.x ?? pan.location(in: view).x
+                    panVerticalSideLeft = startX < view.bounds.width / 2
+                    print("PLAYER_DBG [CHECK] fullscreen adjust sideLocked=\(panVerticalSideLeft == true ? "brightness" : "volume") "
+                          + "startX=\(Int(startX)) threshold=20")
+                    controls?.setAdjustmentGestureActive(true)
+                }
                 print("PLAYER_DBG [CHECK] fullscreen seekPan axis=\(panAxisLocked!.rawValue) tx=\(Int(t.x)) ty=\(Int(t.y))")
             }
             switch panAxisLocked! {
@@ -945,20 +956,28 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
                 // 2x 先起独占本次触摸（与 seek 同一条仲裁哲学）：按住 2x 期间的纵向
                 // 漂移不得调亮度/音量，否则「长按看片 + 手漂」会悄悄改系统亮度
                 guard !playback.isFastForwarding else { return }
-                // 左半亮度 / 右半音量：本地 x 即视频横轴（持横屏用户的左右），
-                // 锁轴那一刻定边，手势中途不换（防跨中线时亮度音量突然互换）
-                let sideLeft = pan.location(in: view).x < view.bounds.width / 2
+                // 侧别在方向锁定时按触摸起点定好，后续跨过中线也不换亮度/音量。
+                guard let sideLeft = panVerticalSideLeft else {
+                    print("PLAYER_DBG [CHECK] fullscreen adjust SKIP reason=sideNotLocked t=\(t)")
+                    return
+                }
                 let window = view.window
-                let total = max(view.bounds.height, 1)
+                let velocityY = pan.velocity(in: view).y
                 if sideLeft {
                     let current = PlayerBrightnessVolume.shared.brightness(in: window)
-                    let target = min(max(current - t.y / total, 0), 1)   // 上滑增亮、下滑减亮
+                    let target = min(max(current - velocityY / 8_000, 0), 1)
                     PlayerBrightnessVolume.shared.setBrightness(target, in: window)
                     controls?.showAdjustFeedback("亮度 \(Int(target * 100))%")
                 } else {
-                    // 静音时不响应音量手势（2026-11-16 用户拍板）：系统音量变了也听不到，
-                    // 浮层刷新一个「听不见的值」反而困惑——先解除静音（静音钮/更多菜单）再调；
-                    // 同一条手势内只打一条拒绝日志
+                    guard playback.isVolumeGestureEnabled else {
+                        if !disabledVolumeGestureSkipLogged {
+                            disabledVolumeGestureSkipLogged = true
+                            print("PLAYER_DBG [CHECK] fullscreen volume SKIP reason=settingDisabled")
+                        }
+                        return
+                    }
+                    // 保留用户 2026-11-16 的静音约定：播放器静音时，调系统音量听不到，
+                    // 所以不移动音量、不显示一个无效的音量反馈。
                     guard !playback.isMuted else {
                         if !mutedVolumeSkipLogged {
                             mutedVolumeSkipLogged = true
@@ -967,16 +986,20 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
                         return
                     }
                     let current = CGFloat(PlayerBrightnessVolume.shared.volume)
-                    let target = min(max(current - t.y / total, 0), 1)   // 上滑增音、下滑减音
+                    let target = min(max(current - velocityY / 10_000, 0), 1)
                     PlayerBrightnessVolume.shared.setVolume(Float(target))
                     controls?.showAdjustFeedback("音量 \(Int(target * 100))%")
                 }
-                print("PLAYER_DBG [CHECK] fullscreen adjust side=\(sideLeft ? "brightness" : "volume") ty=\(Int(t.y))")
+                print("PLAYER_DBG [CHECK] fullscreen adjust side=\(sideLeft ? "brightness" : "volume") "
+                      + "velocityY=\(Int(velocityY))")
             }
         case .ended, .cancelled, .failed:
             let wasEnded = pan.state == .ended
             scrubBaseFraction = nil
             panAxisLocked = nil
+            panStartPoint = nil
+            panVerticalSideLeft = nil
+            controls?.setAdjustmentGestureActive(false)
             // .ended 提交暂存目标（seek 落稳后 flush）；打断路径只丢弃不 seek
             if wasEnded {
                 playback.commitScrubThenEndGesture()
@@ -1022,7 +1045,7 @@ extension PlayerFullscreenController {
         if PlayerPreviewFlags.pinControls {
             controls?.showTransient()
             previewPinTimer?.invalidate()
-            // 3s 自动收起会截到空屏：每 2s 重置一次计时
+            // 5s 自动收起会截到空屏：每 2s 重置一次计时
             previewPinTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
                 self?.controls?.showTransient()
             }
