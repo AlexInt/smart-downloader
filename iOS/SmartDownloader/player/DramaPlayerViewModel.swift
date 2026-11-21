@@ -304,6 +304,9 @@ final class DramaPlayerViewModel: ObservableObject {
             completion?()
             return
         }
+        // 必须在 AVPlayer 开始播放前设为 .playback：
+        // 系统默认 soloAmbient 会跟随静音拨片，表现为画面正常但所有集都无声。
+        playerService.activateAudioSession(reason: "load sort=\(episode.sort) muted=\(isMuted)")
         ensureObserver()
 
         currentEpisode = episode

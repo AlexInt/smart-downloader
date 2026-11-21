@@ -36,6 +36,12 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 - **收藏更新提示改红边**：`PosterCardModel.showsUpdateBorder` 替换 `showsUpdateDot`，整卡描边从 0.5pt `paperRule` 换成 1.5pt `paperCinnabar` 朱砂细边；封面角红点移除。纸本单轨 token 不变，模拟器定帧截图已确认外观。
 - **启动清理旧集**：新增 `Downloads/StaleDownloadService.swift`，后台扫描「落盘超过 15 天 + 从未播放（无进度、未点赞/收藏）」的已下载集；主线程由 `DownloadManager.removeStaleDownloads` 调既有 `deleteTasks(ids:)` 一次删文件 / 任务 / 行为数据。样张参数（`-dramaPreview` / `-playerPreview` / `-downloadsSeries`）跳过。冒烟：20 天未播集候选 1，落一次播放进度后候选 0。
 
+### 已完成代码、待真机验证（2026-11-21：播放器无声修复）
+
+- **音频会话**：`PlaybackPlayerService.activateAudioSession(reason:)` 在装载实际集时设置并激活 `AVAudioSession.Category.playback` + `.moviePlayback`；解决此前未配置会话、沿用系统默认类别时静音拨片可能令视频无声的问题。`teardown()` 用 `.notifyOthersOnDeactivation` 释放会话并让其他音频恢复。
+- **诊断日志**：`PLAYER_DBG [Service] audioSession ACTIVE` 记录原因 / category / mode / 系统输出音量；失败会打 `[CHECK] audioSession ACTIVATE FAIL`。
+- 验证：iOS Simulator Debug 构建通过；模拟器不能代表 iPhone 静音拨片、扬声器/蓝牙路由与硬件输出，需真机确认。App 自身静音偏好仍独立有效（喇叭带斜杠时仍会静音）。
+
 ### 文档产出（2026-11-20）
 
 - `docs/ios-player-comparison.html`：咪咕视频短视频播放器（`Pods/MGSquare` + `MGPublicUI` 分页 + `MGPlayerSDK` 头文件）与本项目 `player/` 的只读对比，覆盖架构/分页/播放器持有/手势/全屏/清晰度/数据/日志/取舍，并附逐条源码行号索引；第 13 章为 UI 显隐、进度条动画与手势时序专题。分页容器、预加载条数与去重短路均回源码二次核对。仅事实对照，改进候选需逐项拍板。

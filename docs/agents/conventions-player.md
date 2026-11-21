@@ -12,7 +12,7 @@
 | --------------------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `PlaybackModels.swift` / `DramaEpisode.swift` | Model     | 纯数据：`PlayableEpisode` / `ImmersivePlaybackRequest`、卡片展示模型                                                                                                                                                      |
 | `PlaybackQueueService.swift`                  | Service   | **上下滑资源调度唯一入口**：全剧集数三来源、槽位、history 回溯栈、`resolveNext/resolvePrevious`（推荐算法接入点）、`neighbors(of:)`                                                                                                                 |
-| `PlaybackPlayerService.swift`                 | Service   | 唯一常驻 `AVPlayer`、`makeItem`（预热池 HIT/MISS）、`preload`/`clear`/`teardown`                                                                                                                                          |
+| `PlaybackPlayerService.swift`                 | Service   | 唯一常驻 `AVPlayer`、`makeItem`（预热池 HIT/MISS）、`preload`/`clear`/`teardown`；装载集时激活 `AVAudioSession(.playback, .moviePlayback)`（不受静音拨片影响），播放页 teardown 时以 `.notifyOthersOnDeactivation` 释放音频会话 |
 | `PlayerPreferences.swift`                     | Service   | 静音/清屏/**剩余时间显示**持久化（UserDefaults 封装）；点赞/收藏已迁 `EpisodeActionsStore`（SQLite）                                                                                                                                     |
 | `PlayerGesturePolicy.swift`                   | Service   | 仅剩 scrub 灵敏度纯函数（命中带已废）                                                                                                                                                                                         |
 | `PlaybackProgressTracker.swift`               | Service   | 进度落库与续播：1Hz 攒内存 + 关键时机 flush，播完/接近片尾从头播                                                                                                                                                                        |
@@ -70,5 +70,4 @@
    - 验收不能靠手指（模拟器点不了）：`-dramaPreview -dramaRingPreview active` 看「选中 + 42/100 白弧」、`-dramaRingPreview done` 看「选中 + 已下载白闭环」。
 
 ## 播放页两条有意取舍（2026-11-13 用户拍板，搬自 HANDOFF §4.9）
-
 

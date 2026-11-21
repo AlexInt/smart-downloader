@@ -21,6 +21,23 @@ final class PlaybackPlayerService {
         player.automaticallyWaitsToMinimizeStalling = true
     }
 
+    /// 视频播放使用独立的 playback 音频会话，不受 iPhone 静音拨片影响。
+    /// 之前没有设置 AVAudioSession，沿用系统默认 soloAmbient 类别；静音拨片打开时，
+    /// AVPlayer 画面照播但所有视频都无声。每次装载实际集时激活，避免 App 刚启动就抢音频。
+    func activateAudioSession(reason: String) {
+        let session = AVAudioSession.sharedInstance()
+        do {
+            try session.setCategory(.playback, mode: .moviePlayback)
+            try session.setActive(true)
+            print("PLAYER_DBG [Service] audioSession ACTIVE reason=\(reason) "
+                  + "category=\(session.category.rawValue) mode=\(session.mode.rawValue) "
+                  + "outputVolume=\(session.outputVolume)")
+        } catch {
+            print("PLAYER_DBG [CHECK] audioSession ACTIVATE FAIL reason=\(reason) "
+                  + "error=\(error.localizedDescription)")
+        }
+    }
+
     /// 本地 HLS 回环地址 → AVPlayerItem；未下载或本地服务未启动时回调 nil。
     /// 命中预热池 → 用已解析过清单的资产直接构建 item（秒开路径）。
     /// forceFresh = true 跳过预热池（前后台恢复 / 失败重试用：池里的资产可能指向已被
@@ -109,6 +126,14 @@ final class PlaybackPlayerService {
         let count = preloadedAssets.count
         preloadedAssets.removeAll()
         print("PLAYER_DBG [Service] teardown evictedAssets=\(count)")
+        do {
+            try AVAudioSession.sharedInstance().setActive(
+                false, options: .notifyOthersOnDeactivation)
+            print("PLAYER_DBG [Service] audioSession DEACTIVATED reason=playerTeardown")
+        } catch {
+            print("PLAYER_DBG [Service] audioSession DEACTIVATE FAIL "
+                  + "error=\(error.localizedDescription)")
+        }
         print("PERF_DBG exit t=\(PERF.ms()) phase=serviceTeardownDone")
     }
 
