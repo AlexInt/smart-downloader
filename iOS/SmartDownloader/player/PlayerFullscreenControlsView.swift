@@ -569,12 +569,16 @@ final class PlayerFullscreenControlsView: UIView {
                   + "duration=0.3 bounds=\(bounds) visibleY=\(geometry.visibleTop)...\(geometry.visibleBottom)")
         }
         let topGroup: [UIView] = [topScrimView, backButton, titleLabel, moreButton]
+        // 底栏是「进度行 + 互动/工具行」一整块：点赞、收藏、倍速、清晰度、选集
+        // 与进度条/时间同排，必须一起向下收起。它们不是左右侧栏——左右侧栏只有
+        // 亮度（左）与锁定/音量（右），否则视觉上会横着滑走，跟底栏脱节。
         let bottomGroup: [UIView] = [
             bottomScrimView, subtitleLabel, barPlayButton,
-            currentTimeLabel, totalTimeLabel, progressTrack, progressDot
+            currentTimeLabel, totalTimeLabel, progressTrack, progressDot,
+            likeButton, saveButton, rateButton, qualityButton, episodeButton
         ]
-        let leftGroup: [UIView] = [brightnessButton, likeButton, saveButton]
-        let rightGroup: [UIView] = [lockButton, volumeButton, rateButton, qualityButton, episodeButton]
+        let leftGroup: [UIView] = [brightnessButton]
+        let rightGroup: [UIView] = [lockButton, volumeButton]
 
         func layoutRect(_ view: UIView) -> CGRect {
             CGRect(x: view.center.x - view.bounds.width / 2,
