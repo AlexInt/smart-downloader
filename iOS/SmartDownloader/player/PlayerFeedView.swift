@@ -149,6 +149,11 @@ struct PlayerFeedView: View {
                     vm.playback.setPlaybackRate(rate)
                 }
             }
+            if let fraction = PlayerPreviewFlags.scrubPreview {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                    vm.playback.debugPinScrubPreview(fraction: fraction)
+                }
+            }
         }
         // 全屏必须等 isReady：enterFullscreen 内部会拦「未就绪 + 竖屏片源」
         .onReceive(vm.playback.$isReady.removeDuplicates()) { ready in

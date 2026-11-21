@@ -82,6 +82,9 @@ final class PlayerFullscreenControlsView: UIView {
     private var previewFraction: Double?
     /// 目标时间气泡：悬在轨道目标点上方（与竖屏 DramaPlayerView 同型）
     private let previewBubble = UILabel()
+    /// 拖动预览缩略图（2026-11-21）：与竖屏同一套 ScrubThumbnailService
+    private let previewThumb = UIImageView()
+    private var previewThumbWork: DispatchWorkItem?
     /// 竖滑调亮度/音量 + 亮度按钮的反馈浮层（墨色胶囊，独立于控件显隐——
     /// 控件收起时竖滑调节也要有反馈）
     private let adjustPill = UIView()
@@ -273,6 +276,15 @@ final class PlayerFullscreenControlsView: UIView {
         previewBubble.isUserInteractionEnabled = false
         addSubview(previewBubble)
 
+        previewThumb.contentMode = .scaleAspectFill
+        previewThumb.clipsToBounds = true
+        previewThumb.layer.cornerRadius = 4
+        previewThumb.layer.borderWidth = 0.5
+        previewThumb.layer.borderColor = UIColor.white.withAlphaComponent(0.22).cgColor
+        previewThumb.isHidden = true
+        previewThumb.isUserInteractionEnabled = false
+        addSubview(previewThumb)
+
         // 控件收起时的常驻细进度线：独立于控制栏；锁定态仍遵守「只显示解锁钮」
         miniProgressTrack.backgroundColor = DWUIColor.overlayTrack.withAlphaComponent(0.30)
         miniProgressTrack.isUserInteractionEnabled = false
@@ -458,10 +470,26 @@ final class PlayerFullscreenControlsView: UIView {
                 guard let self else { return }
                 self.previewFraction = value < 0 ? nil : value
                 self.previewBubble.isHidden = value < 0
-                self.setNeedsLayout()
+                self.previewThumbWork?.cancel()
                 if value < 0 {
+                    self.previewThumb.isHidden = true
+                    ScrubThumbnailService.shared.cancelPending()
                     print("PLAYER_DBG [Fullscreen] scrubPreview cleared")
+                } else if let source = self.playback.scrubThumbnailSource {
+                    let work = DispatchWorkItem { [weak self] in
+                        ScrubThumbnailService.shared.request(identity: source.identity,
+                                                             url: source.url,
+                                                             time: source.duration * value) { image in
+                            guard let self, let image else { return }
+                            self.previewThumb.image = image
+                            self.previewThumb.isHidden = self.previewFraction == nil
+                            self.setNeedsLayout()
+                        }
+                    }
+                    self.previewThumbWork = work
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: work)
                 }
+                self.setNeedsLayout()
             }
             .store(in: &cancellables)
         playback.$scrubPreviewText
@@ -780,10 +808,22 @@ final class PlayerFullscreenControlsView: UIView {
             let bubbleH = 22 * s
             let centerX = min(max(trackX + shownProgress * trackW, trackX + bubbleW / 2),
                               trackRight - bubbleW / 2)
+            let bubbleY = Y(M.trackY) - bubbleH - 6
             applyRectConstraints(CGRect(x: centerX - bubbleW / 2,
-                                      y: Y(M.trackY) - bubbleH - 6,
+                                      y: bubbleY,
                                       width: bubbleW, height: bubbleH),
                                for: previewBubble)
+
+            // 缩略图压在气泡上方，同宽居中；还没生成出来就只显示气泡
+            if !previewThumb.isHidden {
+                let thumbW = 120 * s
+                let thumbH = 68 * s
+                applyRectConstraints(CGRect(x: centerX - thumbW / 2,
+                                          y: bubbleY - thumbH - 6,
+                                          width: thumbW, height: thumbH),
+                                   for: previewThumb)
+                previewThumb.layer.cornerRadius = 4 * s
+            }
         }
 
         // 亮度/音量指示浮层：屏幕带水平居中，y 挂在顶栏（Y(40)）与中部大钮（Y(174)）之间

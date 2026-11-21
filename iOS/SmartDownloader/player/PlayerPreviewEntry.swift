@@ -37,6 +37,9 @@ enum PlayerPreviewFlags {
     /// `-playerIntroPreview`：注入一段长简介，验收竖屏剧名下的展开/收起
     static var introPreview: Bool { args.contains("-playerIntroPreview") }
 
+    /// `-playerScrubPreview 0.42`：把拖动预览钉在 42%（验缩略图 + 气泡；模拟器滑不了）
+    static var scrubPreview: Double? { value(after: "-playerScrubPreview").flatMap(Double.init) }
+
     /// `-playerRate 1.5`：启动 2s 后切到该倍速。模拟器点不了倍速面板，
     /// 用它验收「顶栏倍速文案是否随倍速更新」（2026-11-21 用户实报竖屏不刷新）
     static var rate: Double? { value(after: "-playerRate").flatMap(Double.init) }

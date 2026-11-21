@@ -594,6 +594,25 @@ final class DramaPlayerViewModel: ObservableObject {
     /// 拖动中预览（seekPan .changed 调）：只挂目标进度 + HUD，**不 seek**。
     /// 2x 先起独占时漂移同样不得预览（与 performSeek 的 guard 同口径，
     /// 否则按住 2x 期间 HUD 会挂一个永远不会提交的目标）。
+    /// 拖动缩略图的数据源：当前 item 的片源 URL + 时长 + 归属（切集即换）。
+    /// 只读快照，生成在 `ScrubThumbnailService` 的后台队列里做。
+    var scrubThumbnailSource: (identity: String, url: URL, duration: Double)? {
+        guard let item = player.currentItem,
+              let asset = item.asset as? AVURLAsset else { return nil }
+        let total = CMTimeGetSeconds(item.duration)
+        guard total.isFinite, total > 0 else { return nil }
+        let identity = currentIdentity?.label ?? asset.url.absoluteString
+        return (identity, asset.url, total)
+    }
+
+    #if DEBUG
+    /// 样张：把拖动预览钉在某个比例（模拟器滑不了，用它截缩略图与气泡）
+    func debugPinScrubPreview(fraction: Double) {
+        scrubPreview(fraction: fraction)
+        print("PLAYER_DBG [Preview] scrub pinned fraction=\(fraction)")
+    }
+    #endif
+
     func scrubPreview(fraction: Double) {
         guard !isFastForwarding else {
             if abs(fraction - lastLoggedSeek) > 0.05 {

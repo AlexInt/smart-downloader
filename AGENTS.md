@@ -71,6 +71,7 @@ xcodebuild -project iOS/SmartDownloader.xcodeproj -scheme SmartDownloader \
 2. **代码内不硬编码视频站点地址**。站点入口：`video_auto.py` 由输入 URL 推导；iOS 浏览页由设置页配置的快捷站点（`QuickLinkStore`，代码内只保留首次启动的默认一项）+ 地址栏输入，剧集点击由 URL 检测（DramaTarget.parse）路由到原生剧集页（设置页「打开 Web 剧集页」开关可改走 Web 页，默认关 = 原生，偏好存 `DramaRoutePreferences`，路由判定每次现读立即生效）。
 3. **输出目录必须在用户主目录下**（`core/utils.get_download_dir` 有安全检查，越界抛 PermissionError）。
 4. 临时文件放 `temp_*` 目录，任务结束必须清理；同名文件加 `(1)` 后缀防覆盖。
+5. **无障碍 / Dynamic Type 不允许做**（2026-11-21 用户指令：**不指定就不允许做**；评审报告 P1-⑫ 关闭，从待办永久移除）。不要提交 accessibility 标签、动态字号、VoiceOver 适配等改动，除非用户明确点名某一项。
 
 ## 细节文档（按需加载；本文件只保留结论与索引）
 
@@ -263,6 +264,7 @@ cd iOS && xcodebuild -project SmartDownloader.xcodeproj -scheme SmartDownloader 
 | `-playerFastForward` | 配合 `-playerPreview`（竖屏）或 `-playerPreview -playerFullscreen`（横屏）：直接进长按 2x 态，验提示胶囊 |
 | `-playerIntroPreview` | 配合 `-playerPreview`：注入长简介，验竖屏剧名下的展开/收起 |
 | `-playerRate 1.5` | 配合 `-playerPreview`：启动 2s 后切到该倍速，验顶栏倍速文案是否随倍速刷新 |
+| `-playerScrubPreview 0.42` | 配合 `-playerPreview`（可加 `-playerFullscreen -playerPinControls`）：把拖动预览钉在 42%，验时间气泡 + 缩略图 |
 | `-playerPaused` | 配合 `-playerPreview [-playerFullscreen]`：进页后立刻暂停，用于截「播放三角」那一态（默认片源在播 = 暂停双竖条） |
 | `-playerFreezePreview` | 配合 `-playerPreview -playerFullscreen`：进页 10s 后手动挂一次切集冻帧（6s 看门狗自动放掉）。模拟器切不了集，用它验证冻帧层在全屏容器里铺得对不对：间隔 2s 截两张、`diffimg` 比画面区应 0.000%（挂冻帧）/ 5%+（正常播放） |
 

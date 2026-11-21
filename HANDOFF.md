@@ -31,6 +31,13 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
   ⑥ `DramaAPI.apiPost` 请求回调开头调 `finishTasksAndInvalidate()`，避免 ephemeral session 持有 delegate 到 App 退出。
 - 验证：Release build + analyze 通过；`coretest --library`（含新增 PARSE 断言）与 `deduptest` 5/5 全通过；畸形 BYTERANGE 最小复现退出码 133 → 0。
 
+### 已完成代码、待真机验证（2026-11-21：拖动预览缩略图）
+
+- **竖屏 / 全屏拖动预览都加了缩略图**：时间气泡上方 120×68，底缘距气泡 4pt；竖屏与全屏共用 `ScrubThumbnailService`。
+- **实现路线**：`AVAssetImageGenerator` 对本地 MPEG-TS HLS 不可用（独立进程 asset 都 load 失败），改用「静音第二只 AVPlayer + `AVPlayerItemVideoOutput`」暂停态 seek 取帧 → CIImage 缩到 240×135；缓存「片源 + 1s 桶」LRU 60 张，同桶多消费方按 key 广播；请求节流 60ms，失败静默回退纯气泡。
+- **调试**：`-playerScrubPreview 0.42`（配 `-playerPreview`，全屏加 `-playerFullscreen -playerPinControls`）定帧验收。
+- **验证**：模拟器截图已确认竖屏与全屏缩略图都在气泡上方正确出现；Debug/Release + Analyze 通过。
+
 ### 已完成代码、待真机验证（2026-11-21：深浅模式）
 
 - **入口**：`AppearanceStore.mode`（跟随系统 / 浅色 / 深色，`Settings.appearance`）→ App 根 `preferredColorScheme`；设置页新增「显示 → 外观」，用统一 `HalfSheet` 选择。
@@ -193,7 +200,7 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 | 5 | ~~三机型快照首跑~~ → **已完成**（2026-11-16：`simctl create` 新建 SE 3 代 iOS 26.5 模拟器「SE3-快照」375×667，5 态 × 3 机型 15 张全 PASS——SE 播放页 0.79 contain 缩放控件完整无裁切（画布 310×667 水平居中留 ~33pt）、详情页安全区三档正确（顶部让出状态栏/灵动岛、页底无溢出）、下载页 3 列网格 103 / 112.7 / 125pt 全命中 (宽−44−20)/3；**零布局问题**。矩阵脚本固化 `iOS/smoke/snapshot3.sh`；坑：重装 App 换数据容器清样张，须 install 后再灌） | ✅ |
 | 5b | **快照复验（画面/选集上下排布 d4de1eb）**：15 张全 PASS——17 Pro/SE 竖屏画面止于选集胶囊顶、底部墨带完整、控件无裁切；全屏铺满不受影响；顺手修脚本两 bug（无参数设备列表被并成串、样张源在待重装设备旧容器内须先拷中性位置） | ✅ |
 | 6 | ❄️ **冻结（2026-11-16 用户指令：等后续安排）** 竖屏播放卡片界面从 SwiftUI 换 UIKit：动用户文件；VM/Service 零改动路线已验证；几日工程量+真机手势性能回归 | 冻结 |
-| 7 | ~~千行文件拆分~~ → **已完成**（2026-11-16 `b8be6e2`，执行者代理执行+主 agent 三重验证：构建过 / 简介禁区与下拉刷新 diff 零泄漏断言 / 三机型快照 15 张渲染一致）：DramaDetailView 1682 → 1134 行，拆出 DramaDetailPreview(63)/DramaDetailStates(81)/DramaDetailSections(173)/DramaDetailEpisodeGrid(287)；**下拉刷新整块未拆**（与 coverLayer.posterZoom 状态耦合，另轮处理）；建议真机抽测档案展开与下拉刷新。无障碍：你已决定不做，已移出待办 | ✅ |
+| 7 | ~~千行文件拆分~~ → **已完成**（2026-11-16 `b8be6e2`，执行者代理执行+主 agent 三重验证：构建过 / 简介禁区与下拉刷新 diff 零泄漏断言 / 三机型快照 15 张渲染一致）：DramaDetailView 1682 → 1134 行，拆出 DramaDetailPreview(63)/DramaDetailStates(81)/DramaDetailSections(173)/DramaDetailEpisodeGrid(287)；**下拉刷新整块未拆**（与 coverLayer.posterZoom 状态耦合，另轮处理）；建议真机抽测档案展开与下拉刷新。无障碍：**不允许做**（2026-11-21 用户指令：不指定就不允许做；评审 P1-⑫ 关闭） | ✅ |
 | 8 | ❄️ **冻结（2026-11-16 用户指令：等后续安排）** 本地推荐算法（接入点 = `PlaybackQueueService.resolveNext/Previous`） | 冻结 |
 
 ## 6. 待查 / 已知问题

@@ -53,6 +53,9 @@ struct DramaPlayerView: View {
     @State private var longPressOwnedTouch = false
     /// 简介展开态（剧名下方；默认 2 行，点「展开」看更多）
     @State private var introExpanded = false
+    /// 拖动预览缩略图（2026-11-21 用户要求，对齐咪咕「时间 + 缩略图」浮层）
+    @State private var scrubThumbnail: UIImage?
+    @State private var scrubThumbWork: DispatchWorkItem?
     /// 相邻卡片（isActive=false）一律回落到静态稿面值：播放进度是当前集的共享状态，
     /// 邻卡若直接读会显示成「别人集的时间/进度」（待办 #3 状态显示隔离）
     private var timeText: String {
@@ -259,6 +262,26 @@ struct DramaPlayerView: View {
             print("PLAYER_DBG [CHECK] LONGPRESS began → 2x")
             playback.beginFastForward()
         })
+        // 拖动预览缩略图：跟手节流 60ms，取目标时间附近 1s 桶的缓存图；
+        // 拖动结束（fraction 变 nil）立刻清空并取消未完成的生成
+        .onChange(of: playback.scrubPreviewFraction) { _, fraction in
+            scrubThumbWork?.cancel()
+            guard isActive, let fraction,
+                  let source = playback.scrubThumbnailSource else {
+                scrubThumbnail = nil
+                ScrubThumbnailService.shared.cancelPending()
+                return
+            }
+            let work = DispatchWorkItem {
+                ScrubThumbnailService.shared.request(identity: source.identity,
+                                                     url: source.url,
+                                                     time: source.duration * fraction) { image in
+                    if let image { scrubThumbnail = image }
+                }
+            }
+            scrubThumbWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.06, execute: work)
+        }
     }
 
     /// 设计稿节点，坐标一律来自设计文件（画布 2:11 完整态 / 2:74 清屏态），勿凭目测调整。
@@ -525,6 +548,21 @@ struct DramaPlayerView: View {
                     .background(Capsule().fill(Color.black.opacity(0.55)))
                     .position(x: min(max(390 * progressValue, 45), 345), y: progressTrackBottomY - 39)
                     .allowsHitTesting(false)
+
+                // 缩略图压在上方：120×68（16:9），底缘距气泡 4pt；还没生成出来就只显示气泡
+                if let thumb = scrubThumbnail {
+                    Image(uiImage: thumb)
+                        .resizable()
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: 120, height: 68)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 4)
+                                .stroke(Color.white.opacity(0.22), lineWidth: 0.5))
+                        .position(x: min(max(390 * progressValue, 60), 330),
+                                  y: progressTrackBottomY - 89)
+                        .allowsHitTesting(false)
+                }
             }
         }
         .opacity(isProgressVisible ? 1 : 0)
