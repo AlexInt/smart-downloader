@@ -200,14 +200,19 @@ struct PlayerFeedView: View {
                 .onTapGesture { showMoreMenu = false }
                 .frame(width: DWLayout.designWidth, height: DWLayout.designHeight)
 
-            AnchoredMenu(items: moreMenuItems, theme: .playerInk) { item in
+            // 箭头尖点对准「更多」按钮（画布 x 344…364，中心 354；卡片左缘 184 → 尖点 170）。
+            // 卡片顶仍从 100 起：frame 顶 = 100 - 箭头高，箭头尖端正好落在按钮下沿 93 附近
+            AnchoredMenu(items: moreMenuItems, theme: .playerInk,
+                         arrow: AnchoredMenuArrow(tipX: 170)) { item in
                 showMoreMenu = false
                 item.action()
             }
-            .designFrame(184, 100, AnchoredMenuMetrics.playerWidth,
+            .designFrame(184, 100 - AnchoredMenuMetrics.arrowHeight,
+                         AnchoredMenuMetrics.playerWidth,
                          AnchoredMenuMetrics.height(rows: moreMenuItems.count,
                                                     rowHeight: AnchoredMenuMetrics.playerRowHeight,
-                                                    cardPadding: AnchoredMenuMetrics.cardPadding),
+                                                    cardPadding: AnchoredMenuMetrics.cardPadding)
+                            + AnchoredMenuMetrics.arrowHeight,
                          alignment: .topLeading)
         }
         .frame(width: DWLayout.designWidth, height: DWLayout.designHeight, alignment: .topLeading)

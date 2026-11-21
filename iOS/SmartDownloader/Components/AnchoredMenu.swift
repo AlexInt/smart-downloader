@@ -14,12 +14,16 @@ enum AnchoredMenuMetrics {
     static let playerRowHeight: CGFloat = 46
     static let paperRowHeight: CGFloat = 40
     static let playerCornerRadius: CGFloat = 14
-    static let paperCornerRadius: CGFloat = 12
+    static let paperCornerRadius: CGFloat = 8
     static let horizontalPadding: CGFloat = 14
     static let iconSize: CGFloat = 18
     static let iconTextGap: CGFloat = 12
     static let cardPadding: CGFloat = 6
     static let anchorGap: CGFloat = 8
+    /// 气泡箭头（指向触发 popup 的控件）：宽 × 高。高度要计入 popup 总高，
+    /// 调用方用 `height(rows:...) + AnchoredMenuMetrics.arrowHeight` 给 frame。
+    static let arrowWidth: CGFloat = 14
+    static let arrowHeight: CGFloat = 7
 
     static func height(rows: Int, rowHeight: CGFloat, cardPadding: CGFloat) -> CGFloat {
         let separators = CGFloat(max(0, rows - 1))
@@ -33,6 +37,56 @@ struct AnchoredMenuItem: Identifiable {
     let icon: String
     var isSelected: Bool = false
     let action: () -> Void
+}
+
+/// 气泡箭头：指向触发 popup 的控件（2026-11-21 用户要求「popup 要有箭头指向点它的视图」）。
+/// `tipX` = 尖点在菜单宽度内的 x（从菜单左缘量，含箭头前无内容的区域）。
+struct AnchoredMenuArrow {
+    let tipX: CGFloat
+}
+
+/// 气泡外形：圆角矩形 + 顶部一枚指向触发控件的小箭头。
+/// 箭头贴近圆角时把尖点夹进直边范围，形状不会在弧线上打出折角。
+struct AnchoredMenuBubbleShape: Shape {
+    let cornerRadius: CGFloat
+    let arrowTipX: CGFloat?
+    let arrowWidth: CGFloat
+    let arrowHeight: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        guard rect.width > 1, rect.height > 1 else { return path }
+        let arrow = arrowTipX == nil ? 0 : min(arrowHeight, rect.height / 2)
+        let top = rect.minY + arrow
+        let left = rect.minX
+        let right = rect.maxX
+        let bottom = rect.maxY
+        let r = min(cornerRadius, min(rect.width, bottom - top) / 2)
+
+        path.move(to: CGPoint(x: left + r, y: top))
+        if let tip = arrowTipX, arrow > 0 {
+            let half = arrowWidth / 2
+            // 尖点夹在两条直边之间（圆弧起点内收），否则尖角会落在圆角弧上
+            let cx = min(max(left + tip, left + r + half), right - r - half)
+            path.addLine(to: CGPoint(x: cx - half, y: top))
+            path.addLine(to: CGPoint(x: cx, y: rect.minY + 0.5))
+            path.addLine(to: CGPoint(x: cx + half, y: top))
+        }
+        path.addLine(to: CGPoint(x: right - r, y: top))
+        path.addQuadCurve(to: CGPoint(x: right, y: top + r),
+                          control: CGPoint(x: right, y: top))
+        path.addLine(to: CGPoint(x: right, y: bottom - r))
+        path.addQuadCurve(to: CGPoint(x: right - r, y: bottom),
+                          control: CGPoint(x: right, y: bottom))
+        path.addLine(to: CGPoint(x: left + r, y: bottom))
+        path.addQuadCurve(to: CGPoint(x: left, y: bottom - r),
+                          control: CGPoint(x: left, y: bottom))
+        path.addLine(to: CGPoint(x: left, y: top + r))
+        path.addQuadCurve(to: CGPoint(x: left + r, y: top),
+                          control: CGPoint(x: left, y: top))
+        path.closeSubpath()
+        return path
+    }
 }
 
 struct AnchoredMenuTheme {
@@ -54,6 +108,9 @@ struct AnchoredMenuTheme {
     let selected: Color
     let selectedBackground: Color
     let textFont: Font
+    let iconWeight: Font.Weight
+    /// 选中勾是否用纸本 1pt 线稿（`PaperCheckShape`）；墨本轨继续用 SF 勾
+    let paperCheck: Bool
     let shadow: Color
     let shadowRadius: CGFloat
     let shadowY: CGFloat
@@ -76,6 +133,8 @@ struct AnchoredMenuTheme {
         selected: DWColor.overlayInk,
         selectedBackground: Color.clear,
         textFont: DWFont.cn(15),
+        iconWeight: .regular,
+        paperCheck: false,
         shadow: .black.opacity(0.35),
         shadowRadius: 18,
         shadowY: 8)
@@ -85,7 +144,7 @@ struct AnchoredMenuTheme {
         rowHeight: AnchoredMenuMetrics.paperRowHeight,
         cornerRadius: AnchoredMenuMetrics.paperCornerRadius,
         horizontalPadding: AnchoredMenuMetrics.horizontalPadding,
-        iconSize: 15,
+        iconSize: 14,
         iconTextGap: 10,
         cardPadding: AnchoredMenuMetrics.cardPadding,
         background: DWColor.paper,
@@ -98,15 +157,30 @@ struct AnchoredMenuTheme {
         selected: DWColor.paperCinnabar,
         selectedBackground: DWColor.paperChipSel,
         textFont: DWFont.cn(13),
-        shadow: DWColor.paperInk.opacity(0.14),
-        shadowRadius: 14,
-        shadowY: 6)
+        iconWeight: .light,
+        paperCheck: true,
+        // 纸本轨的阴影一律「轻、近」（海报卡 0.16/2/1），不要系统的漂浮大阴影
+        shadow: DWColor.paperInk.opacity(0.10),
+        shadowRadius: 3,
+        shadowY: 1.5)
 }
 
 struct AnchoredMenu: View {
     let items: [AnchoredMenuItem]
     let theme: AnchoredMenuTheme
+    /// 无箭头 = nil（不占高度）
+    var arrow: AnchoredMenuArrow?
     let onSelect: (AnchoredMenuItem) -> Void
+
+    init(items: [AnchoredMenuItem],
+         theme: AnchoredMenuTheme,
+         arrow: AnchoredMenuArrow? = nil,
+         onSelect: @escaping (AnchoredMenuItem) -> Void) {
+        self.items = items
+        self.theme = theme
+        self.arrow = arrow
+        self.onSelect = onSelect
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -116,7 +190,7 @@ struct AnchoredMenu: View {
                 } label: {
                     HStack(spacing: theme.iconTextGap) {
                         Image(systemName: item.icon)
-                            .font(.system(size: theme.iconSize, weight: .regular))
+                            .font(.system(size: theme.iconSize, weight: theme.iconWeight))
                             .foregroundStyle(theme.icon)
                             .frame(width: 20)
                         Text(item.title)
@@ -125,9 +199,7 @@ struct AnchoredMenu: View {
                             .lineLimit(1)
                         Spacer(minLength: 0)
                         if item.isSelected {
-                            Image(systemName: "checkmark")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(theme.selected)
+                            selectedMark
                         }
                     }
                     .padding(.horizontal, theme.horizontalPadding)
@@ -147,14 +219,38 @@ struct AnchoredMenu: View {
         }
         .padding(.vertical, theme.cardPadding)
         .frame(width: theme.width)
-        .background(
-            RoundedRectangle(cornerRadius: theme.cornerRadius)
-                .fill(theme.background))
-        .overlay(
-            RoundedRectangle(cornerRadius: theme.cornerRadius)
-                .stroke(theme.border, lineWidth: theme.borderWidth))
-        .shadow(color: theme.shadow, radius: theme.shadowRadius, y: theme.shadowY)
+        // 箭头高度算在 popup 总高里：调用方给 frame 时用 height(rows:...) + arrowHeight
+        .padding(.top, arrow == nil ? 0 : AnchoredMenuMetrics.arrowHeight)
+        .background(bubble)
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder
+    private var selectedMark: some View {
+        if theme.paperCheck {
+            // 纸本轨：1pt 线稿勾（与 PaperGlyphs 同一套），不用 SF 的粗勾
+            PaperCheckShape()
+                .stroke(theme.selected,
+                        style: StrokeStyle(lineWidth: 1.3, lineCap: .round, lineJoin: .round))
+                .frame(width: 12, height: 8)
+        } else {
+            Image(systemName: "checkmark")
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(theme.selected)
+        }
+    }
+
+    /// 纸片底 + 气泡箭头：填充与描边用同一枚 Path，箭头才会跟着描边
+    private var bubble: some View {
+        let shape = AnchoredMenuBubbleShape(cornerRadius: theme.cornerRadius,
+                                            arrowTipX: arrow?.tipX,
+                                            arrowWidth: AnchoredMenuMetrics.arrowWidth,
+                                            arrowHeight: AnchoredMenuMetrics.arrowHeight)
+        return ZStack {
+            shape.fill(theme.background)
+            shape.stroke(theme.border, lineWidth: theme.borderWidth)
+        }
+        .shadow(color: theme.shadow, radius: theme.shadowRadius, y: theme.shadowY)
     }
 }
 

@@ -518,11 +518,14 @@ struct DownloadsView: View {
                 .contentShape(Rectangle())
                 .onTapGesture { showSortMenu = false }
 
-            AnchoredMenu(items: sortMenuItems, theme: .paper) { item in
+            // 箭头尖点对准右上角排序钮（宽 184、右缘距屏幕 22 → 尖点在左缘 173 处）；
+            // top 89 + 箭头 7 = 卡片仍从 96 起，位置与无箭头时一致
+            AnchoredMenu(items: sortMenuItems, theme: .paper,
+                         arrow: AnchoredMenuArrow(tipX: 173)) { item in
                 showSortMenu = false
                 item.action()
             }
-            .padding(.top, 96)
+            .padding(.top, 96 - AnchoredMenuMetrics.arrowHeight)
             .padding(.trailing, DWLayout.pageEdge)
         }
     }

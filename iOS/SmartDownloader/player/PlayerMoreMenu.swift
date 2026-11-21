@@ -37,6 +37,11 @@ enum PlayerMoreMenuStyle {
 final class PlayerMoreMenuView: UIView {
     private let items: [AnchoredMenuItem]
     private let card = UIView()
+    /// 纸片底与描边都用同一枚带箭头的气泡 Path：卡片自身的 border 会画在子层之上，
+    /// 无法被箭头盖住（底部会留一条横线），所以卡片 border 归零、描边交给 CAShapeLayer
+    private let fillLayer = CAShapeLayer()
+    private let strokeLayer = CAShapeLayer()
+    private var arrowTipX: CGFloat = 0
     private var sourceView: UIView?
     private var onDismiss: (() -> Void)?
     private var isDismissing = false
@@ -75,15 +80,17 @@ final class PlayerMoreMenuView: UIView {
         ])
 
         card.translatesAutoresizingMaskIntoConstraints = false
-        card.backgroundColor = PlayerMoreMenuStyle.background
-        card.layer.cornerRadius = PlayerMoreMenuStyle.cornerRadius
-        card.layer.cornerCurve = .continuous
-        card.layer.borderWidth = 1
-        card.layer.borderColor = PlayerMoreMenuStyle.border.cgColor
-        card.layer.shadowColor = UIColor.black.cgColor
-        card.layer.shadowOpacity = 0.35
-        card.layer.shadowRadius = 18
-        card.layer.shadowOffset = CGSize(width: 0, height: 8)
+        card.backgroundColor = .clear
+        // 阴影挂在填充层（卡片自身无底色，挂它算不出轮廓）
+        fillLayer.fillColor = PlayerMoreMenuStyle.background.cgColor
+        fillLayer.shadowColor = UIColor.black.cgColor
+        fillLayer.shadowOpacity = 0.35
+        fillLayer.shadowRadius = 18
+        fillLayer.shadowOffset = CGSize(width: 0, height: 8)
+        strokeLayer.fillColor = UIColor.clear.cgColor
+        strokeLayer.strokeColor = PlayerMoreMenuStyle.border.cgColor
+        strokeLayer.lineWidth = 1
+        card.layer.insertSublayer(fillLayer, at: 0)
         addSubview(card)
 
         let stack = UIStackView()
@@ -116,6 +123,9 @@ final class PlayerMoreMenuView: UIView {
                 separatorRow.heightAnchor.constraint(equalToConstant: 1).isActive = true
             }
         }
+
+        // 描边最后加：画在所有行之上，箭头缺口才是一整条连续轮廓
+        card.layer.addSublayer(strokeLayer)
 
         NSLayoutConstraint.activate([
             stack.leadingAnchor.constraint(equalTo: card.leadingAnchor),
@@ -153,6 +163,47 @@ final class PlayerMoreMenuView: UIView {
             self.alpha = 1
             self.card.transform = .identity
         }
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updateBubble()
+    }
+
+    /// 气泡几何：圆角矩形 + 顶部箭头，箭头尖点对准「更多」按钮中线
+    private func updateBubble() {
+        let bounds = card.bounds
+        guard bounds.width > 1, bounds.height > 1 else { return }
+        let half = AnchoredMenuMetrics.arrowWidth / 2
+        let r = min(PlayerMoreMenuStyle.cornerRadius, min(bounds.width, bounds.height) / 2)
+        if let sourceView, sourceView.superview != nil {
+            let center = convert(sourceView.center, from: sourceView.superview)
+            arrowTipX = center.x - card.frame.minX
+        }
+        let cx = min(max(arrowTipX, r + half), bounds.width - r - half)
+        let arrow = AnchoredMenuMetrics.arrowHeight
+        let path = UIBezierPath()
+        path.move(to: CGPoint(x: r, y: 0))
+        path.addLine(to: CGPoint(x: cx - half, y: 0))
+        path.addLine(to: CGPoint(x: cx, y: -arrow + 0.5))
+        path.addLine(to: CGPoint(x: cx + half, y: 0))
+        path.addLine(to: CGPoint(x: bounds.width - r, y: 0))
+        path.addQuadCurve(to: CGPoint(x: bounds.width, y: r),
+                          controlPoint: CGPoint(x: bounds.width, y: 0))
+        path.addLine(to: CGPoint(x: bounds.width, y: bounds.height - r))
+        path.addQuadCurve(to: CGPoint(x: bounds.width - r, y: bounds.height),
+                          controlPoint: CGPoint(x: bounds.width, y: bounds.height))
+        path.addLine(to: CGPoint(x: r, y: bounds.height))
+        path.addQuadCurve(to: CGPoint(x: 0, y: bounds.height - r),
+                          controlPoint: CGPoint(x: 0, y: bounds.height))
+        path.addLine(to: CGPoint(x: 0, y: r))
+        path.addQuadCurve(to: CGPoint(x: r, y: 0),
+                          controlPoint: CGPoint(x: 0, y: 0))
+        path.close()
+        fillLayer.frame = bounds
+        strokeLayer.frame = bounds
+        fillLayer.path = path.cgPath
+        strokeLayer.path = path.cgPath
     }
 
     func dismiss(animated: Bool) {

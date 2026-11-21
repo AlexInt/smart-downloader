@@ -80,13 +80,15 @@
 - **竖屏**：`PlayerFeedView.showMoreMenu` + `moreMenuLayer`，`AnchoredMenu(items:theme:.playerInk)`（Components 通用组件）用 `designFrame` 锚在「更多」三点下方；全画布半透明层点击关闭；`moreButton` 是普通 Button，不再是 `Menu`。
 - **全屏**：`PlayerFullscreenController.presentMoreMenu` + `PlayerMoreMenuView`（UIKit，Auto Layout + UIStackView），卡片挂在 `PlayerFullscreenControlsView` 内随容器旋转；**必须先 `controls.addSubview(menu)` 再 `menu.install(in:)`**——约束跨 source（moreButton）与菜单，没有共同祖先会直接抛 `NSGenericException`（2026-11-21 首屏实证）。退出/teardown 必须 `dismissMoreMenu`。
 - **共享几何/主题**：`AnchoredMenuMetrics` + `AnchoredMenuTheme.playerInk`（SwiftUI）与 `PlayerMoreMenuStyle`（UIKit，几何引用同一 Metrics）；宽 188、行高 46、圆角 14、内边距 14、图标 18、`ratePanel@0.97` 底、白 0.14 描边。**下载页排序复用 `AnchoredMenu(theme:.paper)`**（184 宽 / 40 行高 / 选中朱砂勾），不要另写一套。
+- **popup 必须有指向触发控件的箭头**（2026-11-21 用户要求）：外形走 `AnchoredMenuBubbleShape`（圆角矩形 + 顶部 14×7 箭头，填充与描边同一条 Path），调用方传 `AnchoredMenuArrow(tipX:)`——尖点在菜单宽度内的 x。**箭头高度计入总高**：`height(rows:...) + AnchoredMenuMetrics.arrowHeight`，卡片位置不变（frame 顶 = 原卡片顶 − 7）。全屏 UIKit 侧 `PlayerMoreMenuView` 用两枚 CAShapeLayer（fill + stroke）画同款：**卡片自身 `borderWidth` 必须为 0**，否则 CALayer 的 border 画在子层之上、箭头根部会留一条横线。
+- **纸本 popup 的材质纪律**：背景 `paper` 不透明、描边 0.5 `paperRule`、圆角 8（与海报卡同值）、阴影 `paperInk@0.10 / r3 / y1.5`（纸本轨不用系统那种 r14 的漂浮大阴影）、图标 14pt `.light` 字重、选中勾用 `PaperCheckShape` 1.3pt 线稿（不用 SF 粗勾）。墨本轨（播放器）保持 r14 + 深底 + 强阴影，两套不要互相串。
 - **菜单项**：竖屏 = 从头播放 / 清屏模式（或退出清屏）/ 静音（或取消静音）；全屏 = 下一集 / 清屏 / 静音。点空白关闭，点项先收起再执行。
-- **调试**：`-playerMoreMenu` 配合 `-playerPreview`（竖屏）或 `-playerPreview -playerFullscreen`（横屏）直接打开定帧。
+- **调试**：`-playerMoreMenu` 配合 `-playerPreview`（竖屏）或 `-playerPreview -playerFullscreen`（横屏）直接打开定帧；下载页用 `-downloadsSortMenu`。
 
 ## 竖屏播放页与翻页手势修订（2026-11-21）
 
-- **进度条贴真实画面底边**：`DramaPlayerView.videoDisplayBottomY` 按 `videoPixelSize` + `effectiveVideoGravity` 算——横屏片源 fit 时取 letterbox 后的画面底边（390×h/w 居中），竖屏 fill 时取 770。完整进度条、时间 label、预览气泡、清屏细线全部以它为基准，不要再写死 751/731。
-- **清屏细进度线**：清屏时隐藏完整 HUD（无时间 label/圆点），改为 2pt 细线（轨道 `overlayTrack@0.30` + 填充 `overlayTrack`，与横屏 `miniProgressTrack` 同口径），底边同样贴画面底边；seek 预览时跟随 `progressValue`。
+- **进度条贴「播放器视图」底边，不跟画面走**（2026-11-21 用户修正）：`DramaPlayerView.playerSurfaceBottomY` = 画布 770（视频画面区底），`progressTrackBottomY` = 770 − 4 ——**横屏片源在竖屏里 letterbox 时也贴播放器底部，不要按 `videoPixelSize`/`effectiveVideoGravity` 算画面底边**（那样进度条会悬在屏幕中部，已在模拟器截图实证）。4pt 内缩是为了让 8pt 当前点（点心 765）完整落在画面区内：轨道 764…766、点 761…769。完整进度条、时间 label、预览气泡、清屏细线全部以 `progressTrackBottomY` 为基准，不要再写死 751/731。
+- **清屏细进度线**：清屏时隐藏完整 HUD（无时间 label/圆点），改为 2pt 细线（轨道 `overlayTrack@0.30` + 填充 `overlayTrack`，与横屏 `miniProgressTrack` 同口径），底边同样贴 `progressTrackBottomY`；seek 预览时跟随 `progressValue`。
 - **清屏按钮图标表达状态**：`OverlayCleanScreenGlyph` 未清屏两枚箭头相对（向内），清屏中朝外（还原）；不再只靠变金。
 - **简介**：剧名下方显示真实简介（`episode.caption`），默认 2 行、超出「展开」最多 4 行（110pt 信息块内）；已删除「从第 1 集开始看」/「热评」样张文案。
 - **全屏长按 2x 提示**：`PlayerFullscreenControlsView.fastForwardPill` 与竖屏 `fastForwardCapsule` 同语义（黑 0.55 胶囊 + 金字「2× 倍速播放」），随 `isFastForwarding` 显隐，不受控制层显隐影响。

@@ -74,15 +74,14 @@ struct DramaPlayerView: View {
     private var showPauseGlyph: Bool {
         isActive && playback.isPlaying
     }
-    /// 竖屏视频「真实画面底边」的画布 y：横屏片源 fit 时取 letterbox 后的画面底边，
-    /// 竖屏片源 fill 时为画面区底 770。进度条/清屏细线都贴这条边（2026-11-21 用户要求）。
-    private var videoDisplayBottomY: CGFloat {
-        let w = playback.videoPixelSize.width
-        let h = playback.videoPixelSize.height
-        guard w > 0, h > 0, playback.effectiveVideoGravity == .resizeAspect else { return 770 }
-        let imageH = min(770, 390 * h / w)
-        return (770 + imageH) / 2
-    }
+    /// 播放器视图（视频画面区）底边 = 画布 y 770。**进度条贴播放器底部，不跟画面走**：
+    /// 横屏片源在竖屏里 fit 时画面上下有 letterbox，若把进度条贴到 letterbox 底边，
+    /// 它会悬在屏幕中部（用户 2026-11-21 修正：应贴播放器视图，竖屏片源同理）。
+    private var playerSurfaceBottomY: CGFloat { 770 }
+
+    /// 进度条轨道底边：比画面区底边高 4pt。8pt 当前点垂直居中在轨道上（点心 765，
+    /// 点底 769）才完整落在画面区内，视觉上仍是「贴播放器底部」。
+    private var progressTrackBottomY: CGFloat { playerSurfaceBottomY - 4 }
 
     /// 完整进度 HUD 可见性：非清屏常驻；清屏改用底部 2pt 细线（无时间 label）。
     /// isActive 参与判定：邻卡不跟着闪 HUD
@@ -462,7 +461,7 @@ struct DramaPlayerView: View {
     }
 
     /// 清屏态细进度线：与横屏 `miniProgressTrack` 同口径（2pt、轨道 0.30、无圆点/时间 label），
-    /// 底边贴真实画面底边 `videoDisplayBottomY`，seek 预览时跟随 `progressValue`。
+    /// 底边贴播放器视图底边 `progressTrackBottomY`，seek 预览时跟随 `progressValue`。
     private var cleanScreenProgressLine: some View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 1)
@@ -472,7 +471,7 @@ struct DramaPlayerView: View {
                 .frame(width: 390 * progressValue, height: 2, alignment: .leading)
         }
         .frame(width: 390, height: 2, alignment: .leading)
-        .designFrame(0, videoDisplayBottomY - 2, 390, 2)
+        .designFrame(0, progressTrackBottomY - 2, 390, 2)
         .opacity(isActive && playback.isCleanScreen ? 1 : 0)
         .allowsHitTesting(false)
     }
@@ -482,19 +481,19 @@ struct DramaPlayerView: View {
         ZStack(alignment: .topLeading) {
             RoundedRectangle(cornerRadius: 1)
                 .fill(DWColor.overlayTrack.opacity(0.30))
-                .designFrame(0, videoDisplayBottomY - 2, 390, 2)
+                .designFrame(0, progressTrackBottomY - 2, 390, 2)
                 .allowsHitTesting(false)
 
             RoundedRectangle(cornerRadius: 1)
                 .fill(DWColor.overlayTrack)
-                .designFrame(0, videoDisplayBottomY - 2, 390 * progressValue, 2)
+                .designFrame(0, progressTrackBottomY - 2, 390 * progressValue, 2)
                 .allowsHitTesting(false)
 
             // 朱砂当前点 8×8 r4：跟着已播段末端走（画布是 116 处，即 118/390 的进度位置）
             Circle()
                 .fill(DWColor.overlayCinnabar)
                 .frame(width: 8, height: 8)
-                .position(x: 390 * progressValue, y: videoDisplayBottomY - 1)
+                .position(x: 390 * progressValue, y: progressTrackBottomY - 1)
                 .allowsHitTesting(false)
 
             // 时间行（2026-11-15 用户要求「播放时长与剧集长度移到进度条上部」）：
@@ -504,13 +503,13 @@ struct DramaPlayerView: View {
             Text(timeText)
                 .font(DWFont.en(11, .medium))
                 .foregroundStyle(DWColor.overlayInkSub)
-                .designFrame(20, videoDisplayBottomY - 20, 60, 14, alignment: .leading)
+                .designFrame(20, progressTrackBottomY - 20, 60, 14, alignment: .leading)
                 .allowsHitTesting(false)
 
             Text(durationText)
                 .font(DWFont.en(11, .medium))
                 .foregroundStyle(DWColor.overlayInkSub)
-                .designFrame(310, videoDisplayBottomY - 20, 60, 14, alignment: .trailing)
+                .designFrame(310, progressTrackBottomY - 20, 60, 14, alignment: .trailing)
                 .allowsHitTesting(false)
 
             // 拖动预览气泡（2026-11-16 手势 A 档）：松手才 seek（行业全如此），
@@ -524,7 +523,7 @@ struct DramaPlayerView: View {
                     .padding(.horizontal, 10)
                     .padding(.vertical, 5)
                     .background(Capsule().fill(Color.black.opacity(0.55)))
-                    .position(x: min(max(390 * progressValue, 45), 345), y: videoDisplayBottomY - 39)
+                    .position(x: min(max(390 * progressValue, 45), 345), y: progressTrackBottomY - 39)
                     .allowsHitTesting(false)
             }
         }

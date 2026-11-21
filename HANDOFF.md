@@ -31,6 +31,13 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
   ⑥ `DramaAPI.apiPost` 请求回调开头调 `finishTasksAndInvalidate()`，避免 ephemeral session 持有 delegate 到 App 退出。
 - 验证：Release build + analyze 通过；`coretest --library`（含新增 PARSE 断言）与 `deduptest` 5/5 全通过；畸形 BYTERANGE 最小复现退出码 133 → 0。
 
+### 已完成代码、待真机验证（2026-11-21：popup 箭头 + 纸本材质 + 进度条基准修正）
+
+- **进度条基准改为「播放器视图底边」**：`DramaPlayerView.playerSurfaceBottomY` = 画布 770，`progressTrackBottomY` = 766（轨道 764…766、8pt 当前点 761…769，完整落在画面区内）。横屏片源在竖屏里 letterbox 时**不再**按画面底边算（此前会悬在屏幕中部）；完整进度条 / 时间 label / 预览气泡 / 清屏 2pt 细线全部改用新基准，模拟器截图已复核。
+- **popup 加箭头**：`AnchoredMenuBubbleShape`（圆角矩形 + 14×7 顶部箭头，填充与描边同一条 Path）+ `AnchoredMenuArrow(tipX:)`；竖屏「更多」、下载页「排序」、全屏「更多」三处都已指到触发按钮。箭头高度计入总高，卡片本体位置不变。
+- **纸本 popup 材质**：背景不透明 `paper`、描边 0.5 `paperRule`、圆角 8（与海报卡同值）、阴影 `paperInk@0.10 / r3 / y1.5`（替换原来 r14 的漂浮大阴影）、图标 14pt `.light`、选中勾改 `PaperCheckShape` 1.3pt 线稿。墨本（播放器）popup 维持 r14 + 深底 + 强阴影，两套不串。
+- **验证**：Debug/Release 构建通过、Analyze 通过；下载页排序、竖屏更多、全屏更多、清屏细线四张模拟器截图已检查（箭头对齐、无折角、无浮层玻璃感）。真机只需复核手感与观感。
+
 ### 已完成代码、待真机验证（2026-11-21：滑动与 2x 冲突修复）
 
 真机日志（用户提供，竖屏第 9 集段）定位到三处，已改：
