@@ -31,6 +31,16 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
   ⑥ `DramaAPI.apiPost` 请求回调开头调 `finishTasksAndInvalidate()`，避免 ephemeral session 持有 delegate 到 App 退出。
 - 验证：Release build + analyze 通过；`coretest --library`（含新增 PARSE 断言）与 `deduptest` 5/5 全通过；畸形 BYTERANGE 最小复现退出码 133 → 0。
 
+### 已完成代码、待真机验证（2026-11-21：滑动与 2x 冲突修复）
+
+真机日志（用户提供，竖屏第 9 集段）定位到三处，已改：
+
+- **长按 2x 判定 0.15s → 0.30s**（竖屏 `DramaPlayerView` + 全屏 `PlayerFullscreenController` 两处同值）：日志 `LONGPRESS began → LONGPRESS ended → seekPan began` 相邻，即「起手前顿一下」的横滑先起 2x、再被 44pt 打断，听感是滑一下先闪倍速。
+- **竖向滑动不再被 seekPan 吞掉**：`seekPan` 起手禁系统分页 pan 后转纵向，方向过滤把它丢弃，整次触摸既不 seek 也不翻页（日志 `scrubCommit SKIP noPreview` + `willEndDragging vY=0.00 delta=0`）。① `shouldBegin` 收紧到 `|dx|>8 && |dx|>|dy|*1.6`；② `didSeekPan(.ended)` 在「从未进入横向分支」时按 28% 页高 / 600pt/s 走 `turnPageByFallbackIfNeeded` 手动翻页，越末页走 `onPullBeyondEnd()`。
+- **左缘返回守卫改用触摸起点**（`location - translation`）：原来用 `.began` 位置，起点在 30pt 返回区内的手势漏判，返回时进度气泡闪一下（日志 `seekPan began x=36/34` → `scrubCancel interrupted`）。
+- **日志**：`seekPan began` 改打起点坐标；每次手势重置 `lastLoggedSeek`（此前跨手势共用，中间 dx 被节流吞掉）。
+- **验证**：Debug 构建 + Analyze 通过；手势类改动模拟器无法验证（合成事件进不了 App），需真机复测：顿一下再横滑不闪 2x、竖滑必翻页、左缘返回不出气泡。
+
 ### 已完成代码、待真机验证（2026-11-21：竖屏播放页 / 更新提示修订）
 
 - **全屏长按 2x 提示**：`PlayerFullscreenControlsView.fastForwardPill`（黑 0.55 胶囊 + 金字）随 `isFastForwarding` 显隐，与竖屏 `fastForwardCapsule` 同语义。

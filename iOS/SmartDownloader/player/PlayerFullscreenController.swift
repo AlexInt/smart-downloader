@@ -94,7 +94,7 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
     private var pendingTarget: Bool?
     /// 长按松手后的吞单击窗（与卡片 250ms 抑制同机制，全屏态本地持有）
     private var tapSuppressionUntil = Date.distantPast
-    /// 本次触摸是否按满 0.15s 真正起过 2x（perform 里置位）
+    /// 本次触摸是否按满 minimumPressDuration 真正起过 2x（.began 里置位）
     private var longPressOwnedTouch = false
     private var seekPan: UIPanGestureRecognizer?
     /// 横向 seek 的基准进度（began 时捕获，相对映射：位移/容器宽 = 进度增量）
@@ -800,7 +800,8 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
     //
     // 竖屏卡片六条仲裁约束的全屏版（UIKit 原生实现）：
     // ① 拖动先起 → seek 独占：pan .began 即 VM.beginSeekGesture，长按 perform 查闸门；
-    // ② 长按先起 → 2x 独占：perform（按满 0.15s）才起 2x，识别前最大位移 44pt；
+    // ② 长按先起 → 2x 独占：按满 0.30s 才起 2x（2026-11-21 由 0.15s 提高，见下），
+    //    识别前最大位移 44pt；
     //    2x 独占期间纵向漂移同样不调亮度/音量（handleSeekPan vertical 分支 guard）
     // ③ 长按松手 → 吞单击 250ms；④ 2x 只在 began（perform 等价态）里起；
     // ⑤ 松手才 seek（2026-11-16 手势 A 档）：拖动中只挂预览，.ended 提交（VM 内
@@ -812,13 +813,16 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
         container.addGestureRecognizer(tap)
 
         let long = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
-        long.minimumPressDuration = 0.15
+        long.minimumPressDuration = 0.30
         long.allowableMovement = 44
         // 识别前最大位移 44pt（2026-11-16 真机实证：放开到 10_000 时，连续横滑「松手
         // commit → 再按住」之间 >0.15s 的自然停顿必起 2x——旧闸门已关、新 pan 未达 10pt
-        // 阈值，无拦截。收紧后：起步快（0.15s 内滑出 >44pt）长按 fail、横滑接管；起步慢
-        // （按住不动）正常起 2x；allowableMovement 只约束识别前，2x 起来后指头漂移照样
-        // 不中断，旧语义保留
+        // 阈值，无拦截。收紧后：起步快（滑出 >44pt 早于判定时长）长按 fail、横滑接管；
+        // 起步慢（按住不动）正常起 2x；allowableMovement 只约束识别前，2x 起来后指头
+        // 漂移照样不中断，旧语义保留。
+        // 判定时长 0.15 → 0.30（2026-11-21 真机日志）：0.15s 时「起手前顿一下」的横滑
+        // 必先起 2x 再被 44pt 打断（LONGPRESS began → ended → seekPan began 紧邻），
+        // 听感是滑动先闪一下倍速。竖屏同一值，两处勿再分叉
         long.delegate = self
         container.addGestureRecognizer(long)
 

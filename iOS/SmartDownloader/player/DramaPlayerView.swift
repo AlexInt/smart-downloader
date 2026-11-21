@@ -213,8 +213,12 @@ struct DramaPlayerView: View {
         //      无拦截）。44pt 下起步快（0.15s 内滑出 >44pt）长按 fail，而漂移超限掉回 1x
         //      后 pan .changed 不再被 2x 独占挡，自然转为拖动 seek 预览，旧痛点闭环
         //   ③ 短按 2x 快速松手 → 同一次抬手还会被认成单击，误暂停（250ms 抑制窗吞掉）
-        //   ④ 2x 只能在 perform（按满 0.15s）里起，勿放 pressing(true)：pressing 在触摸
-        //      落下瞬间即回调（先于任何位移判定），放那里每次快速滑动都误触 2x（2026-11-11 修）
+        //   ④ 2x 只能在 perform（按满 minimumDuration）里起，勿放 pressing(true)：pressing 在
+        //      触摸落下瞬间即回调（先于任何位移判定），放那里每次快速滑动都误触 2x（2026-11-11 修）
+        //   ⑤ 判定时长 0.15s → 0.30s（2026-11-21 真机日志）：seekPan 要 10pt 才起手，用户
+        //      起手前顿一下（>0.15s）的横滑必然先起 2x、再被 44pt 打断——日志里就是
+        //      LONGPRESS began → ended → seekPan began 紧邻，听感是「滑一下先闪 2x」。
+        //      0.30s 后停顿起手不再误起；真横滑 <0.3s 内早已滑出 44pt，长按 fail 不受影响。
         .contentShape(Rectangle())
         .onTapGesture {
             if Date() < suppressTapUntil {
@@ -234,8 +238,8 @@ struct DramaPlayerView: View {
             print("PLAYER_DBG [CHECK] TAP → togglePlayback")
             playback.togglePlayback()
         }
-        .onLongPressGesture(minimumDuration: 0.15, maximumDistance: 44, pressing: { pressing in
-            // pressing 只做收尾；起 2x 在 perform（按满 0.15s 才回调）。
+        .onLongPressGesture(minimumDuration: 0.30, maximumDistance: 44, pressing: { pressing in
+            // pressing 只做收尾；起 2x 在 perform（按满 0.30s 才回调）。
             // pressing(true) 在触摸落下瞬间即回调，曾把起 2x 放在这里，
             // 导致所有快速滑动（含纵向翻页）都被误判成长按 → 闪 2x。
             guard !pressing else { return }
@@ -246,7 +250,7 @@ struct DramaPlayerView: View {
             playback.endFastForward()
             suppressTapUntil = Date().addingTimeInterval(0.25)
         }, perform: {
-            // 起手：按满 0.15s 才走到这里 —— 快速滑动（抬手早于 0.15s、或被
+            // 起手：按满 0.30s 才走到这里 —— 快速滑动（抬手早于 0.30s、或被
             // 纵向分页 pan 提前取消 touchesCancelled）根本进不来
             guard !playback.isSeekGestureActive else {
                 print("PLAYER_DBG [CHECK] LONGPRESS SKIP reason=seeking")

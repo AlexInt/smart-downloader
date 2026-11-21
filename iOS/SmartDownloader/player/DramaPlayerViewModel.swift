@@ -618,7 +618,7 @@ final class DramaPlayerViewModel: ObservableObject {
     /// seekPan 起手（约 10pt 位移）即翻转仲裁闸门：「拖动先起」的判定点不能等
     /// .changed 攒够「水平主导 + dx>6」——清屏下进度带不可见，横滑起点常落在带外
     /// （识别器曾按带内过滤 begin，收不到任何事件），斜起手快速转水平同理；长按
-    /// 0.15s 的 perform 会插进这个空窗误起 2x（闪倍速提示）。慢漂移起手慢于 0.15s，
+    /// 0.30s 的 perform 会插进这个空窗误起 2x（闪倍速提示）。慢漂移起手慢于 0.30s，
     /// 长按仍先起，2x 不受影响。此时尚未真正 seek，不动 isScrubbing。
     /// （2026-11-16 起竖滑也经此闸门：全屏竖滑 = 亮度/音量，同样独占本次触摸。）
     func beginSeekGesture() {
