@@ -6,7 +6,16 @@ struct BrowserView: View {
     /// 起始页统一由 Browser 域 Service 决策：设置页选中的默认快捷站点 > 上次访问页 > 空白页
     ///（见 Browser/BrowserStartPage.swift，View 层不再碰 UserDefaults）。
     /// 冒烟测试时临时把默认起始页改为 "http://127.0.0.1:8899/test.html"（见 iOS/smoke/ 目录）
-    static var initialURLString: String { BrowserStartPage().startURLString }
+    static var initialURLString: String {
+        #if DEBUG
+        // 路由诊断：`-dumpBrowserURL <url>` 直接以该地址起步（截图/落盘分析用）
+        let args = ProcessInfo.processInfo.arguments
+        if let i = args.firstIndex(of: "-dumpBrowserURL"), i + 1 < args.count {
+            return args[i + 1]
+        }
+        #endif
+        return BrowserStartPage().startURLString
+    }
 
     /// 快捷站点：地址与显示名都在设置页配置（`QuickLinkStore` 存 key/value 多条），
     /// 站点地址不再写死在代码里；列表超出屏宽可左右滑
@@ -720,6 +729,68 @@ struct WebViewContainer: UIViewRepresentable {
                 guard let title = result as? String, !title.isEmpty else { return }
                 self.parent.store.pageTitle = title
             }
+            #if DEBUG
+            // 路由诊断（2026-11-21，A4 拍板依据）：页面就绪后统计「卡片到底是 <a href>
+            // 还是 onclick / location 跳转」。结果写 Documents/routing-probe.log 并打控制台：
+            // 模拟器读不到 print、真机常锁屏，落盘才是稳定通道。
+            if parent.isPrimaryBrowser {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) {
+                    let js = """
+                    (function(){
+                      var anchors = Array.prototype.slice.call(document.querySelectorAll('a[href]'));
+                      var dramaA = anchors.filter(function(a){ return (a.getAttribute('href')||'').indexOf('/drama/') >= 0; });
+                      var onclickAll = Array.prototype.slice.call(document.querySelectorAll('[onclick]'));
+                      var onclickDrama = onclickAll.filter(function(e){ return (e.getAttribute('onclick')||'').indexOf('drama') >= 0; });
+                      var inline = Array.prototype.slice.call(document.scripts).filter(function(s){
+                        return !s.src && /pushState|replaceState|location[.]href/.test(s.textContent||'');
+                      }).length;
+                      return JSON.stringify({
+                        url: location.href,
+                        anchors: anchors.length,
+                        dramaAnchors: dramaA.length,
+                        sampleAnchors: dramaA.slice(0,5).map(function(a){ return a.getAttribute('href'); }),
+                        onclickAll: onclickAll.length,
+                        onclickDrama: onclickDrama.length,
+                        sampleOnclick: onclickDrama.slice(0,3).map(function(e){ return (e.getAttribute('onclick')||'').slice(0,100); }),
+                        inlineScriptsWithNav: inline,
+                        dataHref: document.querySelectorAll('[data-href],[data-url],[data-id]').length,
+                        sampleDataAttr: Array.prototype.slice.call(document.querySelectorAll('[data-href],[data-url],[data-id]')).slice(0,3).map(function(e){ return e.tagName + ':' + (e.getAttribute('data-href')||e.getAttribute('data-url')||e.getAttribute('data-id')); }),
+                        vue: !!(window.Vue || window.__VUE__ || window.__NUXT__ || document.querySelector('#app[data-v-app]')),
+                        next: !!window.__NEXT_DATA__
+                      });
+                    })();
+                    """
+                    webView.evaluateJavaScript(js) { result, error in
+                        if let json = result as? String {
+                            print("BROWSER: PROBE \(json)")
+                            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                                .appendingPathComponent("routing-probe.log")
+                            let line = json + "\n"
+                            if let handle = try? FileHandle(forWritingTo: url) {
+                                handle.seekToEndOfFile()
+                                handle.write(Data(line.utf8))
+                                try? handle.close()
+                            } else {
+                                try? line.write(to: url, atomically: true, encoding: .utf8)
+                            }
+                        } else {
+                            print("BROWSER: PROBE FAIL error=\(error?.localizedDescription ?? "nil")")
+                        }
+                    }
+                }
+            }
+            // `-dumpBrowserHTML` 把主帧 HTML 落盘到 Documents（离线分析用）
+            if ProcessInfo.processInfo.arguments.contains("-dumpBrowserHTML"),
+               parent.isPrimaryBrowser {
+                webView.evaluateJavaScript("document.documentElement.outerHTML") { result, _ in
+                    guard let html = result as? String else { return }
+                    let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+                        .appendingPathComponent("browser-dump.html")
+                    try? html.write(to: url, atomically: true, encoding: .utf8)
+                    print("BROWSER: dumpHTML bytes=\(html.utf8.count) -> \(url.lastPathComponent)")
+                }
+            }
+            #endif
             // 调查：提取页面元数据（og:image/标题/简介/图片列表），立即 + 3秒后（SPA 渲染滞后）各一次
             extractMeta(webView, delay: 0)
             extractMeta(webView, delay: 3)
