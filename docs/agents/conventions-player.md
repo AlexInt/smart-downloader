@@ -77,8 +77,8 @@
 
 竖屏与全屏不再用系统 `Menu` / `UIAlertController`：系统菜单无法套播放器墨色主题，横屏动作表还会被系统圆角/亮底打断。调研过的开源方案（`aheze/Popovers`、`qusc/SwiftUI-Popover`、`exyte/AnchoredPopup`、`DYPopoverView`、`Sheeeeeeeeet`、`ChidoriMenu`）都能做，但项目保持零第三方依赖，且横屏要挂进旋转容器，最终自写：
 
-- **竖屏**：`PlayerFeedView.showMoreMenu` + `moreMenuLayer`，`PlayerMoreMenu`（SwiftUI）用 `designFrame` 锚在「更多」三点下方；全画布半透明层点击关闭；`moreButton` 是普通 Button，不再是 `Menu`。
+- **竖屏**：`PlayerFeedView.showMoreMenu` + `moreMenuLayer`，`AnchoredMenu(items:theme:.playerInk)`（Components 通用组件）用 `designFrame` 锚在「更多」三点下方；全画布半透明层点击关闭；`moreButton` 是普通 Button，不再是 `Menu`。
 - **全屏**：`PlayerFullscreenController.presentMoreMenu` + `PlayerMoreMenuView`（UIKit，Auto Layout + UIStackView），卡片挂在 `PlayerFullscreenControlsView` 内随容器旋转；**必须先 `controls.addSubview(menu)` 再 `menu.install(in:)`**——约束跨 source（moreButton）与菜单，没有共同祖先会直接抛 `NSGenericException`（2026-11-21 首屏实证）。退出/teardown 必须 `dismissMoreMenu`。
-- **共享样式** `PlayerMoreMenuStyle`：宽 188、行高 46、圆角 14、内边距 14、图标 18、`ratePanel@0.97` 底、白 0.14 描边、`overlayInk` 文字、`overlayInkSub` 图标、白 0.08 分隔线；不要两套各写一遍。
+- **共享几何/主题**：`AnchoredMenuMetrics` + `AnchoredMenuTheme.playerInk`（SwiftUI）与 `PlayerMoreMenuStyle`（UIKit，几何引用同一 Metrics）；宽 188、行高 46、圆角 14、内边距 14、图标 18、`ratePanel@0.97` 底、白 0.14 描边。**下载页排序复用 `AnchoredMenu(theme:.paper)`**（184 宽 / 40 行高 / 选中朱砂勾），不要另写一套。
 - **菜单项**：竖屏 = 从头播放 / 清屏模式（或退出清屏）/ 静音（或取消静音）；全屏 = 下一集 / 清屏 / 静音。点空白关闭，点项先收起再执行。
 - **调试**：`-playerMoreMenu` 配合 `-playerPreview`（竖屏）或 `-playerPreview -playerFullscreen`（横屏）直接打开定帧。

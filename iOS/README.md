@@ -154,6 +154,7 @@ iOS/
 │   │   ├── PosterGrid.swift        #   纸本海报卡+网格（详情推荐/我的/下载页三处共用）
 │   │   ├── PaperProgressBar.swift  #   2pt 纸本进度条（下载页行/剧集管理共用）
 │   │   ├── HalfSheet.swift         #   半屏 sheet 统一容器/标题/关闭/主题
+│   │   ├── AnchoredMenu.swift      #   通用锚定 popup（播放器更多/下载排序）
 │   │   ├── PaperEpisodeCell.swift  #   纸本选集格（主屏/管理网格共用）
 │   │   └── ToastView.swift         #   通用 toast
 │   ├── Drama/                      # 剧集域（详情页 + 站点数据）
@@ -235,7 +236,7 @@ iOS/
 │       ├── FullscreenDrawers.swift     # 全屏抽屉（选集/清晰度）
 │       ├── PlaybackFreezeFrame.swift   # 切集冻帧（换集不黑闪）
 │       ├── PlayerOverlayGlyphs.swift   # 播放页自绘图元库
-│       ├── PlayerMoreMenu.swift        # 横竖屏「更多」自定义 popup
+│       ├── PlayerMoreMenu.swift        # 横屏「更多」UIKit 锚定卡片
 │       ├── PlayerPreviewEntry.swift    # Debug 定帧入口（#if DEBUG）
 │       └── DramaPlayerContainer.swift  # fullScreenCover 组装根
 ├── LaunchSplashView.swift         # 启动屏（显式工程引用，不在同步文件夹内）

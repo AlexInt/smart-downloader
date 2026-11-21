@@ -235,6 +235,7 @@ cd iOS && xcodebuild -project SmartDownloader.xcodeproj -scheme SmartDownloader 
 |---|---|
 | `-startDownloadedPage` | 下载页直接落在「已下载」分段 |
 | `-startEditMode` | 下载页直接进编辑模式 |
+| `-downloadsSortMenu` | 下载页「已下载」直接打开排序 popup（并自动落到已下载分段） |
 | `-settingsPreview` | 配置启动 tab 为「我的」时直接 push 设置页（纸本设置页机型快照验收，样张/定帧数据清理跳过） |
 | `-autoTestDownload <URL>` | 启动即自动下载（真机蜂窝链路冒烟） |
 | `-perfLog` | Release 启用主线程卡顿探针（Debug 常开） |

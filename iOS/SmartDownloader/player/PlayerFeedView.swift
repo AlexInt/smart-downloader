@@ -195,28 +195,32 @@ struct PlayerFeedView: View {
                 .onTapGesture { showMoreMenu = false }
                 .frame(width: DWLayout.designWidth, height: DWLayout.designHeight)
 
-            PlayerMoreMenu(items: moreMenuItems) { item in
+            AnchoredMenu(items: moreMenuItems, theme: .playerInk) { item in
                 showMoreMenu = false
                 item.action()
             }
-            .designFrame(184, 100, PlayerMoreMenuStyle.width, 152, alignment: .topLeading)
+            .designFrame(184, 100, AnchoredMenuMetrics.playerWidth,
+                         AnchoredMenuMetrics.height(rows: moreMenuItems.count,
+                                                    rowHeight: AnchoredMenuMetrics.playerRowHeight,
+                                                    cardPadding: AnchoredMenuMetrics.cardPadding),
+                         alignment: .topLeading)
         }
         .frame(width: DWLayout.designWidth, height: DWLayout.designHeight, alignment: .topLeading)
     }
 
-    private var moreMenuItems: [PlayerMoreMenuItem] {
+    private var moreMenuItems: [AnchoredMenuItem] {
         [
-            PlayerMoreMenuItem(id: "replay", title: "从头播放", icon: "arrow.counterclockwise") {
+            AnchoredMenuItem(id: "replay", title: "从头播放", icon: "arrow.counterclockwise") {
                 vm.playback.seek(fraction: 0)
                 print("PLAYER_DBG [CHECK] more menu → replay from start")
             },
-            PlayerMoreMenuItem(id: "clean",
+            AnchoredMenuItem(id: "clean",
                                title: vm.playback.isCleanScreen ? "退出清屏" : "清屏模式",
                                icon: "rectangle.dashed") {
                 vm.playback.isCleanScreen.toggle()
                 print("PLAYER_DBG [CHECK] more menu → cleanScreen=\(vm.playback.isCleanScreen)")
             },
-            PlayerMoreMenuItem(id: "mute",
+            AnchoredMenuItem(id: "mute",
                                title: vm.playback.isMuted ? "取消静音" : "静音",
                                icon: vm.playback.isMuted ? "speaker.slash" : "speaker") {
                 vm.playback.isMuted.toggle()

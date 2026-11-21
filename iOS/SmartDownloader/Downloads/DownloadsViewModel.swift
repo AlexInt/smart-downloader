@@ -53,7 +53,9 @@ final class DownloadsViewModel: ObservableObject {
         // 仅 Debug 生效，Release 分支连判断都不编译进去。
         #if DEBUG
         let arguments = ProcessInfo.processInfo.arguments
-        if arguments.contains("-startDownloadedPage") { page = .completed }
+        if arguments.contains("-startDownloadedPage") || arguments.contains("-downloadsSortMenu") {
+            page = .completed
+        }
         if arguments.contains("-startEditMode") { selectionMode = true }
         #endif
         // 任务的任何变化（新增/完成/删除）都可能改变磁盘占用 → 去抖后重算；

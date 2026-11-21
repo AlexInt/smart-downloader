@@ -47,9 +47,9 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 - **开源调研**：对比 aheze/Popovers、qusc/SwiftUI-Popover、exyte/AnchoredPopup、DYPopoverView、Sheeeeeeeeet、ChidoriMenu；均能实现，但项目零第三方依赖，且横屏菜单要挂进旋转容器，最终自写。
 - **竖屏**：`PlayerFeedView.moreButton` 从系统 `Menu` 改为普通 Button + `PlayerMoreMenu` overlay；卡片锚在三点下方，点空白关闭，项为从头播放/清屏/静音。
 - **横屏**：`PlayerFullscreenController.presentMoreMenu` 从 `UIAlertController` 改为 `PlayerMoreMenuView`（UIKit Auto Layout + UIStackView），挂在全屏控制层内随容器旋转；项为下一集/清屏/静音。**先 addSubview 再 install**，否则跨 source 约束无共同祖先会崩（首轮截图实证并已修）；teardown/退出会收掉菜单。
-- **共享样式** `PlayerMoreMenuStyle`：宽 188 / 行高 46 / r14 / 墨底 / 白描边 / overlayInk 文字，横竖屏同一套 metrics 与色值。
-- **调试**：新增 `-playerMoreMenu`（竖屏；配合 `-playerFullscreen` 验横屏）。
-- **验证**：Debug/Release 构建通过、Analyze 通过；竖屏 popup 截图（锚在三点下方）与横屏 popup 截图（旋转后卡片/文案方向正确）通过；实体机点按项、点外关闭、旋转中开菜单仍待回归。
+- **共享样式**：`AnchoredMenuMetrics` + `AnchoredMenuTheme.playerInk`（SwiftUI）/ `PlayerMoreMenuStyle`（UIKit，几何同源）；下载页「已下载」排序也改用 `AnchoredMenu(theme:.paper)`，去掉系统 Menu/Picker，当前项打朱砂勾。
+- **调试**：新增 `-playerMoreMenu`（竖屏；配合 `-playerFullscreen` 验横屏）与 `-downloadsSortMenu`（下载页已下载分段直接打开排序弹层）。
+- **验证**：Debug/Release 构建通过、Analyze 通过；竖屏 popup 截图（锚在三点下方）、横屏 popup 截图（旋转后卡片/文案方向正确）、下载页排序弹层截图（纸本主题、当前项朱砂勾）通过；实体机点按项、点外关闭、旋转中开菜单仍待回归。
 
 ### 已完成代码、待真机验证（2026-11-21：剧集页本剧下载管理）
 

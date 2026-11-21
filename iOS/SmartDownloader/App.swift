@@ -162,6 +162,9 @@ struct SmartDownloaderApp: App {
                 DramaUpdateChecker.shared.checkIfNeeded(reason: "launch")
                 // 启动清理：按设置的保留期限移除从未播放的已下载集（样张/定帧模式跳过）
                 let args = ProcessInfo.processInfo.arguments
+                if args.contains("-downloadsSortMenu") {
+                    selectedTab = .downloads
+                }
                 if !args.contains("-dramaPreview"), !args.contains("-playerPreview"),
                    !args.contains("-downloadsSeries"), !args.contains("-settingsPreview") {
                     let downloadManager = manager

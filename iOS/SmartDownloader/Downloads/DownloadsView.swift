@@ -97,6 +97,8 @@ struct DownloadsView: View {
     @State private var pushedSeries: SeriesRoute?
     /// `-downloadsSeries` 只消费一次
     @State private var debugSeriesPushed = false
+    /// 排序 popup（2026-11-21 与播放器「更多」共用 AnchoredMenu 组件）
+    @State private var showSortMenu = false
 
     init(manager: DownloadManager, vm: DownloadsViewModel, progressVM: PlaybackProgressViewModel) {
         self.manager = manager
@@ -125,6 +127,19 @@ struct DownloadsView: View {
             // 不接收祖先追加的底部安全区（已知传递缺陷）→ 列表满屏时最后一行被 bar 盖住。
             // 这里按 bar 实高显式补底部安全区（MainTab.barReservedHeight 与 bar 内边距同步）。
             .safeAreaPadding(.bottom, MainTab.barReservedHeight)
+            .overlay {
+                if showSortMenu { sortMenuOverlay }
+            }
+            .onChange(of: vm.page) { _, _ in showSortMenu = false }
+            .onChange(of: vm.selectionMode) { _, editing in
+                if editing { showSortMenu = false }
+            }
+            #if DEBUG
+            .onAppear {
+                guard ProcessInfo.processInfo.arguments.contains("-downloadsSortMenu") else { return }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { showSortMenu = true }
+            }
+            #endif
             // 设计稿没有系统导航栏：分段头就是页头
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $pushedSeries) { route in
@@ -476,12 +491,9 @@ struct DownloadsView: View {
                         vm.toggleEditMode()
                     }
 
-                    Menu {
-                        Picker("排列顺序", selection: $vm.sortOrder) {
-                            ForEach(DownloadSortOrder.allCases) { order in
-                                Label(order.label, systemImage: order.icon).tag(order)
-                            }
-                        }
+                    Button {
+                        print("PLAYER_DBG [Downloads] sort button tap → popup")
+                        showSortMenu.toggle()
                     } label: {
                         PaperSortShape()
                             .stroke(DWColor.paperIcon,
@@ -490,10 +502,41 @@ struct DownloadsView: View {
                             .frame(width: 22, height: 22)
                             .contentShape(Rectangle())
                     }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("排序")
+                    .accessibilityValue(vm.sortOrder.label)
                 }
             }
         }
         .frame(height: 22)
+    }
+
+    private var sortMenuOverlay: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.opacity(0.10)
+                .ignoresSafeArea()
+                .contentShape(Rectangle())
+                .onTapGesture { showSortMenu = false }
+
+            AnchoredMenu(items: sortMenuItems, theme: .paper) { item in
+                showSortMenu = false
+                item.action()
+            }
+            .padding(.top, 96)
+            .padding(.trailing, DWLayout.pageEdge)
+        }
+    }
+
+    private var sortMenuItems: [AnchoredMenuItem] {
+        DownloadSortOrder.allCases.map { order in
+            AnchoredMenuItem(id: order.rawValue,
+                             title: order.label,
+                             icon: order.icon,
+                             isSelected: vm.sortOrder == order) {
+                vm.sortOrder = order
+                print("PLAYER_DBG [Downloads] sort select \(order.rawValue)")
+            }
+        }
     }
 
     private var seriesStatText: String {

@@ -37,3 +37,7 @@
      SMARTDOWNLOADER_DIR="$PWD/out/dedup-fixture" ./deduptest   # 5 断言 PASS/FAIL 逐条打印
      ```
      覆盖「同集双目录只列一条 / 播放目录与列表一致（preferredEpisodeFolder 两侧共用）/ 重试摘旧（含不夺走能播的 done）/ 落盘后只留一条 / 散装不去重」；改 `pruneSupersededAttempts` / `loadLibrary` / `preferredEpisodeFolder` / `registerEpisode` 后必须重跑。模拟器看列表用 `-downloadsSeries <剧名>` 直接推入剧详情（点不了卡片），磁盘造 `第01集` + `第01集(1)` 时详情页只应有一行。
+
+## 下载页「已下载」排序 popup（2026-11-21）
+
+排序不再用系统 `Menu` + `Picker`：`DownloadsView` 用 `showSortMenu` + `AnchoredMenu(theme: .paper)`（与播放器「更多」同一个组件），右上角锚定、点空白关闭；选项仍来自 `DownloadSortOrder.allCases`，当前项打朱砂勾，选择后写回 `vm.sortOrder`（持久化仍走 `DownloadsSortPreferences`）。切分段/进编辑模式会主动收起。调试参数 `-downloadsSortMenu`（自动落到已下载分段并打开弹层）。

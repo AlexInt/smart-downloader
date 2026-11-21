@@ -1,4 +1,3 @@
-import SwiftUI
 import UIKit
 
 // MARK: - 播放器「更多」自定义菜单（2026-11-21）
@@ -9,17 +8,19 @@ import UIKit
 //   - qusc/SwiftUI-Popover：要求 Swift 6，本项目锁 Swift 5；
 //   - exyte/AnchoredPopup：iOS17+、从触发视图生长，依赖同样偏重；
 //   - Sheeeeeeeeet / ChidoriMenu：系统菜单/动作表外观，定制仍需重写。
-// 因此共享一套 PlayerMoreMenuStyle：竖屏用 SwiftUI overlay，横屏用 UIKit 卡片挂进旋转容器。
+// SwiftUI 侧与下载页排序共用 Components/AnchoredMenu；本文件只保留横屏 UIKit 卡片，
+// 几何复用 AnchoredMenuMetrics，配色走播放器墨本。
 
+/// 横屏 UIKit 侧几何/色值；几何与 SwiftUI 侧共用 `AnchoredMenuMetrics`。
 enum PlayerMoreMenuStyle {
-    static let width: CGFloat = 188
-    static let rowHeight: CGFloat = 46
-    static let cornerRadius: CGFloat = 14
-    static let horizontalPadding: CGFloat = 14
-    static let iconSize: CGFloat = 18
-    static let iconTextGap: CGFloat = 12
-    static let cardPadding: CGFloat = 6
-    static let anchorGap: CGFloat = 8
+    static let width = AnchoredMenuMetrics.playerWidth
+    static let rowHeight = AnchoredMenuMetrics.playerRowHeight
+    static let cornerRadius = AnchoredMenuMetrics.playerCornerRadius
+    static let horizontalPadding = AnchoredMenuMetrics.horizontalPadding
+    static let iconSize = AnchoredMenuMetrics.iconSize
+    static let iconTextGap = AnchoredMenuMetrics.iconTextGap
+    static let cardPadding = AnchoredMenuMetrics.cardPadding
+    static let anchorGap = AnchoredMenuMetrics.anchorGap
 
     static let background = DWUIColor.ratePanel.withAlphaComponent(0.97)
     static let border = UIColor.white.withAlphaComponent(0.14)
@@ -29,83 +30,18 @@ enum PlayerMoreMenuStyle {
     static let pressed = UIColor.white.withAlphaComponent(0.08)
 }
 
-struct PlayerMoreMenuItem: Identifiable {
-    let id: String
-    let title: String
-    let icon: String
-    let action: () -> Void
-}
-
-// MARK: - SwiftUI（竖屏）
-
-struct PlayerMoreMenu: View {
-    let items: [PlayerMoreMenuItem]
-    let onSelect: (PlayerMoreMenuItem) -> Void
-
-    var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
-                Button {
-                    onSelect(item)
-                } label: {
-                    HStack(spacing: PlayerMoreMenuStyle.iconTextGap) {
-                        Image(systemName: item.icon)
-                            .font(.system(size: PlayerMoreMenuStyle.iconSize, weight: .regular))
-                            .foregroundStyle(DWColor.overlayInkSub)
-                            .frame(width: 20)
-                        Text(item.title)
-                            .font(DWFont.cn(15))
-                            .foregroundStyle(DWColor.overlayInk)
-                            .lineLimit(1)
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, PlayerMoreMenuStyle.horizontalPadding)
-                    .frame(height: PlayerMoreMenuStyle.rowHeight)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(PlayerMoreMenuRowStyle())
-
-                if index < items.count - 1 {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.08))
-                        .frame(height: 1)
-                        .padding(.leading, PlayerMoreMenuStyle.horizontalPadding + 20
-                                + PlayerMoreMenuStyle.iconTextGap)
-                }
-            }
-        }
-        .padding(.vertical, PlayerMoreMenuStyle.cardPadding)
-        .frame(width: PlayerMoreMenuStyle.width)
-        .background(
-            RoundedRectangle(cornerRadius: PlayerMoreMenuStyle.cornerRadius)
-                .fill(DWColor.ratePanel.opacity(0.97)))
-        .overlay(
-            RoundedRectangle(cornerRadius: PlayerMoreMenuStyle.cornerRadius)
-                .stroke(Color.white.opacity(0.14), lineWidth: 1))
-        .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
-        .accessibilityElement(children: .contain)
-    }
-}
-
-private struct PlayerMoreMenuRowStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .background(configuration.isPressed ? Color.white.opacity(0.08) : Color.clear)
-    }
-}
-
 // MARK: - UIKit（横屏全屏容器）
 
 /// 横屏「更多」：挂在 `PlayerFullscreenControlsView`（随容器旋转）里的锚定卡片。
 /// 用 Auto Layout + UIStackView（AGENTS：UIKit 新代码不再手算 frame）。
 final class PlayerMoreMenuView: UIView {
-    private let items: [PlayerMoreMenuItem]
+    private let items: [AnchoredMenuItem]
     private let card = UIView()
     private var sourceView: UIView?
     private var onDismiss: (() -> Void)?
     private var isDismissing = false
 
-    init(items: [PlayerMoreMenuItem],
+    init(items: [AnchoredMenuItem],
          source: UIView,
          onDismiss: (() -> Void)? = nil) {
         self.items = items
@@ -249,9 +185,9 @@ final class PlayerMoreMenuView: UIView {
 }
 
 private final class PlayerMoreMenuRow: UIControl {
-    let item: PlayerMoreMenuItem
+    let item: AnchoredMenuItem
 
-    init(item: PlayerMoreMenuItem) {
+    init(item: AnchoredMenuItem) {
         self.item = item
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false

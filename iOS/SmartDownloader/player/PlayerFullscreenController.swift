@@ -712,19 +712,19 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
     private func presentMoreMenu(from source: UIView) {
         guard let controls else { return }
         dismissMoreMenu(animated: false)
-        let items: [PlayerMoreMenuItem] = [
-            PlayerMoreMenuItem(id: "next", title: "下一集", icon: "forward.end") { [weak self] in
+        let items: [AnchoredMenuItem] = [
+            AnchoredMenuItem(id: "next", title: "下一集", icon: "forward.end") { [weak self] in
                 print("PLAYER_DBG [Fullscreen] more menu next episode")
                 self?.advanceToNextEpisode()
             },
-            PlayerMoreMenuItem(id: "clean",
+            AnchoredMenuItem(id: "clean",
                                title: playback.isCleanScreen ? "退出清屏" : "清屏模式",
                                icon: "rectangle.dashed") { [weak self] in
                 guard let self else { return }
                 self.playback.isCleanScreen.toggle()
                 print("PLAYER_DBG [Fullscreen] more menu cleanScreen=\(self.playback.isCleanScreen)")
             },
-            PlayerMoreMenuItem(id: "mute",
+            AnchoredMenuItem(id: "mute",
                                title: playback.isMuted ? "取消静音" : "静音",
                                icon: playback.isMuted ? "speaker.slash" : "speaker") { [weak self] in
                 guard let self else { return }
