@@ -302,13 +302,16 @@ struct PlayerPagingScrollView: UIViewRepresentable {
             // 被拒绝的斜滑/竖滑交给系统 pan：纵向分量显著，切集更符合意图。
             guard gestureRecognizer === seekPan,
                   let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
-            // 2026-11-21 真机日志实证：纯竖滑在起手那 ~10pt 里也可能横向分量略大，被 seekPan
-            // 认领后转纵向 → .changed 的方向过滤把它丢掉，而系统分页 pan 已在 .began 被禁用 →
-            // 整次触摸既没翻页也没 seek（日志：seekPan began → scrubCommit SKIP noPreview +
-            // willEndDragging vY=0.00 delta=0）。起手比例收紧到 1.6（32° 内仍算横滑），
-            // 更斜的交还给分页；残余误认领由 .ended 的翻页兜底接住。
+            // 起手比例 1.3（离水平 37.6° 内算横滑）：1.6 太严——手稍斜的横滑被拒后交给
+            // 分页 pan，页面只上下弹一下、既不 seek 也不翻页，手感就是「拖不动」（2026-11-21
+            // 用户实报）。残余的近竖滑误认领由 .ended 的翻页兜底接住。
             let t = pan.translation(in: pan.view)
-            return abs(t.x) >= 8 && abs(t.x) > abs(t.y) * 1.6
+            let claim = abs(t.x) > abs(t.y) * 1.3
+            if !claim {
+                let ratio = abs(t.x) / max(abs(t.y), 1)
+                print("PLAYER_DBG [CHECK] seekPan REJECT tx=\(Int(t.x)) ty=\(Int(t.y)) ratio=\(String(format: "%.2f", ratio)) → pager owns")
+            }
+            return claim
         }
 
         @objc func didSeekPan(_ pan: UIPanGestureRecognizer) {
@@ -392,7 +395,14 @@ struct PlayerPagingScrollView: UIViewRepresentable {
         /// UIKit pan 的 y 向下为正，手指上移（dy<0）= 翻下一页。
         private func turnPageByFallbackIfNeeded(dy: CGFloat, vy: CGFloat, in scroll: UIScrollView) {
             let height = scroll.bounds.height
-            guard height > 0, abs(dy) > height * 0.28 || abs(vy) > 600 else { return }
+            guard height > 0 else { return }
+            guard abs(dy) > height * 0.28 || abs(vy) > 600 else {
+                // 只记「确实拖了但没到门槛」的：太短的拖拽本来就该回弹，不打日志
+                if abs(dy) > 40 || abs(vy) > 200 {
+                    print("PLAYER_DBG [CHECK] pageTurnFallback SKIP reason=belowThreshold dy=\(Int(dy)) vy=\(Int(vy)) need=\(Int(height * 0.28))")
+                }
+                return
+            }
             guard let current = parent.currentSort,
                   let index = parent.slots.firstIndex(where: { $0.sort == current }) else {
                 print("PLAYER_DBG [CHECK] pageTurnFallback SKIP reason=noCurrent dy=\(Int(dy)) vy=\(Int(vy))")
