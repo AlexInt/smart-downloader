@@ -47,6 +47,7 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 - **下载页无任务不显示「下载中 0」**：两个分段始终保留，空任务时也能落在「下载中」空页；分段文案为空时只写「下载中」（不拼 0）。
 - **下载空态矢量图标**：新增 `PaperEmptyDownloadShape`（托盘 + 下箭头，1.4pt 线稿），`paperEmpty` 统一「图标 → 标题 → 提示」。
 - **剧集页首次加载骨架屏**：`DramaDetailSkeleton` 按区块顺序摆 `paperChipSel` 块（海报/剧名/标签/简介/选集标题/6 列选集格/主按钮），1.0↔0.72 呼吸；新增定帧参数 `-dramaSkeletonPreview`。
+- **骨架屏收尾按头部就绪判断**（2026-11-21 用户实报「骨架屏消失太早，只有选集出现」）：详情接口回来后不再立刻撤骨架——`holdLoadingForFirstPaint` 保持骨架，等 `harvestIfNeeded` 采集回调（封面/简介/推荐落库后）再 `finishFirstPaint`，最多 5s 超时。缓存命中且封面/简介都齐的路径仍然秒出。日志：`firstPaint HOLD / DONE / TIMEOUT`。
 - **验证**：Debug/Release 构建 + Analyze 通过；模拟器截图已看：启动选择半屏、保留期半屏、下载空态（含矢量图标、无分段头）、剧集骨架屏。真机需复核设置页左缘返回手感。
 
 ### 已完成代码、待真机验证（2026-11-21：popup 箭头 + 纸本材质 + 进度条基准修正）

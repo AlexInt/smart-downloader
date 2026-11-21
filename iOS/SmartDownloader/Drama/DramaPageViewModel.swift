@@ -99,6 +99,8 @@ final class DramaPageViewModel: ObservableObject {
     private var lastRevalidatedAt: Date?
     /// 封面拉取在飞行中标志：三个赋值点先后走到 applyCover，不重复发同一请求
     private var coverFetchInFlight = false
+    /// 首屏骨架屏等待：详情已回、封面/简介还没到时，等采集完成或最多 5s
+    private var firstPaintWork: DispatchWorkItem?
     /// 已下载集点播的播放入口（View 据此 fullScreenCover；View 仅在 onClose 时置 nil）。
     /// didSet 探针：退出播放页的 5.2s 主线程冻结无我们日志，先把「绑定置 nil → fullScreenCover
     /// 收起 → 详情页重现」这条链路的时间戳钉出来，与 stallProbe 的 mainStall 对照判读
@@ -893,9 +895,16 @@ final class DramaPageViewModel: ObservableObject {
             fromCache = true
             refreshUpdateState()
             applyLibraryState(for: info)
-            harvestIfNeeded()
+            // 首屏观感（2026-11-21 用户实报「骨架屏消失太早」）：缓存有封面和简介就
+            // 立即放行（SWR 秒出）；缺任一项说明头部还没齐，保持骨架屏等采集补上
+            let headerMissing = coverURL == nil || intro == nil
+            if headerMissing {
+                holdLoadingForFirstPaint()
+            } else {
+                loading = false
+            }
+            harvestIfNeeded { [weak self] in self?.finishFirstPaint() }
             revalidateIfNeeded()
-            loading = false
             return
         }
         fetchAndCache()
@@ -1033,9 +1042,15 @@ final class DramaPageViewModel: ObservableObject {
                 self.refreshUpdateState()
                 self.applyLibraryState(for: info)
                 self.refreshRecommendations()
-                self.harvestIfNeeded(force: forceHarvest)
+                if !quiet {
+                    // 详情回来了但封面/简介/推荐还在采集：骨架屏继续显示，等采集完成
+                    // 或 5s 超时，避免出现「只有选集、头部全空」的半成品页
+                    self.holdLoadingForFirstPaint()
+                }
+                self.harvestIfNeeded(force: forceHarvest) { [weak self] in
+                    self?.finishFirstPaint()
+                }
                 print("PLAYER_DBG [Entry] fetch OK quiet=\(quiet) name=\(info.name) episodes=\(info.episodes.count)")
-                if !quiet { self.loading = false }
                 completion?(true)
             case .failure(let error):
                 // 有缓存时网络失败不白屏：回退缓存继续用
@@ -1122,11 +1137,12 @@ final class DramaPageViewModel: ObservableObject {
     /// 重抓（cover/intro/推荐/档案全在本地库，离线可用）——不再「每次进页都请求」；
     /// 过期或从未抓过才触发；↻ 刷新按钮 force 绕过闸门强制更新。
     /// 同一次访问内只抓一次（缓存分支与网络分支都会调到这里）。
-    private func harvestIfNeeded(force: Bool = false) {
+    private func harvestIfNeeded(force: Bool = false, completion: (() -> Void)? = nil) {
         // force（↻ 刷新）先于访问去重判定：force 的语义是绕过全部闸门强制重抓，
         // 曾把 guard 放在 force 判断之前导致 ↻ 的强制采集被 alreadyThisVisit 吞掉（真机日志实证）
         guard !hasHarvestedThisVisit || force else {
             print("PLAYER_DBG [Entry] harvest SKIP reason=alreadyThisVisit")
+            completion?()
             return
         }
         hasHarvestedThisVisit = true
@@ -1139,6 +1155,7 @@ final class DramaPageViewModel: ObservableObject {
             let coverOK = DramaCoverCache.validLocalURL(site: target.site, dramaID: target.dramaID) != nil
             if age < DramaCoverCache.maxAge && coverOK {
                 print("PLAYER_DBG [Entry] harvest SKIP reason=fresh \(days)d<=15d cover=ok")
+                completion?()
                 return
             }
             print("PLAYER_DBG [Entry] harvest trigger reason=\(age < DramaCoverCache.maxAge ? "coverMissing" : "stale") \(days)d cover=\(coverOK ? "ok" : "missing")")
@@ -1156,7 +1173,35 @@ final class DramaPageViewModel: ObservableObject {
             }
             // 详情整包这时才落库，推荐剧 / 档案字段在此刷新为最新值
             self.refreshRecommendations()
+            completion?()
         }
+    }
+
+    // MARK: - 首屏骨架屏等待
+
+    /// 详情已回但头部还没齐（封面/简介缺失）：先别撤骨架屏，等采集回调或 5s 超时。
+    /// 只对非静默加载生效；`info == nil` 时本来就在骨架屏，不需要处理。
+    private func holdLoadingForFirstPaint() {
+        guard info != nil else { return }
+        loading = true
+        firstPaintWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            print("PLAYER_DBG [Entry] firstPaint TIMEOUT cover=\(self.coverURL != nil) intro=\(self.intro != nil) reco=\(self.recommendations.count) → 显示半成品页")
+            self.finishFirstPaint()
+        }
+        firstPaintWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5.0, execute: work)
+        print("PLAYER_DBG [Entry] firstPaint HOLD cover=\(coverURL != nil) intro=\(intro != nil) reco=\(recommendations.count)")
+    }
+
+    /// 采集回调 / 超时 / 早退分支都走这里：只撤骨架屏，幂等。
+    private func finishFirstPaint() {
+        firstPaintWork?.cancel()
+        firstPaintWork = nil
+        guard loading else { return }
+        print("PLAYER_DBG [Entry] firstPaint DONE cover=\(coverURL != nil) intro=\(intro != nil) reco=\(recommendations.count)")
+        loading = false
     }
 
     /// 已下载集：拉起沉浸式竖屏播放页。全剧集数同步与滑动调度交给 PlaybackQueueService。
