@@ -334,8 +334,7 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
 
         // 控制层 + 手势：控制层随容器自转（左上角返回 icon 返回竖屏，无独立退出全屏按钮）
         let controls = PlayerFullscreenControlsView(playback: playback)
-        controls.frame = container.bounds
-        controls.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        controls.translatesAutoresizingMaskIntoConstraints = false
         controls.localInsets = Self.localInsets(rotationAngle: rotationAngle, windowInsets: window.safeAreaInsets)
         // 动画期间父视图 alpha=0 隐藏，完成时置 1——子控件显隐由控制层自管，
         // 父视图 alpha 不能一直为 0（曾因此整个控制层不可见：返回/清屏/进度条全消失）
@@ -360,6 +359,12 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
             self?.showControlsToast("本地片源只有原始清晰度")
         }
         container.addSubview(controls)
+        NSLayoutConstraint.activate([
+            controls.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            controls.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            controls.topAnchor.constraint(equalTo: container.topAnchor),
+            controls.bottomAnchor.constraint(equalTo: container.bottomAnchor),
+        ])
         self.controls = controls
         installGestures(on: container)
         // 音量桥挂进窗口树（2026-11-16 手势 A 档：竖滑右半调音量靠 MPVolumeView；

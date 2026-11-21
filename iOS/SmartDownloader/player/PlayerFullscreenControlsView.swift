@@ -581,9 +581,7 @@ final class PlayerFullscreenControlsView: UIView {
         let rightGroup: [UIView] = [lockButton, volumeButton]
 
         func layoutRect(_ view: UIView) -> CGRect {
-            CGRect(x: view.center.x - view.bounds.width / 2,
-                   y: view.center.y - view.bounds.height / 2,
-                   width: view.bounds.width, height: view.bounds.height)
+            layoutRects[ObjectIdentifier(view)] ?? view.frame
         }
         func union(_ views: [UIView]) -> CGRect {
             views.reduce(CGRect.null) { $0.union(layoutRect($1)) }
@@ -615,7 +613,7 @@ final class PlayerFullscreenControlsView: UIView {
         playPauseButton.transform = CGAffineTransform(scaleX: 0.88, y: 0.88)
     }
 
-    // MARK: 布局（横屏本地坐标，frame 直排）
+    // MARK: 布局（横屏本地坐标，Auto Layout constraints）
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -634,60 +632,60 @@ final class PlayerFullscreenControlsView: UIView {
         func Y(_ designY: CGFloat) -> CGFloat { geo.Y(designY) }
 
         // 压暗层
-        setLayoutFrame(CGRect(x: 0, y: 0, width: w, height: min(Y(96), bounds.height)), for: topScrimView)
+        applyRectConstraints(CGRect(x: 0, y: 0, width: w, height: min(Y(96), bounds.height)), for: topScrimView)
         topScrim.frame = topScrimView.bounds
-        setLayoutFrame(CGRect(x: 0, y: Y(250), width: w, height: max(bounds.height - Y(250), 1)), for: bottomScrimView)
+        applyRectConstraints(CGRect(x: 0, y: Y(250), width: w, height: max(bounds.height - Y(250), 1)), for: bottomScrimView)
         bottomScrim.frame = bottomScrimView.bounds
 
         // ── 顶栏 ──
         // 返回：18×20，左缘钉 X(edge)，命中区 44
-        setLayoutFrame(centered(at: CGPoint(x: X(M.edge) + 9, y: Y(M.topRowMidY)), size: 44), for: backButton)
-        backGlyph.frame = CGRect(x: (44 - 18) / 2, y: (44 - 20) / 2, width: 18, height: 20)
+        applyRectConstraints(centered(at: CGPoint(x: X(M.edge) + 9, y: Y(M.topRowMidY)), size: 44), for: backButton)
+        applyRectConstraints(CGRect(x: (44 - 18) / 2, y: (44 - 20) / 2, width: 18, height: 20), for: backGlyph, in: backButton)
         // 剧名与集数：左缘 122（返回墨迹右缘 + 6），右缘不撞更多按钮。
         // 字号由 13 提到 16（2026-11-15 用户实报「太小了」），高度随之放大并保持中心在顶栏中线
         let titleLeft = X(122)
         let titleRight = X(M.edgeRight - 20)
         let titleH = 22 * s
-        setLayoutFrame(CGRect(x: titleLeft, y: Y(M.topRowMidY) - titleH / 2,
+        applyRectConstraints(CGRect(x: titleLeft, y: Y(M.topRowMidY) - titleH / 2,
                               width: max(titleRight - titleLeft, 40), height: titleH), for: titleLabel)
         titleLabel.font = Self.serifFont(16 * s, weight: .medium)
         // 更多：16×20，**墨迹**右缘钉 X(edgeRight)（⋮ 圆点窄，盒子补 moreInkInset），命中区 44
-        setLayoutFrame(centered(at: CGPoint(x: X(M.edgeRight + M.moreInkInset) - 8, y: Y(41)), size: 44), for: moreButton)
-        moreGlyph.frame = CGRect(x: (44 - 16) / 2, y: (44 - 20) / 2, width: 16, height: 20)
+        applyRectConstraints(centered(at: CGPoint(x: X(M.edgeRight + M.moreInkInset) - 8, y: Y(41)), size: 44), for: moreButton)
+        applyRectConstraints(CGRect(x: (44 - 16) / 2, y: (44 - 20) / 2, width: 16, height: 20), for: moreGlyph, in: moreButton)
 
         // ── 中部 ──
         // 亮度：26×26，左缘钉 X(edge)，命中区 44
-        setLayoutFrame(centered(at: CGPoint(x: X(M.edge) + 13, y: Y(193)), size: 44), for: brightnessButton)
-        brightnessGlyph.frame = CGRect(x: (44 - 26) / 2, y: (44 - 26) / 2, width: 26, height: 26)
+        applyRectConstraints(centered(at: CGPoint(x: X(M.edge) + 13, y: Y(193)), size: 44), for: brightnessButton)
+        applyRectConstraints(CGRect(x: (44 - 26) / 2, y: (44 - 26) / 2, width: 26, height: 26), for: brightnessGlyph, in: brightnessButton)
         // 暂停/播放：画布 48×48 @(398,174)，命中区 48（本身够大，不再扩）
-        setLayoutFrame(CGRect(x: X(398), y: Y(174), width: 48 * s, height: 48 * s), for: playPauseButton)
-        playPauseGlyph.frame = CGRect(origin: .zero, size: playPauseButton.bounds.size)
+        applyRectConstraints(CGRect(x: X(398), y: Y(174), width: 48 * s, height: 48 * s), for: playPauseButton)
+        applyRectConstraints(CGRect(origin: .zero, size: CGSize(width: 48 * s, height: 48 * s)), for: playPauseGlyph, in: playPauseButton)
         playPauseGlyph.glyphScale = s
         // 锁 / 音量：44×44，右缘钉 X(edgeRight)（画布 734+44=778 时右留白只有 66，和其他行不齐）
         let sideBox = 44 * s
-        setLayoutFrame(CGRect(x: X(M.edgeRight) - sideBox, y: Y(118), width: sideBox, height: sideBox), for: lockButton)
-        lockGlyph.frame = lockButton.bounds
-        setLayoutFrame(CGRect(x: X(M.edgeRight) - sideBox, y: Y(172), width: sideBox, height: sideBox), for: volumeButton)
-        volumeGlyph.frame = volumeButton.bounds
+        applyRectConstraints(CGRect(x: X(M.edgeRight) - sideBox, y: Y(118), width: sideBox, height: sideBox), for: lockButton)
+        applyRectConstraints(CGRect(origin: .zero, size: CGSize(width: sideBox, height: sideBox)), for: lockGlyph, in: lockButton)
+        applyRectConstraints(CGRect(x: X(M.edgeRight) - sideBox, y: Y(172), width: sideBox, height: sideBox), for: volumeButton)
+        applyRectConstraints(CGRect(origin: .zero, size: CGSize(width: sideBox, height: sideBox)), for: volumeGlyph, in: volumeButton)
         lockGlyph.glyphScale = s
         volumeGlyph.glyphScale = s
         brightnessGlyph.glyphScale = s
 
         // 字幕：画布 184×33 @(326,330)，水平居中
         let subtitleW = min(184 * geo.sx, w - 40)
-        setLayoutFrame(CGRect(x: (w - subtitleW) / 2, y: Y(330), width: subtitleW, height: 33 * s), for: subtitleLabel)
+        applyRectConstraints(CGRect(x: (w - subtitleW) / 2, y: Y(330), width: subtitleW, height: 33 * s), for: subtitleLabel)
         subtitleLabel.font = Self.sansFont(23 * s, weight: .bold)
 
         // ── 底栏 ──
         // 播放/暂停：20×20，左缘钉 X(edge)（整行左端 = 左边距线），命中区 44
-        setLayoutFrame(centered(at: CGPoint(x: X(M.edge) + 10, y: Y(320)), size: 44), for: barPlayButton)
+        applyRectConstraints(centered(at: CGPoint(x: X(M.edge) + 10, y: Y(320)), size: 44), for: barPlayButton)
         let barGlyphRect = CGRect(x: (44 - 20) / 2, y: (44 - 20) / 2, width: 20, height: 20)
-        barPlayPauseGlyph.frame = barGlyphRect
+        applyRectConstraints(barGlyphRect, for: barPlayPauseGlyph, in: barPlayButton)
         barPlayPauseGlyph.glyphScale = s
         // 当前时间：右对齐，贴轨道左端 -timeGap（盒宽 70 以容 1:23:45）
         let timeW = 70 * geo.sx
         currentTimeLabel.textAlignment = .right
-        setLayoutFrame(CGRect(x: X(M.trackLeading - M.timeGap) - timeW,
+        applyRectConstraints(CGRect(x: X(M.trackLeading - M.timeGap) - timeW,
                               y: Y(311), width: timeW, height: 14 * s), for: currentTimeLabel)
         currentTimeLabel.font = Self.monoFont(11 * s)
         // 总时长：右对齐，墨迹右缘钉 X(edgeRight) —— 整行右端 = 右边距线。
@@ -696,23 +694,23 @@ final class PlayerFullscreenControlsView: UIView {
         totalTimeLabel.textAlignment = .right
         let totalW = ceil(totalTimeLabel.sizeThatFits(CGSize(width: CGFloat.greatestFiniteMagnitude,
                                                             height: 14 * s)).width)
-        setLayoutFrame(CGRect(x: X(M.edgeRight) - totalW, y: Y(311),
+        applyRectConstraints(CGRect(x: X(M.edgeRight) - totalW, y: Y(311),
                               width: totalW, height: 14 * s), for: totalTimeLabel)
         // 进度轨道：左端 166，右端 = 时长墨迹左缘 - timeGap
         let trackX = X(M.trackLeading)
         let trackRight = X(M.edgeRight) - totalW - X(M.timeGap)
         let trackW = max(trackRight - trackX, 1)
         let trackH = max(2 * s, 2)
-        setLayoutFrame(CGRect(x: trackX, y: Y(M.trackY), width: trackW, height: trackH), for: progressTrack)
+        applyRectConstraints(CGRect(x: trackX, y: Y(M.trackY), width: trackW, height: trackH), for: progressTrack)
         progressTrack.layer.cornerRadius = trackH / 2
         // 拖动预览（2026-11-16 手势 A 档）：松手才 seek，拖动中填充/圆点先走到目标位
         let shownProgress = previewFraction ?? progress
         let fillW = min(max(shownProgress, 0), 1) * trackW
-        progressFill.frame = CGRect(x: 0, y: 0, width: fillW, height: trackH)
+        applyRectConstraints(CGRect(x: 0, y: 0, width: fillW, height: trackH), for: progressFill, in: progressTrack)
         progressFill.layer.cornerRadius = trackH / 2
         // 圆点 8×8：中心落在轨道中线上
         let dotSize = max(8 * s, 8)
-        setLayoutFrame(CGRect(x: trackX + fillW - dotSize / 2,
+        applyRectConstraints(CGRect(x: trackX + fillW - dotSize / 2,
                               y: Y(M.trackY) + trackH / 2 - dotSize / 2,
                               width: dotSize, height: dotSize), for: progressDot)
         progressDot.layer.cornerRadius = dotSize / 2
@@ -723,12 +721,12 @@ final class PlayerFullscreenControlsView: UIView {
         let miniRight = X(M.edgeRight)
         let miniH = max(2 * s, 2)
         let miniY = geo.visibleBottom - max(localInsets.bottom, 6 * s) - miniH
-        setLayoutFrame(CGRect(x: miniX, y: miniY,
+        applyRectConstraints(CGRect(x: miniX, y: miniY,
                               width: max(miniRight - miniX, 1), height: miniH), for: miniProgressTrack)
         miniProgressTrack.layer.cornerRadius = miniH / 2
-        miniProgressFill.frame = CGRect(x: 0, y: 0,
-                                        width: miniProgressTrack.bounds.width * min(max(progress, 0), 1),
-                                        height: miniH)
+        applyRectConstraints(CGRect(x: 0, y: 0,
+                                      width: max(miniRight - miniX, 1) * min(max(progress, 0), 1),
+                                      height: miniH), for: miniProgressFill, in: miniProgressTrack)
         miniProgressFill.layer.cornerRadius = miniH / 2
 
         // 预览气泡：中心 x = 目标点在轨道上的位置（钳进屏幕带防出屏），
@@ -740,9 +738,10 @@ final class PlayerFullscreenControlsView: UIView {
             let bubbleH = 22 * s
             let centerX = min(max(trackX + shownProgress * trackW, trackX + bubbleW / 2),
                               trackRight - bubbleW / 2)
-            previewBubble.frame = CGRect(x: centerX - bubbleW / 2,
-                                         y: Y(M.trackY) - bubbleH - 6,
-                                         width: bubbleW, height: bubbleH)
+            applyRectConstraints(CGRect(x: centerX - bubbleW / 2,
+                                      y: Y(M.trackY) - bubbleH - 6,
+                                      width: bubbleW, height: bubbleH),
+                               for: previewBubble)
         }
 
         // 亮度/音量指示浮层：屏幕带水平居中，y 挂在顶栏（Y(40)）与中部大钮（Y(174)）之间
@@ -769,17 +768,48 @@ final class PlayerFullscreenControlsView: UIView {
         // 一次性布局对账日志（排障用，按约定保留）
         if !didLogLayout {
             didLogLayout = true
-            print("PLAYER_DBG [CHECK] fullscreenControls bounds=\(bounds) spill=\(spill) s=\(String(format: "%.3f", s)) track=\(progressTrack.frame) insets=\(localInsets)")
+            print("PLAYER_DBG [CHECK] fullscreenControls bounds=\(bounds) spill=\(spill) "
+                  + "s=\(String(format: "%.3f", s)) track=\(layoutRects[ObjectIdentifier(progressTrack)] ?? .zero) "
+                  + "insets=\(localInsets)")
         }
     }
 
     // MARK: 布局辅助
 
-    /// Use bounds+center rather than frame for edge-sliding views. UIView.frame is undefined
-    /// while transform != identity; progress updates relayout this view several times per second.
-    private func setLayoutFrame(_ frame: CGRect, for view: UIView) {
-        view.bounds = CGRect(origin: .zero, size: frame.size)
-        view.center = CGPoint(x: frame.midX, y: frame.midY)
+    private struct RectConstraints {
+        let leading: NSLayoutConstraint
+        let top: NSLayoutConstraint
+        let width: NSLayoutConstraint
+        let height: NSLayoutConstraint
+    }
+    private var rectConstraints: [ObjectIdentifier: RectConstraints] = [:]
+    /// Layout coordinates are kept separately from rendered frames because the containing
+    /// controls may have a slide transform while AVPlayer progress ticks request new layout.
+    private var layoutRects: [ObjectIdentifier: CGRect] = [:]
+
+    /// Express the design-canvas placement as Auto Layout constraints. Canvas-derived constants
+    /// still preserve the measured 844×390 geometry, while constraints own every UIView's layout;
+    /// transforms only animate the edge groups and never rewrite layout constraints.
+    private func applyRectConstraints(_ rect: CGRect, for view: UIView, in parent: UIView? = nil) {
+        let container = parent ?? self
+        let key = ObjectIdentifier(view)
+        layoutRects[key] = rect
+        if let c = rectConstraints[key] {
+            if abs(c.leading.constant - rect.minX) > 0.01 { c.leading.constant = rect.minX }
+            if abs(c.top.constant - rect.minY) > 0.01 { c.top.constant = rect.minY }
+            if abs(c.width.constant - rect.width) > 0.01 { c.width.constant = rect.width }
+            if abs(c.height.constant - rect.height) > 0.01 { c.height.constant = rect.height }
+            return
+        }
+
+        view.translatesAutoresizingMaskIntoConstraints = false
+        let c = RectConstraints(
+            leading: view.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: rect.minX),
+            top: view.topAnchor.constraint(equalTo: container.topAnchor, constant: rect.minY),
+            width: view.widthAnchor.constraint(equalToConstant: rect.width),
+            height: view.heightAnchor.constraint(equalToConstant: rect.height))
+        NSLayoutConstraint.activate([c.leading, c.top, c.width, c.height])
+        rectConstraints[key] = c
     }
 
     /// 亮度/音量胶囊按当前文字实测宽度重排：文字变化时立即调用，不等下一次全屏 layout，
@@ -790,9 +820,11 @@ final class PlayerFullscreenControlsView: UIView {
             CGSize(width: CGFloat.greatestFiniteMagnitude, height: 18)).width)
         let maxW = min(bounds.width - 40, 200)
         let pillW = min(max(textW + 24, 64), maxW)
-        adjustPill.bounds = CGRect(origin: .zero, size: CGSize(width: pillW, height: pillH))
-        adjustPill.center = CGPoint(x: bounds.midX, y: centerY)
-        adjustLabel.frame = CGRect(x: 12, y: (pillH - 18) / 2, width: pillW - 24, height: 18)
+        applyRectConstraints(CGRect(x: bounds.midX - pillW / 2, y: centerY - pillH / 2,
+                                  width: pillW, height: pillH), for: adjustPill)
+        applyRectConstraints(CGRect(x: 12, y: (pillH - 18) / 2,
+                                  width: pillW - 24, height: 18),
+                           for: adjustLabel, in: adjustPill)
     }
 
     private func centered(at center: CGPoint, size: CGFloat) -> CGRect {
@@ -809,9 +841,10 @@ final class PlayerFullscreenControlsView: UIView {
         let iconSize = 18 * glyphScale * s
         let pad = 5 * s
         let midY = Y(designMidY)
-        setLayoutFrame(CGRect(x: X(designX) - pad, y: midY - iconSize / 2 - pad,
+        applyRectConstraints(CGRect(x: X(designX) - pad, y: midY - iconSize / 2 - pad,
                               width: iconSize + pad * 2, height: iconSize + pad * 2), for: button)
-        glyph.frame = CGRect(x: pad, y: pad, width: iconSize, height: iconSize)
+        applyRectConstraints(CGRect(x: pad, y: pad, width: iconSize, height: iconSize),
+                           for: glyph, in: button)
         glyph.glyphScale = s * glyphScale
     }
 
@@ -820,7 +853,7 @@ final class PlayerFullscreenControlsView: UIView {
                             X: (CGFloat) -> CGFloat, Y: (CGFloat) -> CGFloat) {
         let midY = Y(M.toolMidY)
         // 命中区 60×40，文字按画布原位
-        setLayoutFrame(CGRect(x: X(designX) - 12, y: midY - 20,
+        applyRectConstraints(CGRect(x: X(designX) - 12, y: midY - 20,
                               width: max(designW * s, 24) + 24, height: 40), for: button)
         button.titleLabel?.font = button.titleLabel?.font.withSize(12 * s)
     }
@@ -832,7 +865,7 @@ final class PlayerFullscreenControlsView: UIView {
         let textW = ceil(button.titleLabel?.intrinsicContentSize.width ?? 24 * s)
         let hitW = max(textW + 24, 44)
         button.contentHorizontalAlignment = .right
-        setLayoutFrame(CGRect(x: X(M.edgeRight) - hitW, y: Y(M.toolMidY) - 20,
+        applyRectConstraints(CGRect(x: X(M.edgeRight) - hitW, y: Y(M.toolMidY) - 20,
                               width: hitW, height: 40), for: button)
     }
 
