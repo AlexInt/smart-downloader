@@ -37,6 +37,7 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 - **token**：纸本 20 个颜色改为 `dwDynamic(light:dark:)` 成对（纸底 #14171A、墨字 #EDEAE2、朱砂 #C46F5D、金 #D3A64B、胶囊 #1E2224/#2A2E30、细线 #262A2B…），墨本轨与播放页不变。
 - **剧集页**：保留 `preferredColorScheme(statusBarScheme)` 控状态栏，同时把内容环境 `.environment(\.colorScheme, appColorScheme)` 钉回 App 取值，避免浅色下滚到海报顶部纸面变深。
 - **启动**：`LaunchBackground` 补 dark 外观；`LaunchSplashView` 的一笔墨改模板着色（`paperInk`），深色下翻纸白。
+- **我的页顶栏月亮按钮接上**：原来是空实现的占位；现在浅色显示月亮、深色显示太阳，点一下在浅/深之间切换（退出「跟随系统」，三档选择仍在设置页）。
 - **验证**：Debug/Release + Analyze 通过；模拟器深色下截了 下载空态 / 设置（含外观半屏）/ 剧集页，浅色回归截了设置页。
 
 ### 已完成代码、待真机验证（2026-11-21：设置返回 / 半屏统一 / 下载空态 / 剧集骨架屏）

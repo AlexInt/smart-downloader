@@ -40,7 +40,7 @@
 
 ## 深浅模式（2026-11-21）
 
-- **单一入口**：`AppearanceStore.mode`（跟随系统 / 浅色 / 深色，`Settings.appearance` 持久化）→ App 根 `preferredColorScheme(mode.colorScheme)`。设置页「显示 → 外观」用统一 `HalfSheet` 选择。**页面里不要再各自设 `preferredColorScheme`**（唯一例外：剧集页的状态栏控制，见下）。
+- **两个入口，同一个 store**：① 设置页「显示 → 外观」三档（跟随系统 / 浅色 / 深色）；② 我的页顶栏月亮/太阳一键切换（浅色显示 `moon`、深色显示 `sun.max`，点一下直接切成另一档，会退出「跟随系统」）。两者都写 `AppearanceStore.mode`，App 根统一下发 `preferredColorScheme(mode.colorScheme)`。**页面里不要再各自设 `preferredColorScheme`**（唯一例外：剧集页的状态栏控制，见下）。
 - **token 成对**：纸本 20 个 token 在 `Shared/DesignTokens.swift` 用 `dwDynamic(light:dark:)` 成对声明（浅色值保持不变，深色值：#14171A 纸底 / #EDEAE2 墨字 / #C46F5D 朱砂 / #D3A64B 金 / #1E2224 · #2A2E30 胶囊 / #262A2B 细线 等）。**新加纸本色也必须给 dark 值**，不要再写 `Color(hex:)` 单值。
 - **播放页始终深色**：`overlay*` / `rate*` / `episode*` 是写死的墨本 token，不参与动态；播放页自绘背景与状态栏隐藏，不受外观影响。
 - **剧集页的状态栏例外**：为了「海报压顶栏时白字、滚过海报后黑字」，`DramaDetailView` 仍用自己的 `.preferredColorScheme(statusBarScheme)`，但它同时把**内容环境**钉回 App 的取值（`.environment(\.colorScheme, appColorScheme)`，`appColorScheme` 来自父环境），否则浅色下滚到顶部整页纸面会变深。

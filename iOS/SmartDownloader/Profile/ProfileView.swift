@@ -10,6 +10,10 @@ struct ProfileView: View {
     ///（与浏览页推剧集详情同一口径，保持「二级页沉浸式全屏」一致）
     @Binding var detailActive: Bool
     @StateObject private var viewModel = ProfileViewModel()
+    /// 外观（顶栏月亮/太阳一键切换；三档完整选择在设置页）
+    @ObservedObject private var appearance = AppearanceStore.shared
+    /// 当前生效的深浅（跟随系统时也能取到真实值）
+    @Environment(\.colorScheme) private var colorScheme
     /// 导航路径用「值驱动」而不是散落的 isActive 标志：`path.isEmpty` 就是
     /// 「是否在二级页」的唯一事实来源，不用给每个入口各记一个布尔
     @State private var path: [ProfileRoute] = []
@@ -140,14 +144,19 @@ struct ProfileView: View {
                 .foregroundStyle(DWColor.paperInk)
             Spacer(minLength: 0)
             Button {
-                // 夜间模式切换待接全局主题（纸本/墨本双轨尚未贯穿全 App），先占位
+                // 一键在浅色/深色之间切（会退出「跟随系统」；三档选择在设置页「显示 → 外观」）
+                let previous = appearance.mode
+                let next: AppearanceMode = colorScheme == .dark ? .light : .dark
+                appearance.mode = next
+                AppHaptics.light()
+                print("PROFILE_DBG appearance toggle \(previous.title) → \(next.title)")
             } label: {
-                Image(systemName: "moon")
+                Image(systemName: colorScheme == .dark ? "sun.max" : "moon")
                     .font(.system(size: 16, weight: .light))
                     .foregroundStyle(DWColor.paperIcon)
                     .frame(width: 20, height: 20)
             }
-            .accessibilityLabel("夜间模式")
+            .accessibilityLabel(colorScheme == .dark ? "切换到浅色" : "切换到深色")
             NavigationLink(value: ProfileRoute.settings) {   // 19:95 设置齿轮 → 纸本设置页（画布 24:43）
                 Image(systemName: "gearshape")
                     .font(.system(size: 16, weight: .light))
