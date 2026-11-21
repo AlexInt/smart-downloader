@@ -302,14 +302,15 @@ struct PlayerPagingScrollView: UIViewRepresentable {
             // 被拒绝的斜滑/竖滑交给系统 pan：纵向分量显著，切集更符合意图。
             guard gestureRecognizer === seekPan,
                   let pan = gestureRecognizer as? UIPanGestureRecognizer else { return true }
-            // 起手比例 1.3（离水平 37.6° 内算横滑）：1.6 太严——手稍斜的横滑被拒后交给
-            // 分页 pan，页面只上下弹一下、既不 seek 也不翻页，手感就是「拖不动」（2026-11-21
-            // 用户实报）。残余的近竖滑误认领由 .ended 的翻页兜底接住。
+            // 只做「横向主导」过滤，**不要加比例系数或绝对位移下限**：曾收紧到
+            // `|dx|>=8 && |dx|>|dy|*1.6`，结果手稍斜/起手位移小的横滑被拒 → 分页 pan
+            // 接管后页面只上下弹一下、既不 seek 也不翻页，用户实报「横滑调进度拖不动」
+            //（2026-11-21）。近竖滑被误认领的残余后果由 .ended 的翻页兜底接住，
+            // 不再靠起手比例去防。
             let t = pan.translation(in: pan.view)
-            let claim = abs(t.x) > abs(t.y) * 1.3
+            let claim = abs(t.x) > abs(t.y)
             if !claim {
-                let ratio = abs(t.x) / max(abs(t.y), 1)
-                print("PLAYER_DBG [CHECK] seekPan REJECT tx=\(Int(t.x)) ty=\(Int(t.y)) ratio=\(String(format: "%.2f", ratio)) → pager owns")
+                print("PLAYER_DBG [CHECK] seekPan REJECT tx=\(Int(t.x)) ty=\(Int(t.y)) → pager owns")
             }
             return claim
         }
