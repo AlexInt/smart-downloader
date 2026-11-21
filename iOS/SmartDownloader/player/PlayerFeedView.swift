@@ -203,7 +203,13 @@ struct PlayerFeedView: View {
             // 箭头尖点对准「更多」按钮（画布 x 344…364，中心 354；卡片左缘 184 → 尖点 170）。
             // 卡片顶仍从 100 起：frame 顶 = 100 - 箭头高，箭头尖端正好落在按钮下沿 93 附近
             AnchoredMenu(items: moreMenuItems, theme: .playerInk,
-                         arrow: AnchoredMenuArrow(tipX: 170)) { item in
+                         arrow: AnchoredMenuArrow(tipX: 170),
+                         // 清屏行图标与右下角清屏按钮同源（2026-11-21 用户要求：
+                         // 弹层里的「退出清屏」不能再用 rectangle.dashed 另一套图标）
+                         icons: ["clean": AnyView(OverlayCleanScreenGlyph(
+                             size: 20,
+                             color: DWColor.overlayInkSub,
+                             isCleanScreen: vm.playback.isCleanScreen))]) { item in
                 showMoreMenu = false
                 item.action()
             }

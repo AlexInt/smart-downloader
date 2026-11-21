@@ -1,4 +1,5 @@
 import UIKit
+import SwiftUI
 
 // MARK: - 播放器「更多」自定义菜单（2026-11-21）
 //
@@ -36,20 +37,25 @@ enum PlayerMoreMenuStyle {
 /// 用 Auto Layout + UIStackView（AGENTS：UIKit 新代码不再手算 frame）。
 final class PlayerMoreMenuView: UIView {
     private let items: [AnchoredMenuItem]
+    /// 行图标覆盖（item.id → UIImage）：与页面按钮同源时由调用方注入
+    private let iconOverrides: [String: UIImage]
     private let card = UIView()
     /// 纸片底与描边都用同一枚带箭头的气泡 Path：卡片自身的 border 会画在子层之上，
     /// 无法被箭头盖住（底部会留一条横线），所以卡片 border 归零、描边交给 CAShapeLayer
     private let fillLayer = CAShapeLayer()
     private let strokeLayer = CAShapeLayer()
-    private var arrowTipX: CGFloat = 0
+    /// 箭头在右侧（全屏「更多」在顶栏右上，popup 放它左侧）
+    private var arrowTipY: CGFloat = 0
     private var sourceView: UIView?
     private var onDismiss: (() -> Void)?
     private var isDismissing = false
 
     init(items: [AnchoredMenuItem],
          source: UIView,
+         iconOverrides: [String: UIImage] = [:],
          onDismiss: (() -> Void)? = nil) {
         self.items = items
+        self.iconOverrides = iconOverrides
         self.sourceView = source
         self.onDismiss = onDismiss
         super.init(frame: .zero)
@@ -100,7 +106,7 @@ final class PlayerMoreMenuView: UIView {
         card.addSubview(stack)
 
         for (index, item) in items.enumerated() {
-            let row = PlayerMoreMenuRow(item: item)
+            let row = PlayerMoreMenuRow(item: item, overrideIcon: iconOverrides[item.id])
             row.addTarget(self, action: #selector(rowTapped(_:)), for: .touchUpInside)
             stack.addArrangedSubview(row)
             row.heightAnchor.constraint(equalToConstant: PlayerMoreMenuStyle.rowHeight).isActive = true
@@ -137,23 +143,23 @@ final class PlayerMoreMenuView: UIView {
             card.widthAnchor.constraint(equalToConstant: PlayerMoreMenuStyle.width),
         ])
 
-        // 锚在「更多」按钮下方、右缘对齐；容器不够高时向上翻。
+        // 2026-11-21 用户要求：popup 放到「更多」按钮**左侧**（原先是下方、右缘对齐），
+        // 箭头从卡片右缘指向按钮中线。注意锚点是 44×44 的命中框，可见「⋮」只有 16 宽、
+        // 左右各留 14pt —— 直接贴 source.leading 会让箭头离可见图标 25pt（实测截图），
+        // 所以卡片右缘压进命中框 3pt，箭头尖点距可见图标约 4.5pt。
         guard let sourceView else { return }
-        let below = card.topAnchor.constraint(
-            equalTo: sourceView.bottomAnchor,
-            constant: PlayerMoreMenuStyle.anchorGap)
-        below.priority = .defaultHigh
-        let trailing = card.trailingAnchor.constraint(equalTo: sourceView.trailingAnchor)
+        let trailing = card.trailingAnchor.constraint(
+            equalTo: sourceView.leadingAnchor,
+            constant: 3)
         trailing.priority = .defaultHigh
-        let bottomLimit = card.bottomAnchor.constraint(
-            lessThanOrEqualTo: container.bottomAnchor, constant: -8)
-        bottomLimit.priority = .defaultHigh
+        let top = card.topAnchor.constraint(equalTo: sourceView.topAnchor)
+        top.priority = .defaultHigh
         NSLayoutConstraint.activate([
-            below,
             trailing,
+            top,
             card.leadingAnchor.constraint(greaterThanOrEqualTo: container.leadingAnchor, constant: 8),
             card.topAnchor.constraint(greaterThanOrEqualTo: container.topAnchor, constant: 8),
-            bottomLimit,
+            card.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -8),
         ])
 
         // 进场：淡入 + 轻微下移
@@ -170,26 +176,26 @@ final class PlayerMoreMenuView: UIView {
         updateBubble()
     }
 
-    /// 气泡几何：圆角矩形 + 顶部箭头，箭头尖点对准「更多」按钮中线
+    /// 气泡几何：圆角矩形 + 右缘箭头，箭头尖点对准「更多」按钮中线
     private func updateBubble() {
         let bounds = card.bounds
         guard bounds.width > 1, bounds.height > 1 else { return }
         let half = AnchoredMenuMetrics.arrowWidth / 2
+        let arrow = AnchoredMenuMetrics.arrowHeight
         let r = min(PlayerMoreMenuStyle.cornerRadius, min(bounds.width, bounds.height) / 2)
         if let sourceView, sourceView.superview != nil {
             let center = convert(sourceView.center, from: sourceView.superview)
-            arrowTipX = center.x - card.frame.minX
+            arrowTipY = center.y - card.frame.minY
         }
-        let cx = min(max(arrowTipX, r + half), bounds.width - r - half)
-        let arrow = AnchoredMenuMetrics.arrowHeight
+        let cy = min(max(arrowTipY, r + half), bounds.height - r - half)
         let path = UIBezierPath()
         path.move(to: CGPoint(x: r, y: 0))
-        path.addLine(to: CGPoint(x: cx - half, y: 0))
-        path.addLine(to: CGPoint(x: cx, y: -arrow + 0.5))
-        path.addLine(to: CGPoint(x: cx + half, y: 0))
         path.addLine(to: CGPoint(x: bounds.width - r, y: 0))
         path.addQuadCurve(to: CGPoint(x: bounds.width, y: r),
                           controlPoint: CGPoint(x: bounds.width, y: 0))
+        path.addLine(to: CGPoint(x: bounds.width, y: cy - half))
+        path.addLine(to: CGPoint(x: bounds.width + arrow - 0.5, y: cy))
+        path.addLine(to: CGPoint(x: bounds.width, y: cy + half))
         path.addLine(to: CGPoint(x: bounds.width, y: bounds.height - r))
         path.addQuadCurve(to: CGPoint(x: bounds.width - r, y: bounds.height),
                           controlPoint: CGPoint(x: bounds.width, y: bounds.height))
@@ -238,12 +244,15 @@ final class PlayerMoreMenuView: UIView {
 private final class PlayerMoreMenuRow: UIControl {
     let item: AnchoredMenuItem
 
-    init(item: AnchoredMenuItem) {
+    init(item: AnchoredMenuItem, overrideIcon: UIImage?) {
         self.item = item
         super.init(frame: .zero)
         translatesAutoresizingMaskIntoConstraints = false
 
-        let icon = UIImageView(image: UIImage(systemName: item.icon))
+        // 覆盖图标是已按墨色渲染好的位图，不能再跟 tintColor 走模板着色
+        let image = overrideIcon.map { $0.withRenderingMode(.alwaysOriginal) }
+            ?? UIImage(systemName: item.icon)
+        let icon = UIImageView(image: image)
         icon.tintColor = PlayerMoreMenuStyle.icon
         icon.contentMode = .scaleAspectFit
         icon.translatesAutoresizingMaskIntoConstraints = false
@@ -285,5 +294,57 @@ private final class PlayerMoreMenuRow: UIControl {
 
     @objc private func pressUp() {
         backgroundColor = .clear
+    }
+}
+
+// MARK: - 行图标桥接
+
+/// 清屏行图标（UIKit 侧）：与竖屏 `OverlayCleanScreenGlyph` 同一套 24 单位坐标——
+/// 外框 2.6…21.4 r4.6、箭头 1.5pt 圆头；**改图元时两处必须同步**
+///（不用 ImageRenderer：它是 @MainActor API，本项目锁 Swift 5 + GCD，不适合在 UIKit 里引并发标注）。
+/// 坐标与 `PlayerOverlayGlyphs.swift` 的 Canvas 逐点一致。
+func playerMoreMenuCleanIcon(isClean: Bool, size: CGFloat = 20) -> UIImage {
+    let format = UIGraphicsImageRendererFormat.default()
+    format.opaque = false
+    format.scale = 3
+    let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size), format: format)
+    return renderer.image { ctx in
+        let c = ctx.cgContext
+        let s = size / 24
+        c.setStrokeColor(PlayerMoreMenuStyle.icon.cgColor)
+        c.setLineWidth(1.5 * s)
+        c.setLineCap(.round)
+        c.setLineJoin(.round)
+
+        c.addPath(UIBezierPath(roundedRect: CGRect(x: 2.6 * s, y: 2.6 * s,
+                                                   width: 18.8 * s, height: 18.8 * s),
+                               cornerRadius: 4.6 * s).cgPath)
+        c.strokePath()
+
+        let p = UIBezierPath()
+        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * s, y: y * s) }
+        func segment(_ a: CGPoint, _ b: CGPoint) {
+            p.move(to: a)
+            p.addLine(to: b)
+        }
+        if isClean {
+            // 清屏中：箭头朝外（还原界面）
+            segment(point(11, 11), point(7.5, 7.5))
+            segment(point(7.5, 7.5), point(9.7, 7.5))
+            segment(point(7.5, 7.5), point(7.5, 9.7))
+            segment(point(13, 13), point(16.5, 16.5))
+            segment(point(16.5, 16.5), point(14.3, 16.5))
+            segment(point(16.5, 16.5), point(16.5, 14.3))
+        } else {
+            // 未清屏：两枚箭头相对（向内）
+            segment(point(7.5, 7.5), point(11, 11))
+            segment(point(11, 11), point(8.8, 11))
+            segment(point(11, 11), point(11, 8.8))
+            segment(point(16.5, 16.5), point(13, 13))
+            segment(point(13, 13), point(15.2, 13))
+            segment(point(13, 13), point(13, 15.2))
+        }
+        c.addPath(p.cgPath)
+        c.strokePath()
     }
 }

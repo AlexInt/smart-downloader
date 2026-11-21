@@ -170,15 +170,20 @@ struct AnchoredMenu: View {
     let theme: AnchoredMenuTheme
     /// 无箭头 = nil（不占高度）
     var arrow: AnchoredMenuArrow?
+    /// 行图标覆盖（item.id → 自绘图标）：需要与页面按钮同源时由调用方注入，
+    /// 组件本身不 import 任何域内图元（例：播放页清屏行用 `OverlayCleanScreenGlyph`）
+    var icons: [String: AnyView] = [:]
     let onSelect: (AnchoredMenuItem) -> Void
 
     init(items: [AnchoredMenuItem],
          theme: AnchoredMenuTheme,
          arrow: AnchoredMenuArrow? = nil,
+         icons: [String: AnyView] = [:],
          onSelect: @escaping (AnchoredMenuItem) -> Void) {
         self.items = items
         self.theme = theme
         self.arrow = arrow
+        self.icons = icons
         self.onSelect = onSelect
     }
 
@@ -189,10 +194,15 @@ struct AnchoredMenu: View {
                     onSelect(item)
                 } label: {
                     HStack(spacing: theme.iconTextGap) {
-                        Image(systemName: item.icon)
-                            .font(.system(size: theme.iconSize, weight: theme.iconWeight))
-                            .foregroundStyle(theme.icon)
-                            .frame(width: 20)
+                        if let custom = icons[item.id] {
+                            custom
+                                .frame(width: 20, height: 20)
+                        } else {
+                            Image(systemName: item.icon)
+                                .font(.system(size: theme.iconSize, weight: theme.iconWeight))
+                                .foregroundStyle(theme.icon)
+                                .frame(width: 20)
+                        }
                         Text(item.title)
                             .font(theme.textFont)
                             .foregroundStyle(theme.text)

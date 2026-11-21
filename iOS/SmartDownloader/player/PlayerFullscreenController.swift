@@ -739,6 +739,9 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
         ]
         let menu = PlayerMoreMenuView(items: items,
                                       source: source,
+                                      // 清屏行图标与竖屏清屏按钮同源（同一枚 OverlayCleanScreenGlyph）
+                                      iconOverrides: ["clean": playerMoreMenuCleanIcon(
+                                          isClean: playback.isCleanScreen)],
                                       onDismiss: { [weak self] in self?.moreMenuView = nil })
         controls.addSubview(menu)
         menu.install(in: controls)

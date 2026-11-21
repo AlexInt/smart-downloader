@@ -27,5 +27,6 @@
 
 - **必须是纸片，不是系统浮层**：`AnchoredMenu(theme: .paper)` ——背景不透明 `paper`、描边 0.5 `paperRule`、圆角 8（与海报卡同一值）、阴影 `paperInk@0.10 / r3 / y1.5`。**不要用系统那种 r14 的漂浮大阴影**（旧值实测像一块半透明玻璃，用户 2026-11-21 反馈「跟纸质设计不一致」）；行图标 14pt `.light`，选中勾用 `PaperCheckShape` 线稿（1.3pt 朱砂），不要 SF 的粗勾。
 - **箭头指向触发控件**：外形 `AnchoredMenuBubbleShape`（圆角矩形 + 14×7 顶部箭头，填充/描边同一条 Path），`AnchoredMenuArrow(tipX:)` 给尖点位置；tip 会被夹进两条直边之间，靠近圆角也不会打出折角。箭头高度计入总高（`+ AnchoredMenuMetrics.arrowHeight`），卡片本体位置不变。
+- **行图标与页面按钮同源**：需要和页面按钮一致的行（如清屏）不许另配 SF 符号，由调用方通过 `icons: [itemID: AnyView]` 注入同一枚图元（例：`OverlayCleanScreenGlyph`）。
 - **覆盖层**：纸本 popup 的遮罩是 `black@0.10`（播放器墨本是 0.14），点空白关闭；popup 不参与页面滚动、不改变页面布局。
 
