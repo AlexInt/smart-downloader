@@ -3,7 +3,7 @@ import SwiftUI
 /// 播放页容器：纵向翻页交给 UIKit 原生 `UIScrollView.isPagingEnabled`
 /// （见 PlayerPagingScrollView），SwiftUI 侧只负责数据、当前页与停稳后切换播放源。
 ///
-/// 叠层面板（倍速 / 选集）由本层承载而不是卡片内部：
+/// 半屏面板（倍速 / 选集）由本层承载而不是卡片内部：
 /// 面板是整页级的浮层（清屏态的遮罩要盖住所有卡片），放卡片里会随分页滚走；
 /// 卡片只发「请求打开」的意图，具体呈现与自己的状态归这里管。
 struct PlayerFeedView: View {
@@ -11,7 +11,7 @@ struct PlayerFeedView: View {
     var onClose: () -> Void
     /// 当前页只由分页容器回写，避免与 VM 的 @Published 形成反馈环
     @State private var scrollID: Int?
-    /// 竖屏浮层：倍速面板（2026-11-15 起与选集面板同一个半屏 BottomSheet）
+    /// 竖屏半屏面板：倍速（与选集共用系统 sheet 语言）
     @State private var showRatePanel = false
     /// 竖屏浮层：选集面板（先做简单版，画布完整版 19:62 留待后续）
     @State private var showEpisodePanel = false
@@ -50,8 +50,6 @@ struct PlayerFeedView: View {
                     }
                     .ignoresSafeArea()
 
-                    // 叠层面板（盖在分页之上，禁掉下层手势）
-                    overlays
                 }
                 // 停稳防抖收在 VM（schedulePageSettle）：快滑时旧 WorkItem 取消，
                 // 只在最后一页切换播放源
@@ -70,6 +68,41 @@ struct PlayerFeedView: View {
             }
         }
         .background(DWColor.background.ignoresSafeArea())
+        // 竖屏选集：系统半屏 sheet（2026-11-21 与管理选集统一弹出方式与动画）。
+        // 不再用自绘 BottomSheet：系统 sheet 自带同款升起动画、圆角、下拉把手与点外关闭。
+        .sheet(isPresented: $showEpisodePanel) {
+            EpisodePanel(
+                items: vm.episodeItems,
+                current: currentEpisodeIndex,
+                hint: vm.episodeHint,
+                onSelect: { sort in
+                    let switched = vm.selectEpisode(sort: sort)
+                    print("PLAYER_DBG [FeedView] panel select sort=\(sort) switched=\(switched) → \(switched ? "close" : "keepOpen")")
+                    if switched { showEpisodePanel = false }
+                },
+                onClose: { showEpisodePanel = false }
+            )
+            .presentationDetents([.medium, .large])
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(20)
+            .presentationBackground(DWColor.episodePanel)
+        }
+        // 竖屏倍速：同一套系统 sheet 语言，高度按内容收（档位 5 行）。
+        .sheet(isPresented: $showRatePanel) {
+            PlaybackRateSheet(
+                currentRate: vm.playback.playbackRate,
+                onSelect: { rate in
+                    vm.playback.setPlaybackRate(rate)
+                    showRatePanel = false
+                    print("PLAYER_DBG [FeedView] rate sheet select \(rate)× → close")
+                },
+                onClose: { showRatePanel = false }
+            )
+            .presentationDetents([.height(340)])
+            .presentationDragIndicator(.visible)
+            .presentationCornerRadius(20)
+            .presentationBackground(DWColor.ratePanel)
+        }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
             // 进后台是落库的关键时机之一（用户可能直接划掉 App，内存值不落盘就丢），
             // 同时记下播放意图：无 background audio 权限，进程挂起后播放器连接必断
@@ -114,80 +147,6 @@ struct PlayerFeedView: View {
     /// 样张只进一次全屏（isReady 每次切集都会翻转，重复进会打架）
     private static var previewFullscreenFired = false
     #endif
-
-    // MARK: - 叠层面板
-
-    private var overlays: some View {
-        // 弹层高度按容器现量（不要 UIScreen.main：iOS 26 起 deprecated）。
-        // 这一层整体 ignoresSafeArea → geo.size 就是整屏，比例才与画布口径一致
-        GeometryReader { geo in
-            overlaysContent(sheetHeight: geo.size.height * Self.sheetHeightRatio)
-                .frame(width: geo.size.width, height: geo.size.height)
-        }
-        .ignoresSafeArea()
-    }
-
-    @ViewBuilder
-    private func overlaysContent(sheetHeight: CGFloat) -> some View {
-        ZStack {
-            // 遮罩（两个弹层共用）：点面板外的画面关掉面板，不把这一下透传给下层
-            // （否则关面板会顺带暂停/翻页）
-            if showRatePanel || showEpisodePanel {
-                Color.black.opacity(0.45)
-                    .ignoresSafeArea()
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        if showRatePanel { showRatePanel = false }
-                        if showEpisodePanel { showEpisodePanel = false }
-                    }
-                    .transition(.opacity)
-            }
-
-            // 倍速面板（2026-11-15 用户要求「拉起半屏」）：与选集面板同一个 BottomSheet，
-            // 档位与全屏抽屉同源。原先是 300 宽的居中浮层。
-            BottomSheet(isPresented: showRatePanel, height: sheetHeight) {
-                PlaybackRateSheet(
-                    currentRate: vm.playback.playbackRate,
-                    onSelect: { rate in
-                        vm.playback.setPlaybackRate(rate)
-                        showRatePanel = false
-                        print("PLAYER_DBG [FeedView] rate sheet select \(rate)× → close")
-                    },
-                    onClose: { showRatePanel = false }
-                )
-            }
-            .ignoresSafeArea(edges: .bottom)
-            .allowsHitTesting(showRatePanel)
-
-            // 选集面板（2026-11-15 用户拍板）：高度 = 屏高 46.5%（原 62% 降 25%），
-            // 出现 = 自底部弹出、消失 = 向底部缩短（由 BottomSheet 的贴底高度窗驱动）。
-            // **面板本体常驻、只切高度**：用 `if` 插拔的话插入那一帧高度已是满值，
-            // 展开动画会被整段吞掉（只剩遮罩淡入），这是原来「弹出感不明显」的原因。
-            BottomSheet(isPresented: showEpisodePanel, height: sheetHeight) {
-                EpisodePanel(
-                    items: vm.episodeItems,
-                    current: currentEpisodeIndex,
-                    hint: vm.episodeHint,
-                    onSelect: { sort in
-                        // 点按收口在 VM：先对账磁盘，已下载 → 切集播放；未下载 → 入队下载。
-                        // 只有真的切了集才收起面板（下载中留着看进度环与提示）
-                        let switched = vm.selectEpisode(sort: sort)
-                        print("PLAYER_DBG [FeedView] panel select sort=\(sort) switched=\(switched) → \(switched ? "close" : "keepOpen")")
-                        if switched { showEpisodePanel = false }
-                    },
-                    onClose: { showEpisodePanel = false }
-                )
-            }
-            .ignoresSafeArea(edges: .bottom)
-            .allowsHitTesting(showEpisodePanel)
-        }
-        .animation(.easeInOut(duration: 0.26), value: showRatePanel)
-        .animation(.easeInOut(duration: 0.26), value: showEpisodePanel)
-    }
-
-    /// 底部弹层占屏高的比例（原选集面板 0.62，2026-11-15 用户要求降低 25% → 0.465；
-    /// 倍速改用同一容器后沿用同一比例，「拉起半屏」观感一致）
-    private static let sheetHeightRatio: CGFloat = 0.465
 
     /// 当前集号：选集网格的「当前集」高亮要用真实集号（槽位的 sort 就是集号）
     private var currentEpisodeIndex: Int {

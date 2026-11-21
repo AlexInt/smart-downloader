@@ -41,7 +41,7 @@
 
 ## 本剧下载管理（2026-11-21 用户拍板，改剧集页前必读）
 
-**入口与分工**：剧集页选集标题行有「管理」，打开 `DramaEpisodeManagerSheet`（全剧集统一勾选）。下载页仍是跨剧任务中心；剧集页负责「这一部下得怎么样」。不要在两处各维护一套完整的本剧下载管理。
+**入口与分工**：剧集页选集标题行有「管理」，打开 `DramaEpisodeManagerSheet`（系统半屏 sheet，默认 `.medium`、可拖到 `.large`；全剧集统一勾选）。下载页仍是跨剧任务中心；剧集页负责「这一部下得怎么样」。不要在两处各维护一套完整的本剧下载管理。
 
 **单格点击语义**（`DramaPageViewModel.tapEpisodeDirect`）：
 - 已下载 → 播放；未下载且可播 → 立即入队。
@@ -55,8 +55,8 @@
 
 **摘要与删除**：hint 位无失败时显示「共 N 集 · 状态 · 已下载 X · 下载中 Y · 失败 Z」，右侧有「删除」入口（删除本剧全部已下载，弹 alert）。管理面板标题区也有同样的「删除本剧已下载 N 集」。
 
-**管理面板**：全剧集行式列表，勾选与 `selected`（内联展开的下载选择）分开存于 `managedSelection`——管理态要能勾已下载/失败集，内联下载只接受未下载集。底部四个动作按选择内容启用：下载（排除已下载/排队/失败）、删除（已下载）、重试（失败）、取消（进行中）；失败集只进「重试」，不同时进「下载」。破坏性动作都确认。面板数据与动作全在 VM，View 只转发；不要在行内塞删除/重试小按钮（50×44 放不下）。
+**管理面板**：系统半屏 sheet（默认 medium、可拖 large），关闭 X 用 32pt 框（可见约 12.8pt）。全剧集行式列表，勾选与 `selected`（内联展开的下载选择）分开存于 `managedSelection`——管理态要能勾已下载/失败集，内联下载只接受未下载集。底部四个动作按选择内容启用：下载（排除已下载/排队/失败）、删除（已下载）、重试（失败）、取消（进行中）；失败集只进「重试」，不同时进「下载」。破坏性动作都确认。行内状态必须有区分度：右侧状态胶囊 + 圆点（已下载/下载中/排队中/失败/未下载/未开放），下载中带 `42/100 片` 进度条，失败行带浅朱砂底与完整原因；不要退回「所有状态一行灰字」。面板数据与动作全在 VM，View 只转发；不要在行内塞删除/重试小按钮（50×44 放不下）。
 
 **删除链路**：统一入口 `DownloadManager.deleteDownloadedEpisodes(seriesName:sorts:)`——任务在册的走 `deleteTasks(ids:)` 删记录/文件/行为数据；任务不在册的已下载目录（历史库条目、任务被移出）按「剧名 + 集号 → 下载目录」兜底；最后 `pruneEmptySeriesDirectory(named:)` 清空剧目录壳。剧名比较统一走 `sanitizeTitle`（接口原名 vs 落盘安全化名），否则历史库条目会删不掉。VM/View 不得自己 `FileManager.removeItem`（分层约定），删除能力留在 DownloadManager。
 
-**调试定帧**：`-dramaPreview` 配合 `-dramaFailurePreview`（失败条）/ `-dramaManagerPreview`（管理面板）/ `-dramaManagerFocusFailures` / `-dramaManagerSelectPreview` / `-dramaDeleteConfirmPreview` / `-dramaCancelConfirmPreview` / `-dramaAutoDeletePreview`。模拟器点不了，只能靠这些参数落到目标态。
+**调试定帧**：`-dramaPreview` 配合 `-dramaFailurePreview`（失败条）/ `-dramaManagerPreview`（管理面板）/ `-dramaManagerFocusFailures` / `-dramaManagerSelectPreview` / `-dramaManagerLargePreview` / `-dramaDeleteConfirmPreview` / `-dramaCancelConfirmPreview` / `-dramaAutoDeletePreview`。模拟器点不了，只能靠这些参数落到目标态。

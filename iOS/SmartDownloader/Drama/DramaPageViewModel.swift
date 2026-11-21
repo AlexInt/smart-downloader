@@ -479,15 +479,45 @@ final class DramaPageViewModel: ObservableObject {
         managedSelectedEpisodes.filter { queuedSorts.contains($0.sort) }.count
     }
 
-    /// 单集在管理面板里的状态文案（View 只读，不自己判 phase）。
+    /// 单集在管理面板里的短状态（状态胶囊用；View 只读，不自己判 phase）。
     func episodeStatusText(for sort: Int) -> String {
         guard let ep = info?.episodes.first(where: { $0.sort == sort }) else { return "" }
         switch downloadPhase(for: sort) {
         case .done: return "已下载"
-        case .failed(let message): return "失败 · \(message)"
-        case .active(let progress): return "下载中 \(Int(progress * 100))/100"
+        case .failed: return "失败"
+        case .active: return "下载中"
         case .queued: return "排队中"
-        case .idle: return ep.playable ? "未下载" : "站点未开放"
+        case .idle: return ep.playable ? "未下载" : "未开放"
+        }
+    }
+
+    /// 管理面板第二行：状态细节（失败原因 / 下载进度 / 未下载提示）。
+    /// 与短状态分开，行内才能用「胶囊 + 细节」两级区分，而不是所有状态一行灰字。
+    func episodeDetailText(for sort: Int) -> String {
+        guard let ep = info?.episodes.first(where: { $0.sort == sort }) else { return "" }
+        switch downloadPhase(for: sort) {
+        case .done:
+            return "可播放"
+        case .failed(let message):
+            return message
+        case .active:
+            if let task = task(for: sort), task.total > 0 {
+                return "\(task.current)/\(task.total) 片"
+            }
+            return "正在下载"
+        case .queued:
+            return "等待开始"
+        case .idle:
+            return ep.playable ? "勾选后可下载" : "站点暂未开放"
+        }
+    }
+
+    /// 该集最新任务（tasks 头插，first 即最新尝试）。
+    private func task(for sort: Int) -> DownloadTask? {
+        guard let info else { return nil }
+        let title = String(format: "第%02d集", sort)
+        return manager.tasks.first {
+            $0.seriesName == info.name && $0.title == title
         }
     }
 

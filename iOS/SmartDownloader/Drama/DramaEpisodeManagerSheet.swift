@@ -58,16 +58,9 @@ struct DramaEpisodeManagerSheet: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("管理选集")
-                        .font(DWFont.serif(20, .medium))
-                        .foregroundStyle(DWColor.paperInk)
-                    Text(vm.hintText)
-                        .font(DWFont.cn(11))
-                        .foregroundStyle(DWColor.paperInkSub)
-                        .lineLimit(2)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
+                Text("管理选集")
+                    .font(DWFont.serif(20, .medium))
+                    .foregroundStyle(DWColor.paperInk)
                 Spacer(minLength: 0)
                 Button {
                     vm.closeManager()
@@ -75,8 +68,8 @@ struct DramaEpisodeManagerSheet: View {
                 } label: {
                     PaperXShape()
                         .stroke(DWColor.paperIcon,
-                                style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
-                        .frame(width: 13, height: 13)
+                                style: StrokeStyle(lineWidth: 1.8, lineCap: .round))
+                        .frame(width: 32, height: 32)
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -84,16 +77,25 @@ struct DramaEpisodeManagerSheet: View {
                 .accessibilityLabel("关闭")
             }
 
-            if !vm.downloadedSorts.isEmpty {
-                Button { confirmDeleteAll = true } label: {
-                    Text("删除本剧已下载 \(vm.downloadedSorts.count) 集")
-                        .font(DWFont.cn(12, .medium))
-                        .foregroundStyle(DWColor.paperCinnabar)
-                        .frame(height: 30)
-                        .contentShape(Rectangle())
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(vm.hintText)
+                    .font(DWFont.cn(11))
+                    .foregroundStyle(DWColor.paperInkSub)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 4)
+                if !vm.downloadedSorts.isEmpty {
+                    Button { confirmDeleteAll = true } label: {
+                        Text("删除本剧已下载 \(vm.downloadedSorts.count) 集")
+                            .font(DWFont.cn(11, .medium))
+                            .foregroundStyle(DWColor.paperCinnabar)
+                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(height: 22)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityHint("删除本剧全部已下载视频文件")
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint("删除本剧全部已下载视频文件")
             }
         }
         .padding(.horizontal, DWLayout.edge)
@@ -120,29 +122,101 @@ struct DramaEpisodeManagerSheet: View {
     private func row(_ ep: ApiDramaEpisode) -> some View {
         let selected = vm.isManagedSelected(ep)
         let phase = vm.downloadPhase(for: ep.sort)
+        let status = vm.episodeStatusText(for: ep.sort)
+        let detail = vm.episodeDetailText(for: ep.sort)
         return Button { vm.toggleManaged(ep) } label: {
             HStack(spacing: 12) {
                 selectionMark(selected)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("第 \(ep.sort) 集")
-                        .font(DWFont.serif(14, .medium))
-                        .foregroundStyle(DWColor.paperInk)
-                    Text(vm.episodeStatusText(for: ep.sort))
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text("第 \(ep.sort) 集")
+                            .font(DWFont.serif(14, .medium))
+                            .foregroundStyle(DWColor.paperInk)
+                        Spacer(minLength: 8)
+                        statusChip(status, phase: phase, playable: ep.playable)
+                    }
+                    Text(detail)
                         .font(DWFont.cn(11))
-                        .foregroundStyle(statusColor(phase))
+                        .foregroundStyle(detailColor(phase, playable: ep.playable))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
+                    if case .active(let progress) = phase {
+                        PaperProgressBar(fraction: progress)
+                            .padding(.top, 2)
+                    }
                 }
-                Spacer(minLength: 0)
             }
             .padding(.horizontal, DWLayout.edge)
-            .frame(minHeight: 54)
-            .background(selected ? DWColor.paperChipSel : Color.clear)
+            .padding(.vertical, 8)
+            .frame(minHeight: 60)
+            .background(rowBackground(selected: selected, phase: phase))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("第 \(ep.sort) 集，\(vm.episodeStatusText(for: ep.sort))")
+        .accessibilityLabel("第 \(ep.sort) 集，\(status)，\(detail)")
         .accessibilityAddTraits(selected ? [.isSelected] : [])
+    }
+
+    /// 状态胶囊：各状态用「底色 + 圆点 + 短文案」区分，不再是一行灰字。
+    private func statusChip(_ text: String,
+                            phase: EpisodeDownloadPhase,
+                            playable: Bool) -> some View {
+        let fg: Color
+        let bg: Color
+        let dot: Color?
+        switch phase {
+        case .done:
+            fg = DWColor.paperIcon
+            bg = DWColor.paperChipIdle
+            dot = DWColor.paperIcon
+        case .failed:
+            fg = DWColor.paperCinnabar
+            bg = DWColor.paperCinnabar.opacity(0.12)
+            dot = DWColor.paperCinnabar
+        case .active:
+            fg = DWColor.paperCinnabar
+            bg = DWColor.paperCinnabar.opacity(0.12)
+            dot = DWColor.paperCinnabar
+        case .queued:
+            fg = DWColor.paperInkSub
+            bg = DWColor.paperChipIdle.opacity(0.7)
+            dot = DWColor.paperInkSub
+        case .idle:
+            fg = playable ? DWColor.paperInkSub : DWColor.paperFaint
+            bg = playable ? DWColor.paperChipIdle.opacity(0.7) : Color.clear
+            dot = nil
+        }
+        return HStack(spacing: 5) {
+            if let dot {
+                Circle()
+                    .fill(dot)
+                    .frame(width: 5, height: 5)
+            }
+            Text(text)
+                .font(DWFont.cn(10, .medium))
+        }
+        .foregroundStyle(fg)
+        .padding(.horizontal, 7)
+        .frame(height: 20)
+        .background(Capsule().fill(bg))
+    }
+
+    private func rowBackground(selected: Bool, phase: EpisodeDownloadPhase) -> Color {
+        if selected { return DWColor.paperChipSel }
+        switch phase {
+        case .failed: return DWColor.paperCinnabar.opacity(0.06)
+        case .active: return DWColor.paperChipIdle.opacity(0.45)
+        default: return .clear
+        }
+    }
+
+    private func detailColor(_ phase: EpisodeDownloadPhase, playable: Bool) -> Color {
+        switch phase {
+        case .failed: return DWColor.paperCinnabar
+        case .active: return DWColor.paperInk
+        case .done, .queued: return DWColor.paperInkSub
+        case .idle: return playable ? DWColor.paperInkSub : DWColor.paperFaint
+        }
     }
 
     private func selectionMark(_ selected: Bool) -> some View {
@@ -161,15 +235,6 @@ struct DramaEpisodeManagerSheet: View {
             }
         }
         .frame(width: 20, height: 20)
-    }
-
-    private func statusColor(_ phase: EpisodeDownloadPhase) -> Color {
-        switch phase {
-        case .failed: return DWColor.paperCinnabar
-        case .active, .queued: return DWColor.paperInk
-        case .done: return DWColor.paperIcon
-        case .idle: return DWColor.paperInkSub
-        }
     }
 
     // MARK: 底部工具条

@@ -125,6 +125,8 @@ struct DramaDetailView: View {
     /// 剧集档案折叠（用户 2026-11-15 要求：默认折叠，点标题行展开）。
     /// 视图态、不落库——档案是「排障/取证」用的低频信息，不打扰主流程。
     @State private var archiveExpanded = false
+    /// 管理面板当前 detent（默认半屏；用户可以拖到 large）。样张可强制 large。
+    @State private var managerDetent: PresentationDetent = .medium
     /// 下拉刷新（2026-11-14）：取代选集行那个 ↻。三态照画布 30:69 样张自绘，
     /// 不用 `.refreshable`——系统给的是转圈 spinner，跟纸本这套「墨环 + 朱砂印」不是一回事。
     @State private var refreshPhase: PaperRefreshPhase = .idle
@@ -293,10 +295,13 @@ struct DramaDetailView: View {
         // 色值全是字面量，跟随外观的只有系统状态栏。
         .preferredColorScheme(statusBarScheme)
         // 本剧下载管理（2026-11-21）：从选集标题行「管理」进入，全剧集统一勾选。
-        .sheet(isPresented: $vm.showEpisodeManager) {
+        .sheet(isPresented: $vm.showEpisodeManager,
+               onDismiss: { managerDetent = .medium }) {
             DramaEpisodeManagerSheet(vm: vm)
-                .presentationDetents([.large])
+                .presentationDetents([.medium, .large], selection: $managerDetent)
                 .presentationDragIndicator(.visible)
+                .presentationCornerRadius(20)
+                .presentationBackground(DWColor.paper)
         }
         // 页面级破坏性操作确认：点下载中的格子不再直接取消，长按菜单登记后在这里确认。
         // 用 alert 而不是 confirmationDialog：破坏性操作必须同时露出「取消」，
@@ -325,6 +330,7 @@ struct DramaDetailView: View {
         .onAppear {
             applyRefreshPreview()
             if DramaDebugFlags.managerPreview {
+                if DramaDebugFlags.managerLargePreview { managerDetent = .large }
                 vm.openManager(focusFailures: DramaDebugFlags.managerFocusFailuresPreview)
                 if DramaDebugFlags.managerSelectPreview {
                     vm.selectManagedSortsForPreview([1, 2, 5, 9])

@@ -669,22 +669,6 @@ struct PaperCover: View {
 }
 
 /// 2pt 进度轨道（画布 2:45 轨道 #C4C7C3 + 2:46 已完成段 #35393B）
-struct PaperProgressBar: View {
-    let fraction: Double
-
-    var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .leading) {
-                Rectangle().fill(DWColor.paperTrack)
-                Rectangle()
-                    .fill(DWColor.paperTrackFill)
-                    .frame(width: geo.size.width * min(max(fraction, 0), 1))
-            }
-        }
-        .frame(height: 2)
-    }
-}
-
 // MARK: - 剧详情页
 
 /// 剧详情页：该剧全部集（含下载中的），点集播放，左滑删单集，右上角删全剧。

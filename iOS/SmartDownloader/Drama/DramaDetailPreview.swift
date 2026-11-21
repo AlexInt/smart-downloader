@@ -53,6 +53,11 @@ enum DramaDebugFlags {
         ProcessInfo.processInfo.arguments.contains("-dramaManagerSelectPreview")
     }
 
+    /// 配合 `-dramaManagerPreview`：管理面板直接展开到 large，方便截到失败/下载中行。
+    static var managerLargePreview: Bool {
+        ProcessInfo.processInfo.arguments.contains("-dramaManagerLargePreview")
+    }
+
     /// 失败态定帧（`-dramaFailurePreview`）：注入两条失败，看选集区常驻失败条。
     static var failurePreview: Bool {
         ProcessInfo.processInfo.arguments.contains("-dramaFailurePreview")

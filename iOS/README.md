@@ -152,6 +152,7 @@ iOS/
 │   │   └── PlaybackProgress.swift  #   播放进度纯数据
 │   ├── Components/                 # 全局通用 UI（不依赖业务域）
 │   │   ├── PosterGrid.swift        #   纸本海报卡+网格（详情推荐/我的/下载页三处共用）
+│   │   ├── PaperProgressBar.swift  #   2pt 纸本进度条（下载页行/剧集管理共用）
 │   │   └── ToastView.swift         #   通用 toast
 │   ├── Drama/                      # 剧集域（详情页 + 站点数据）
 │   │   ├── DramaAPI.swift          #   站点接口（详情/下载链接，含加密参数）
@@ -227,7 +228,7 @@ iOS/
 │       ├── PlayerPagingScrollView.swift # UIKit 分页滚动 + 快进/边缘返回手势
 │       ├── PlayerSurfaceContainer.swift # 单例视频容器（AVPlayerLayer 宿主）
 │       ├── PlayerFullscreenControlsView.swift # 横屏全屏控制层
-│       ├── EpisodePanel.swift          # 选集面板（竖屏底部弹层）
+│       ├── EpisodePanel.swift          # 选集面板（竖屏系统半屏 sheet 内容）
 │       ├── PlaybackRatePanel.swift     # 倍速面板
 │       ├── FullscreenDrawers.swift     # 全屏抽屉（选集/清晰度）
 │       ├── PlaybackFreezeFrame.swift   # 切集冻帧（换集不黑闪）

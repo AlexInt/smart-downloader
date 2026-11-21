@@ -248,6 +248,7 @@ cd iOS && xcodebuild -project SmartDownloader.xcodeproj -scheme SmartDownloader 
 | `-dramaManagerPreview` | 配合 `-dramaPreview`：直接打开「管理选集」面板（全剧集勾选） |
 | `-dramaManagerFocusFailures` | 配合上一条：预选失败集，看「重试」可用态 |
 | `-dramaManagerSelectPreview` | 配合 `-dramaManagerPreview`：预选两集已下载 + 两集失败，看删除/重试按钮与选中样式 |
+| `-dramaManagerLargePreview` | 配合 `-dramaManagerPreview`：管理面板直接展开到 large，便于截失败/下载中行 |
 | `-dramaDeleteConfirmPreview` | 配合 `-dramaPreview`：直接弹「删除已下载」确认（验证取消 + 删除双按钮） |
 | `-dramaCancelConfirmPreview` | 配合 `-dramaPreview -dramaRingPreview active`：直接弹「取消下载」确认 |
 | `-dramaAutoDeletePreview` | 配合 `-dramaPreview`：启动 1s 后自动执行删除本剧已下载（验证任务/目录/行为数据三处删除） |
