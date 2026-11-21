@@ -376,7 +376,10 @@ struct BrowserView: View {
         // 保活容器下浏览页常驻底层：非浏览 tab（如启动时在下载/设置 tab）不自动推入，
         // 避免详情页盖住其它页；回到浏览 tab 时由 onChange(of: selectedTab) 补推
         guard selectedTab == .browser else { return }
-        guard lastAutoDramaKey != target.id else { return }
+        guard lastAutoDramaKey != target.id else {
+            print("BROWSER: detectDrama SKIP reason=sameKey \(target.id) undoSPA=\(undoSPA)")
+            return
+        }
         lastAutoDramaKey = target.id
         dramaPageTarget = target
         print("BROWSER: 检测到剧集页 -> \(target.id) 推入原生剧集页")
@@ -589,6 +592,31 @@ struct WebViewContainer: UIViewRepresentable {
         /// 剧集页路由偏好：决策时现读 UserDefaults，设置页改动立即生效
         private let routePreferences = DramaRoutePreferences()
         private var provisionalRetries = 0
+        /// window.open / target=_blank 诊断（2026-11-21）：此前未实现该 delegate，
+        /// 这类跳转被 WebKit 直接丢弃且**无任何日志**。这里只记录并返回 nil，
+        /// 行为与之前一致（不开新窗口），用来判断站点是否走这条路径。
+        func webView(_ webView: WKWebView,
+                     createWebViewWith configuration: WKWebViewConfiguration,
+                     for navigationAction: WKNavigationAction,
+                     windowFeatures: WKWindowFeatures) -> WKWebView? {
+            let url = navigationAction.request.url?.absoluteString ?? "nil"
+            print("BROWSER: window.open DROPPED url=\(url)")
+            return nil
+        }
+
+        /// WKNavigationType 的可读名（诊断日志用）
+        static func navigationTypeLabel(_ type: WKNavigationType) -> String {
+            switch type {
+            case .linkActivated: return "link"
+            case .formSubmitted: return "form"
+            case .backForward: return "backForward"
+            case .reload: return "reload"
+            case .formResubmitted: return "formResubmitted"
+            case .other: return "other"
+            @unknown default: return "unknown"
+            }
+        }
+
         /// 主帧 URL KVO（SPA pushState 换页不触发 didCommit，靠它同步地址栏/剧集页检测）
         var urlObservation: NSKeyValueObservation?
         /// 起始页（默认站点或上次访问页）尚未成功 commit 过；首次加载失败则清掉上次访问页记录
@@ -645,6 +673,11 @@ struct WebViewContainer: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, decidePolicyFor navigationAction: WKNavigationAction,
                      decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+            // 路由诊断（2026-11-21）：这条日志是「站点到底用真实链接还是 SPA/脚本跳转」
+            // 的唯一证据——`link` 走 decidePolicy 拦截，`other` 只能靠 URL KVO 事后补推。
+            let probeURL = navigationAction.request.url?.absoluteString ?? "nil"
+            let probeType = Self.navigationTypeLabel(navigationAction.navigationType)
+            print("BROWSER: policy type=\(probeType) main=\(navigationAction.targetFrame?.isMainFrame == true) url=\(probeURL)")
             if navigationAction.targetFrame?.isMainFrame == true {
                 lastMainURL = navigationAction.request.url
                 // 用户点击剧集链接：路由到原生剧集页，网页本体不加载该页。
