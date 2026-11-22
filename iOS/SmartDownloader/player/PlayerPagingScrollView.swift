@@ -18,8 +18,10 @@ struct PlayerPagingScrollView: UIViewRepresentable {
     let vmCurrentSort: Int?
     /// 播放是否就绪：变化时需要刷新卡片 rootView
     let isReady: Bool
-    /// 当前页 toast 文案：变化时同样需要刷新卡片 rootView（toast 按值传入卡片）
+    /// 当前页 toast 文案：变化时同样需要刷新卡片（toast 按值下发）
     let activeToast: String?
+    /// 未下载集的下载态指纹（sort:phase+百分比）：变化时刷新卡片，占位页的下载入口才跟手
+    let downloadKey: String
     /// 左缘右滑返回（fullScreenCover 没有系统边缘返回，自己补）
     var onEdgeBack: () -> Void = {}
     /// 末页再往下滑一格（想看下一集但已无资源、翻不出去）——边界提示的触发点
@@ -196,6 +198,7 @@ struct PlayerPagingScrollView: UIViewRepresentable {
         /// 槽位可用性指纹（sort:isAvailable 列表）：播放中下载完成会把占位页变成可播卡，
         /// 但 currentSort/isReady/toast 都可能不变 —— 不跟踪这个维度，卡片永远不重绘（真机实证）
         private var lastRefreshedSlotsKey = ""
+        private var lastRefreshedDownloadKey = ""
         private var lastLoggedY: CGFloat = -999
         /// 上次实际布局过的几何 key：几何没变时 layoutPages 幂等跳过（防布局回环）
         private var lastLaidSizeKey = ""
@@ -448,11 +451,13 @@ struct PlayerPagingScrollView: UIViewRepresentable {
                 || lastRefreshedReady != parent.isReady
                 || lastRefreshedToast != parent.activeToast
                 || lastRefreshedSlotsKey != slotsKey
+                || lastRefreshedDownloadKey != parent.downloadKey
             guard !cards.isEmpty, changed else { return }
             lastRefreshedSort = parent.currentSort
             lastRefreshedReady = parent.isReady
             lastRefreshedToast = parent.activeToast
             lastRefreshedSlotsKey = slotsKey
+            lastRefreshedDownloadKey = parent.downloadKey
             let current = parent.currentSort
             // 逐卡下发快照：UIKit 卡片是「复用」的，不再重建 hosting rootView
             for slot in parent.slots {
@@ -470,6 +475,7 @@ struct PlayerPagingScrollView: UIViewRepresentable {
             lastRefreshedReady = nil
             lastRefreshedToast = nil
             lastRefreshedSlotsKey = ""
+            lastRefreshedDownloadKey = ""
             lastPendingReason = ""
             lastLaidSizeKey = ""   // 强制下方的 layoutPages 真正落 frame（新 host 还没排过）
             print("PLAYER_DBG [CHECK] rebuild sorts=\(sorts) count=\(sorts.count)")

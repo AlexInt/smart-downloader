@@ -69,6 +69,17 @@ enum PlayerPreviewFlags {
     /// `-playerNoKnown`：请求里**不带** knownSorts（模拟下载页入口：只有剧名 + 磁盘）
     static var noKnownSorts: Bool { args.contains("-playerNoKnown") }
 
+    /// `-playerDownloadState available|retry|downloading`：把占位页下载入口钉在某一态
+    /// （模拟器点不了按钮，只能这样截「下载中 42%」与「重新下载」）
+    static var downloadState: PortraitDownloadState? {
+        switch value(after: "-playerDownloadState") {
+        case "available": return .available
+        case "retry": return .retry
+        case "downloading": return .downloading(progress: 0.42)
+        default: return nil
+        }
+    }
+
     /// `-playerStart <n>`：样张从第 n 集起播（默认 1）
     static var startSort: Int { value(after: "-playerStart").flatMap(Int.init) ?? 1 }
 

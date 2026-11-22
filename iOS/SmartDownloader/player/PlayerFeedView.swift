@@ -31,6 +31,7 @@ struct PlayerFeedView: View {
                         vmCurrentSort: vm.currentSort,
                         isReady: vm.playbackReady,
                         activeToast: vm.toastText,
+                        downloadKey: vm.downloadStateKey,
                         onEdgeBack: onClose,
                         onPullBeyondEnd: { vm.pulledBeyondEnd() },
                         makeCard: { slot in makeCard(for: slot) },
@@ -334,12 +335,20 @@ struct PlayerFeedView: View {
             showRatePanel = false
             showEpisodePanel = true
         }
+        card.onRequestDownload = {
+            print("PLAYER_DBG [FeedView] placeholder download sort=\(slot.sort)")
+            vm.requestDownload(sort: slot.sort, source: "card")
+        }
         return card
     }
 
     /// 卡片快照：当前页 / 是否可播 / 边界 toast（邻卡一律 nil，避免共享状态串页）
     private func cardModel(for slot: PlayableEpisode) -> PortraitCardModel {
-        PortraitCardModel(
+        var download = vm.portraitDownloadState(for: slot.sort)
+        #if DEBUG
+        if let forced = PlayerPreviewFlags.downloadState { download = forced }
+        #endif
+        return PortraitCardModel(
             episode: .local(seriesName: vm.seriesName,
                             intro: vm.intro,
                             tags: vm.tags,
@@ -347,7 +356,8 @@ struct PlayerFeedView: View {
                             total: vm.totalEpisodes),
             isActive: vm.currentSort == slot.sort,
             isEpisodeAvailable: slot.isAvailable,
-            toastText: vm.currentSort == slot.sort ? vm.toastText : nil
+            toastText: vm.currentSort == slot.sort ? vm.toastText : nil,
+            download: download
         )
     }
 

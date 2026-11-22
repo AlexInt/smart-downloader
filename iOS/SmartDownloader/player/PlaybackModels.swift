@@ -53,6 +53,19 @@ struct ImmersivePlaybackRequest: Identifiable {
     var target: DramaTarget? = nil
 }
 
+/// 竖屏占位页「该集尚未下载」的下载入口状态（Model 层：VM 产出、卡片渲染）。
+/// 判据与选集面板同一套（磁盘账本 + 下载任务 + 站点 playable）。
+enum PortraitDownloadState: Equatable {
+    /// 站点未开放该集 / 缺元数据 → 不给入口
+    case unavailable
+    /// 可下载
+    case available
+    /// 上次下载失败 → 可重试
+    case retry
+    /// 已入队 / 下载中（0…1，取不到时给 0）
+    case downloading(progress: Double)
+}
+
 /// 滑动方向
 enum PlaybackDirection {
     case next

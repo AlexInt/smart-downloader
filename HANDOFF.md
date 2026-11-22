@@ -31,6 +31,13 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
   ⑥ `DramaAPI.apiPost` 请求回调开头调 `finishTasksAndInvalidate()`，避免 ephemeral session 持有 delegate 到 App 退出。
 - 验证：Release build + analyze 通过；`coretest --library`（含新增 PARSE 断言）与 `deduptest` 5/5 全通过；畸形 BYTERANGE 最小复现退出码 133 → 0。
 
+### 已完成代码、待真机验证（2026-11-22：加载暖光褐斑 + 占位页下载入口）
+
+- **修复「刚拉起还没画面时上方一块棕色」**：`CAGradientLayer` 的 `type = .radial` 用 `startPoint(0.5,0.5) → endPoint(1,0.5)` 会让 y 轴半径退化为 0，把 350×scale 的暖光画成一块实色褐斑（用户实报截图）。改成 `endPoint(1,1)` 后恢复柔和径向光圈；三机型（17 Pro / SE3 / Max）加载态截图确认无硬边。
+- **未下载集增加「下载本集」入口**：竖屏占位页在「该集尚未下载」下加胶囊按钮——可下载 →「下载本集」、失败 →「重新下载」、已入队/下载中 →「正在下载 N%」、站点未开放 → 不显示。判据与选集面板同源（`episodeItems`），点按走 `PlayerFeedViewModel.requestDownload(sort:source:)`（面板与占位页共用，后者额外弹 toast）。
+- **下载完成自动接播放**：`refreshEpisodePanel` 检出当前集 `unavailable → available` 后 `schedulePageSettle`，不用用户再滑一下；卡片刷新靠新增 `downloadKey` 参与变化检测。
+- **验证**：模拟器删掉样张第 02 集 + `-playerStart 2` 定帧，17 Pro / SE3 / Max 三档占位页按钮与文案正常、无裁切；Debug/Release + Analyze 通过。真机待验：点「下载本集」→ 入队 → 进度 → 下完自动开播。
+
 ### 已完成代码、待真机验证（2026-11-21：竖屏卡片 UIKit 化）
 
 - **竖屏播放卡片整张换成 UIKit**：`player/PortraitPlayerCardView.swift`（卡片 + `PortraitCardModel` + `GradientView` + 简介展开控件）+ `player/PortraitCardGlyphs.swift`（图标）；原 `player/DramaPlayerView.swift` 删除，VM/Service/全屏侧零改动。

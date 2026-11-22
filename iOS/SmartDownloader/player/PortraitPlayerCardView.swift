@@ -11,6 +11,8 @@ struct PortraitCardModel {
     let isEpisodeAvailable: Bool
     /// 边界 toast 文案：只有当前页有值（邻卡一律 nil）
     let toastText: String?
+    /// 未下载集的下载入口状态（站点未开放时 `.unavailable`，不给入口）
+    let download: PortraitDownloadState
 }
 
 /// 竖屏播放卡片（UIKit 版，2026-11-21 由 `DramaPlayerView`(SwiftUI) 迁移）。
@@ -113,6 +115,9 @@ final class PortraitPlayerCardView: UIView, UIGestureRecognizerDelegate {
     private let errorLabel = UILabel()
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let notDownloadedStack = UIStackView()
+    /// 占位页「下载本集 / 重新下载」（2026-11-21 用户要求：能拉到资源就给出可点的下载入口）
+    private let downloadButton = UIButton(type: .system)
+    private let downloadProgressLabel = UILabel()
 
     private let toastSlot = UIView()
     private let toastCapsule = UIView()
@@ -144,6 +149,8 @@ final class PortraitPlayerCardView: UIView, UIGestureRecognizerDelegate {
 
     /// 打开选集面板（意图上报给页面层，卡片不自己承载面板）
     var onRequestEpisodePanel: () -> Void = {}
+    /// 占位页点「下载本集」：入队/失败提示由 ViewModel 负责（卡片不碰下载管线）
+    var onRequestDownload: () -> Void = {}
 
     // MARK: - 初始化
 
@@ -199,8 +206,10 @@ final class PortraitPlayerCardView: UIView, UIGestureRecognizerDelegate {
         glowView.gradientLayer.type = .radial
         glowView.gradientLayer.colors = [DWUIColor.glowCenter.withAlphaComponent(0.22).cgColor,
                                           DWUIColor.glowEdge.withAlphaComponent(0).cgColor]
+        // 径向渐变的 start/end 两个点决定椭圆两轴半径：必须各差 0.5（0.5,0.5 → 1,1），
+        // 只用 x 方向差（1,0.5）会让 y 轴半径退化为 0 —— 实测渲染成一块实色褐斑而不是柔和光圈
         glowView.gradientLayer.startPoint = CGPoint(x: 0.5, y: 0.5)
-        glowView.gradientLayer.endPoint = CGPoint(x: 1, y: 0.5)
+        glowView.gradientLayer.endPoint = CGPoint(x: 1, y: 1)
         glowView.isUserInteractionEnabled = false
         loadingLayer.addSubview(glowView)
         glowView.translatesAutoresizingMaskIntoConstraints = false
@@ -210,11 +219,11 @@ final class PortraitPlayerCardView: UIView, UIGestureRecognizerDelegate {
             glowView.heightAnchor.constraint(equalTo: glowView.widthAnchor),
             glowView.centerXAnchor.constraint(equalTo: loadingLayer.centerXAnchor),
         ])
-        // SwiftUI 版径向层高 45% 屏高、居中在那一块 → 中心落在 22.5% 屏高。
-        // 轴向锚点的 multiplier 只能走 NSLayoutConstraint(item:attribute:)（anchor API 不支持）
-        NSLayoutConstraint(item: glowView, attribute: .centerY, relatedBy: .equal,
-                           toItem: loadingLayer, attribute: .centerY,
-                           multiplier: 0.45, constant: 0).isActive = true
+        // 暖光圆心 = 屏幕正中（SwiftUI 版 RadialGradient 放在「高 45% 屏高、居中」的
+        // frame 里，frame 自身是居中的 → 圆心在 50% 屏高，不是 22.5%）。
+        // 2026-11-22 修正：曾误用 centerY multiplier 0.45，把暖光挪到屏幕上方，
+        // 加载态顶部出现一块棕色（用户实报）
+        glowView.centerYAnchor.constraint(equalTo: loadingLayer.centerYAnchor).isActive = true
 
         // ② 上下压暗
         topScrim.gradientLayer.colors = [UIColor.black.withAlphaComponent(0.78).cgColor,
@@ -607,12 +616,39 @@ final class PortraitPlayerCardView: UIView, UIGestureRecognizerDelegate {
         notDownloadedStack.axis = .vertical
         notDownloadedStack.alignment = .center
         notDownloadedStack.spacing = 10
+        // 下载入口：胶囊描边按钮（墨本语言，与 toast/全屏入口同族）
+        var downloadConfig = UIButton.Configuration.plain()
+        downloadConfig.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 18, bottom: 0, trailing: 18)
+        downloadConfig.baseForegroundColor = .white
+        downloadButton.configuration = downloadConfig
+        setDownloadTitle("下载本集")
+        downloadButton.layer.borderWidth = 1
+        downloadButton.layer.borderColor = UIColor.white.withAlphaComponent(0.45).cgColor
+        downloadButton.layer.cornerRadius = 17
+        downloadButton.addTarget(self, action: #selector(downloadTapped), for: .touchUpInside)
+        downloadButton.translatesAutoresizingMaskIntoConstraints = false
+        downloadButton.heightAnchor.constraint(equalToConstant: 34).isActive = true
+        downloadButton.isHidden = true
+
+        downloadProgressLabel.font = DWFont.uiCN(11)
+        downloadProgressLabel.textColor = DWUIColor.overlayInkSub
+        downloadProgressLabel.textAlignment = .center
+        downloadProgressLabel.isHidden = true
+
         notDownloadedStack.addArrangedSubview(downIcon)
         notDownloadedStack.addArrangedSubview(notDownloadedTitle)
         notDownloadedStack.addArrangedSubview(notDownloadedHint)
-        notDownloadedStack.isUserInteractionEnabled = false
+        notDownloadedStack.addArrangedSubview(downloadProgressLabel)
+        notDownloadedStack.addArrangedSubview(downloadButton)
+        notDownloadedStack.isUserInteractionEnabled = true
         notDownloadedStack.isHidden = true
-        pin(notDownloadedStack, x: 60, y: 355, w: 270, h: 100)
+        canvas.addSubview(notDownloadedStack)
+        notDownloadedStack.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            notDownloadedStack.leadingAnchor.constraint(equalTo: canvas.leadingAnchor, constant: 60),
+            notDownloadedStack.topAnchor.constraint(equalTo: canvas.topAnchor, constant: 355),
+            notDownloadedStack.widthAnchor.constraint(equalToConstant: 270),
+        ])
 
         // 边界 toast（全局组件在本页的落位；清屏保留）
         pin(toastSlot, x: 95, y: 350, w: 200, h: 36)
@@ -856,6 +892,21 @@ final class PortraitPlayerCardView: UIView, UIGestureRecognizerDelegate {
         onRequestEpisodePanel()
     }
 
+    /// 按钮文案走 configuration（`titleLabel.font` 与 configuration 会打架，统一在这里改）
+    private func setDownloadTitle(_ text: String) {
+        guard var config = downloadButton.configuration else { return }
+        config.attributedTitle = AttributedString(
+            text,
+            attributes: AttributeContainer([.font: DWFont.uiCN(12, .medium)]))
+        downloadButton.configuration = config
+    }
+
+    @objc private func downloadTapped() {
+        guard model?.isActive == true else { return }
+        print("PLAYER_DBG [CHECK] placeholder download tap → requestDownload")
+        onRequestDownload()
+    }
+
     @objc private func introToggleTapped() {
         introExpanded.toggle()
         introToggle.isExpanded = introExpanded
@@ -1005,6 +1056,23 @@ final class PortraitPlayerCardView: UIView, UIGestureRecognizerDelegate {
                 spinner.stopAnimating()
                 spinner.isHidden = true
                 notDownloadedStack.isHidden = false
+                switch model.download {
+                case .unavailable:
+                    downloadButton.isHidden = true
+                    downloadProgressLabel.isHidden = true
+                case .available:
+                    downloadButton.isHidden = false
+                    setDownloadTitle("下载本集")
+                    downloadProgressLabel.isHidden = true
+                case .retry:
+                    downloadButton.isHidden = false
+                    setDownloadTitle("重新下载")
+                    downloadProgressLabel.isHidden = true
+                case .downloading(let progress):
+                    downloadButton.isHidden = true
+                    downloadProgressLabel.isHidden = false
+                    downloadProgressLabel.text = "正在下载 \(Int((progress * 100).rounded()))%"
+                }
             }
         } else {
             errorStack.isHidden = true

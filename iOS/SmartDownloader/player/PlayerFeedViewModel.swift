@@ -166,9 +166,17 @@ final class PlayerFeedViewModel: ObservableObject {
             print("PLAYER_DBG [VM] panel refresh SKIP reason=noQueue source=\(reason)")
             return
         }
+        // 当前集刚下载完（占位页点了「下载本集」）：自动接上播放，不用用户再滑一下
+        let pendingSort = currentSort
+        let wasAvailable = pendingSort.flatMap { sort in slots.first { $0.sort == sort }?.isAvailable }
         if scanDisk, self.queue?.refreshAvailability() == true, let refreshed = self.queue {
             slots = refreshed.slots
             print("PLAYER_DBG [CHECK] panel slots refreshed source=\(reason) cells=\(refreshed.slots.count) total=\(refreshed.totalEpisodes)")
+        }
+        if let sort = pendingSort, sort == currentSort, wasAvailable == false,
+           slots.first(where: { $0.sort == sort })?.isAvailable == true {
+            print("PLAYER_DBG [CHECK] panel autoPlay sort=\(sort) source=download reason=\(reason)")
+            schedulePageSettle(sort: sort)
         }
         // 总集数跟着队列走：面板补出来的格数 / 缓存刚写入的 episode_count 都要反映到
         // 「选集 · 全 N 集」上（refreshAvailability 之后 totalEpisodeCount 可能变大）
@@ -212,40 +220,84 @@ final class PlayerFeedViewModel: ObservableObject {
             playback.autoAdvanceSort = sort
             return true
         }
-        guard let manager else {
-            print("PLAYER_DBG [CHECK] selectEpisode SKIP reason=noManager sort=\(sort)")
-            setEpisodeHint("第\(sort)集尚未下载", reason: "noManager")
+        return requestDownload(sort: sort, source: "panel")
+    }
+
+    // MARK: - 未下载集的下载入口（选集面板 + 竖屏占位页共用，2026-11-21）
+
+    /// 某一集的下载入口状态（竖屏占位页渲染用；判据与选集面板同一处：`episodeItems`）
+    func portraitDownloadState(for sort: Int) -> PortraitDownloadState {
+        guard let item = episodeItems.first(where: { $0.sort == sort }) else { return .unavailable }
+        // 站点未开放该集 → 不给入口，免得点了只能换来一句拒绝
+        guard item.playable else { return .unavailable }
+        switch item.phase {
+        case .active(let progress): return .downloading(progress: progress)
+        case .queued: return .downloading(progress: 0)
+        case .failed: return .retry
+        case .idle, .done: return .available
+        }
+    }
+
+    /// 下载态指纹：分页容器据此判断卡片要不要刷新（进度按整百分点，避免每切片都刷）
+    var downloadStateKey: String {
+        episodeItems.map { item in
+            switch item.phase {
+            case .active(let progress): return "\(item.sort):a\(Int((progress * 100).rounded()))"
+            case .queued: return "\(item.sort):q"
+            case .failed: return "\(item.sort):f"
+            case .done: return "\(item.sort):d"
+            case .idle: return "\(item.sort):i"
+            }
+        }.joined(separator: ",")
+    }
+
+    /// 单集下载请求（面板点格 / 竖屏占位页「下载本集」都走这里）。
+    /// - Parameter source: `panel` 只写面板标题提示；`card` 额外弹页面 toast（占位页看不到面板）
+    @discardableResult
+    func requestDownload(sort: Int, source: String = "panel") -> Bool {
+        let notify: (String, String) -> Void = { [weak self] text, reason in
+            guard let self else { return }
+            if source == "card" { self.showToast(text) }
+            self.setEpisodeHint(text, reason: reason)
+        }
+        guard let item = episodeItems.first(where: { $0.sort == sort }) else {
+            print("PLAYER_DBG [CHECK] requestDownload SKIP reason=noItem sort=\(sort) source=\(source)")
+            notify("第\(sort)集不在本剧集数中", "noItem")
             return false
         }
-        if let item = episodeItems.first(where: { $0.sort == sort }) {
-            switch item.phase {
-            case .queued, .active:
-                print("PLAYER_DBG [CHECK] selectEpisode SKIP reason=downloading sort=\(sort)")
-                setEpisodeHint("第\(sort)集正在下载", reason: "alreadyQueued")
-                return false
-            case .idle, .failed, .done:
-                break   // failed 可重试；done 但磁盘还没就绪 → 交给 requestDownload 再判
-            }
-            if !item.playable {
-                print("PLAYER_DBG [CHECK] selectEpisode REFUSE reason=notPlayable sort=\(sort)")
-                setEpisodeHint("第\(sort)集站点未开放下载", reason: "notPlayable")
-                AppHaptics.warning()
-                return false
-            }
+        guard item.playable else {
+            print("PLAYER_DBG [CHECK] requestDownload REFUSE reason=notPlayable sort=\(sort) source=\(source)")
+            AppHaptics.warning()
+            notify("第\(sort)集站点未开放下载", "notPlayable")
+            return false
+        }
+        switch item.phase {
+        case .queued, .active:
+            print("PLAYER_DBG [CHECK] requestDownload SKIP reason=downloading sort=\(sort) source=\(source)")
+            notify("第\(sort)集正在下载", "alreadyQueued")
+            return false
+        case .idle, .failed, .done:
+            break   // failed 可重试；done 但磁盘还没就绪 → 交给 requestDownload 再判
+        }
+        guard let manager else {
+            print("PLAYER_DBG [CHECK] requestDownload SKIP reason=noManager sort=\(sort) source=\(source)")
+            notify("第\(sort)集尚未下载", "noManager")
+            return false
         }
         switch panelService.requestDownload(sort: sort, seriesName: seriesName,
                                             target: playbackTarget, manager: manager) {
         case .queued(let queuedSort):
             AppHaptics.light()
-            setEpisodeHint("已加入下载队列：第\(queuedSort)集", reason: "queued")
+            print("PLAYER_DBG [CHECK] requestDownload queued sort=\(queuedSort) source=\(source)")
+            notify("已加入下载队列：第\(queuedSort)集", "queued")
             scheduleEpisodePanelRefresh()
         case .alreadyQueued(let s):
-            setEpisodeHint("第\(s)集正在下载", reason: "alreadyQueued")
+            notify("第\(s)集正在下载", "alreadyQueued")
         case .notPlayable(let s):
             AppHaptics.warning()
-            setEpisodeHint("第\(s)集站点未开放下载", reason: "notPlayable")
+            notify("第\(s)集站点未开放下载", "notPlayable")
         case .missingMetadata, .missingTarget:
-            setEpisodeHint("缺少剧集信息，请回剧集页下载", reason: "missingMetadata")
+            notify("缺少剧集信息，请回剧集页下载", "missingMetadata")
         }
         return false
     }
