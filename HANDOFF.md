@@ -38,6 +38,13 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 - **下载完成自动接播放**：`refreshEpisodePanel` 检出当前集 `unavailable → available` 后 `schedulePageSettle`，不用用户再滑一下；卡片刷新靠新增 `downloadKey` 参与变化检测。
 - **验证**：模拟器删掉样张第 02 集 + `-playerStart 2` 定帧，17 Pro / SE3 / Max 三档占位页按钮与文案正常、无裁切；Debug/Release + Analyze 通过。真机待验：点「下载本集」→ 入队 → 进度 → 下完自动开播。
 
+### 已完成代码、待真机验证（2026-11-22：占位页下载入口 + 加载暖光修正）
+
+- **未下载集给可点入口**（用户要求「能拉取到可下载资源就应增加点击下载的 UI」）：占位页按 `PortraitDownloadState` 四态渲染——可下载「下载本集」、失败「重新下载」、下载中「正在下载 42% / 完成后自动开始播放」、站点未开放不给按钮。点按走与选集面板同一个 `requestDownload(sort:source:)`，卡片不碰下载管线；下载完成后当前页自动接播（`schedulePageSettle` + `sort == currentSort` 守卫）。
+- **加载态「顶部棕色块」修正**：根因是暖光层两处误差——① `CAGradientLayer` 径向渐变的 start/end 点在 y 轴相同 → 椭圆 y 半径退化为 0，渲染成实色褐斑；改正为 (0.5,0.5)→(1,1)。② 圆心曾被放到 22.5% 屏高（SwiftUI 版暖光 frame 是「高 45% 屏高且居中」，圆心应在 50% 屏高）。两处修完，加载/占位态是居中的柔和暖光，顶部不再有实色块。
+- **调试**：`-playerDownloadState available|retry|downloading|unavailable`（配合 `-playerPreview -playerStart <未下载集>`）。
+- **验证**：四态截图 + SE/17 Pro 两档均正常；Debug/Release + Analyze 通过。
+
 ### 已完成代码、待真机验证（2026-11-21：竖屏卡片 UIKit 化）
 
 - **竖屏播放卡片整张换成 UIKit**：`player/PortraitPlayerCardView.swift`（卡片 + `PortraitCardModel` + `GradientView` + 简介展开控件）+ `player/PortraitCardGlyphs.swift`（图标）；原 `player/DramaPlayerView.swift` 删除，VM/Service/全屏侧零改动。

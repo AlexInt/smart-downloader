@@ -115,6 +115,7 @@ final class PortraitPlayerCardView: UIView, UIGestureRecognizerDelegate {
     private let errorLabel = UILabel()
     private let spinner = UIActivityIndicatorView(style: .medium)
     private let notDownloadedStack = UIStackView()
+    private let notDownloadedHint = UILabel()
     /// 占位页「下载本集 / 重新下载」（2026-11-21 用户要求：能拉到资源就给出可点的下载入口）
     private let downloadButton = UIButton(type: .system)
     private let downloadProgressLabel = UILabel()
@@ -608,7 +609,6 @@ final class PortraitPlayerCardView: UIView, UIGestureRecognizerDelegate {
         notDownloadedTitle.font = DWFont.uiCN(13, .medium)
         notDownloadedTitle.textColor = DWUIColor.textBody
         notDownloadedTitle.textAlignment = .center
-        let notDownloadedHint = UILabel()
         notDownloadedHint.text = "上下滑动浏览其他集"
         notDownloadedHint.font = DWFont.uiCN(11)
         notDownloadedHint.textColor = DWUIColor.textHint
@@ -1058,17 +1058,21 @@ final class PortraitPlayerCardView: UIView, UIGestureRecognizerDelegate {
                 notDownloadedStack.isHidden = false
                 switch model.download {
                 case .unavailable:
+                    notDownloadedHint.text = "上下滑动浏览其他集"
                     downloadButton.isHidden = true
                     downloadProgressLabel.isHidden = true
                 case .available:
+                    notDownloadedHint.text = "下载后即可在本页播放"
                     downloadButton.isHidden = false
                     setDownloadTitle("下载本集")
                     downloadProgressLabel.isHidden = true
                 case .retry:
+                    notDownloadedHint.text = "上次下载失败，可重试"
                     downloadButton.isHidden = false
                     setDownloadTitle("重新下载")
                     downloadProgressLabel.isHidden = true
                 case .downloading(let progress):
+                    notDownloadedHint.text = "完成后自动开始播放"
                     downloadButton.isHidden = true
                     downloadProgressLabel.isHidden = false
                     downloadProgressLabel.text = "正在下载 \(Int((progress * 100).rounded()))%"

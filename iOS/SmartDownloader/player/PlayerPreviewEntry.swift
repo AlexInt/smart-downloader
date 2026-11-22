@@ -76,6 +76,7 @@ enum PlayerPreviewFlags {
         case "available": return .available
         case "retry": return .retry
         case "downloading": return .downloading(progress: 0.42)
+        case "unavailable": return .unavailable
         default: return nil
         }
     }

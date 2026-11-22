@@ -116,3 +116,12 @@
 - **验收基线**：与迁移前 SwiftUI 版同参数截图（2622×1206）逐元素比对——标题/简介/时间行/轨道/胶囊/点赞收藏/全屏入口胶囊的亮像素带**全部 ≤1px 偏差**；三机型矩阵（`iOS/smoke/snapshot3.sh`）SE3 / 17 Pro / 17 Pro Max 播放页竖屏与全屏全 PASS。定帧参数：`-playerPreview`、`-playerClean`、`-playerIntroPreview`、`-playerFastForward`、`-playerScrubPreview 0.42`、`-playerPaused`（本次补了竖屏暂停：全屏态之外也生效）。
 - **占位页「下载本集」入口**（2026-11-21 用户要求）：未下载集在竖屏占位页给一个可点的胶囊按钮，判据与选集面板同一处（`PlayerFeedViewModel.portraitDownloadState(for:)` 读 `episodeItems`）——站点未开放/缺元数据 → 不给入口；可下 → 「下载本集」；上次失败 → 「重新下载」；已入队/下载中 → 换成「正在下载 N%」（进度来自 `EpisodeDownloadPhase.active(Double)`）。点按走 `requestDownload(sort:source:)`（面板传 `panel`、占位页传 `card`，后者额外弹页面 toast，因为占位页看不到面板标题提示）。下载完成由 `refreshEpisodePanel` 的 `wasAvailable == false → true` 检出，自动 `schedulePageSettle` 接上播放，不需要用户再滑一下。**卡片刷新靠 `downloadKey`（sort:phase+整百分点）参与分页容器的变化检测**——漏了它占位页的按钮/进度不会更新。
 - **径向暖光不能用「x 轴两点」的 CAGradientLayer radial**（2026-11-22 用户实报「刚拉起还没画面时上方一块棕色」）：radial 渐变的 start/end 决定椭圆两轴半径，`startPoint(0.5,0.5) → endPoint(1,0.5)` 会让 y 轴半径退化为 0，实测整块画成实色褐斑。必须 `endPoint(1,1)`（两轴各差 0.5）才是柔和光圈。
+
+## 未下载占位页的下载入口（2026-11-21 用户要求）
+
+- **能拉到资源就必须给可点的入口**：占位页「该集尚未下载」下方按下载态给 UI，判据与选集面板同一套（`EpisodePanelService` 的磁盘账本 + 下载任务 + 站点 `playable`），由 `PlayerFeedViewModel.portraitDownloadState(for:)` 产出 `PortraitDownloadState`（Model 层，放在 `PlaybackModels.swift`）。
+- 四态：`.available` →「下载本集」按钮；`.retry` →「重新下载」；`.downloading(progress)` →「正在下载 42%」+「完成后自动开始播放」；`.unavailable`（站点未开放/缺元数据）→ 不给按钮，只留「上下滑动浏览其他集」。
+- 点按钮统一走 `PlayerFeedViewModel.requestDownload(sort:source:)`——**面板点格与占位页共用一个入口**（`source: "card"` 额外弹页面 toast，面板那条只写面板标题提示，因为占位页看不到面板）。卡片不碰下载管线。
+- **下载完成后自动接播**：`refreshEpisodePanel` 里发现「当前页的槽位由不可用变可用」时 `schedulePageSettle(sort:)`（带 `sort == currentSort` 守卫，避免下载完成把用户从别的集拽回来）；之后照旧走停稳管线（`refreshAvailability` / 预热池 / autoplay）。
+- 卡片刷新靠 `PlayerPagingScrollView` 新增的 `downloadKey` 指纹（`sort:phase+百分点`），否则进度变化时按钮/文案不跟手。
+- 定帧验收：`-playerDownloadState available|retry|downloading|unavailable` + `-playerPreview -playerStart <未下载集>`。
