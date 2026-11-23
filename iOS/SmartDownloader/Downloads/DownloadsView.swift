@@ -332,7 +332,7 @@ struct DownloadsView: View {
     private func progressDetail(_ task: DownloadTask) -> String {
         let episode: String
         if task.seriesName != nil {
-            let sort = DownloadManager.episodeSort(fromFolderName: task.title) ?? 0
+            let sort = task.episodeSort ?? 0
             episode = "第 \(sort) 集"
         } else {
             // 散装任务没有集号；这里再报一次标题会和上一行完全重复
@@ -767,7 +767,7 @@ final class SeriesDetailViewModel: ObservableObject {
             playerItem = PlayerItem(url: url, isHLSFolder: false, identity: identity)
             return
         }
-        let sort = DownloadManager.episodeSort(fromFolderName: task.title) ?? 1
+        let sort = task.episodeSort ?? 1
         print("PLAYER_DBG [Entry] play series=\(seriesName) title=\(task.title) parsedSort=\(sort) knownSorts=0 (rely on cache)")
         immersiveRequest = ImmersivePlaybackRequest(
             seriesName: seriesName,

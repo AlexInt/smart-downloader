@@ -385,7 +385,8 @@ final class SeriesDownloadCoordinator {
         let coordinator = SeriesDownloadCoordinator(session: session, manager: manager)
         for ep in fresh.reversed() {  // tasks 头插，反序插入使「正在下载」列表保持升序
             let task = manager.registerEpisode(title: String(format: "第%02d集", ep.sort),
-                                               seriesName: seriesName)
+                                               seriesName: seriesName,
+                                               sort: ep.sort)
             coordinator.pending.append(Plan(episode: ep, taskID: task.id))
         }
         active.append(coordinator)

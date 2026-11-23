@@ -20,6 +20,8 @@
 //   3. 重试摘旧：registerEpisode 摘掉旧的失败尝试；重试已下载集不夺走能播的那份
 //   4. 落盘后只留一条：keeper 为 done 时摘掉同集其余已结束记录（含 done）
 //   5. 散装不去重：顶层散装目录各自成条（去重只按「剧名+集号」收口）
+//   6. 集号在出生点钉住：registerEpisode 按 sort 判同集（标题漂移也不重复入队），
+//      库条目从目录名解析出 sort（task.episodeSort 是全库唯一入口）
 //
 // 注：多文件 swiftc 只允许 main.swift 写顶层语句，故入口用 @main 包装。
 
@@ -83,14 +85,14 @@ struct DedupTest {
         let oldFailed = DownloadTask(url: "", title: "第03集", seriesName: "去重样张")
         oldFailed.state = .failed("冒烟模拟失败")
         manager.register(oldFailed)
-        _ = manager.registerEpisode(title: "第03集", seriesName: "去重样张")
+        _ = manager.registerEpisode(title: "第03集", seriesName: "去重样张", sort: 3)
         let sort3Rows = manager.tasks.filter { $0.seriesName == "去重样张" && $0.title == "第03集" }
         check("3a 重试后 第03集 只剩一条且为等待中",
               sort3Rows.count == 1 && sort3Rows.first?.state == .waiting,
               "实际 \(sort3Rows.count) 条：\(sort3Rows.map { "\($0.state)" })")
 
         // 3b 重试已下载集不夺走能播的那份：keeper 未 done 时 done 的库条目必须活着
-        _ = manager.registerEpisode(title: "第01集", seriesName: "去重样张")
+        _ = manager.registerEpisode(title: "第01集", seriesName: "去重样张", sort: 1)
         let sort1Rows = manager.tasks.filter { $0.seriesName == "去重样张" && $0.title == "第01集" }
         check("3b 重试已下载集：done 库条目保留 + 新等待条目就位",
               sort1Rows.count == 2
@@ -123,8 +125,22 @@ struct DedupTest {
               standalone.count == 2 && Set(standalone.map(\.title)) == Set(["散装A", "散装B"]),
               "实际 \(standalone.map(\.title))")
 
+        // ── 断言 6：集号钉在任务上，不再靠「第NN集」字符串 ──
+        let before = manager.tasks.count
+        _ = manager.registerEpisode(title: "第01集(标题漂移)", seriesName: "去重样张", sort: 1)
+        check("6a 同集按 sort 判重（标题不同也不重复入队）",
+              manager.tasks.count == before,
+              "实际 \(before) → \(manager.tasks.count)")
+        let pinned = manager.tasks.first { $0.seriesName == "去重样张" && $0.episodeSort == 1 }
+        let renamed = pinned?.title
+        pinned?.title = "第99集"   // 模拟目录改名/文案漂移
+        check("6b 集号不随标题漂移",
+              pinned?.episodeSort == 1,
+              "标题 \(renamed ?? "nil") → \(pinned?.title ?? "nil") 集号=\(pinned?.episodeSort.map(String.init) ?? "nil")")
+        pinned?.title = renamed ?? ""
+
         if failedCount == 0 {
-            print("DEDUPTEST PASS 5/5")
+            print("DEDUPTEST PASS 6/6")
         } else {
             print("DEDUPTEST FAIL \(failedCount) 项")
             exit(1)

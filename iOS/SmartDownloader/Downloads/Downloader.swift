@@ -12,6 +12,9 @@ final class DownloadTask: ObservableObject, Identifiable {
     @Published var title: String
     /// 所属剧名（选集下载时非空；nil = 散装单条目）。落盘到 Downloads/<剧名>/<集>/
     let seriesName: String?
+    /// 集号：剧集任务在**出生点**钉住（选集下载时调用方本来就知道），不再靠标题字符串反推。
+    /// 散装条目 / 历史库条目为 nil —— 它们的集号只能从磁盘目录名解析。
+    var sort: Int?
     /// 用户删除进行中任务时置位，引擎在切片间隙/保存前检查，避免删了还继续落盘产生幽灵文件。
     /// 主线程（删除路径）写、后台下载管线读，必须同步：此前是裸 Bool，属于跨线程数据竞争，
     /// 可能读到旧值导致删除后仍落盘。用锁包住读写（不挂 @Published：UI 不绑定这个标志）。
@@ -40,11 +43,16 @@ final class DownloadTask: ObservableObject, Identifiable {
     /// 创建时间：新任务为入队时刻；历史条目在库扫描时由文件/目录的创建时间回填
     var createdAt: Date = Date()
 
-    init(url: String, title: String, seriesName: String? = nil) {
+    init(url: String, title: String, seriesName: String? = nil, sort: Int? = nil) {
         self.url = url
         self.title = title
         self.seriesName = seriesName
+        self.sort = sort
     }
+
+    /// 任务所属集号：优先出生点字段，历史/磁盘条目退回目录名解析。
+    /// **这是全库唯一的「任务 → 集号」入口**：调用方不要再自己 format/parse「第NN集」。
+    var episodeSort: Int? { sort ?? DownloadManager.episodeSort(fromFolderName: title) }
 
     var displayName: String {
         guard let url = outputURL else { return "" }
@@ -79,13 +87,14 @@ final class DownloadManager: ObservableObject {
     /// 幂等入口：同一 m3u8 已在队列中时直接复用该任务，连点 / 多入口都不会重复入队。
     /// 已完成或失败的任务不占名额，用户仍可主动重下。
     @discardableResult
-    func startDownload(urlString: String, title rawTitle: String, seriesName: String? = nil) -> DownloadTask {
+    func startDownload(urlString: String, title rawTitle: String,
+                       seriesName: String? = nil, sort: Int? = nil) -> DownloadTask {
         if !urlString.isEmpty,
            let existing = tasks.first(where: { $0.url == urlString && !$0.state.isFinished }) {
             return existing
         }
         let base = DownloadEngine.sanitizeTitle(rawTitle) ?? DownloadEngine.timestampName()
-        let task = DownloadTask(url: urlString, title: base, seriesName: seriesName)
+        let task = DownloadTask(url: urlString, title: base, seriesName: seriesName, sort: sort)
         register(task)
         run(task)
         return task
@@ -109,7 +118,7 @@ final class DownloadManager: ObservableObject {
                 // 落盘成功 → 同一集的旧记录（失败尝试 / 重下前扫进来的历史条目）摘掉。
                 // 放在下一个 runloop：在 objectWillChange 里改 tasks 会嵌套发布。
                 guard case .done = task.state, let series = task.seriesName,
-                      let sort = Self.episodeSort(fromFolderName: task.title) else { return }
+                      let sort = task.episodeSort else { return }
                 // 入队 + 排水（审查 P1-⑧）：同 runloop 后到的 done 也在队列里，
                 // 排水循环会把它一并处理，不再像布尔标记那样直接丢弃
                 self.pendingPrunes.append((series, sort, task))
@@ -155,7 +164,7 @@ final class DownloadManager: ObservableObject {
             candidate.id != keeper.id
                 && candidate.seriesName == series
                 && candidate.state.isFinished
-                && Self.episodeSort(fromFolderName: candidate.title) == sort
+                && candidate.episodeSort == sort
                 && (keeperIsDone || !isDone(candidate))
         }
         guard !doomed.isEmpty else { return }
@@ -185,7 +194,7 @@ final class DownloadManager: ObservableObject {
     func queuedEpisodeSorts(forSeries series: String) -> Set<Int> {
         Set(tasks
             .filter { $0.seriesName == series && !$0.state.isFinished }
-            .compactMap { DownloadManager.episodeSort(fromFolderName: $0.title) })
+            .compactMap { $0.episodeSort })
     }
 
     /// 文件删掉后清掉它的行为数据（进度/点赞/收藏）：库里留着永远读不到的死行，
@@ -195,7 +204,7 @@ final class DownloadManager: ObservableObject {
             guard let url = task.outputURL else { continue }
             let identity = EpisodeActionsStore.identity(
                 seriesName: task.seriesName,
-                sort: DownloadManager.episodeSort(fromFolderName: task.title),
+                sort: task.episodeSort,
                 playlistURL: url)
             EpisodeActionsStore.removeActions(for: identity)
         }
@@ -203,17 +212,15 @@ final class DownloadManager: ObservableObject {
 
     /// 多集调度用：登记一个等待中的集任务（不启动，由 SeriesDownloadCoordinator 统一调度）。
     /// 幂等：同剧同集已有活跃任务时直接复用，不重复插入列表。
-    func registerEpisode(title: String, seriesName: String) -> DownloadTask {
+    func registerEpisode(title: String, seriesName: String, sort: Int) -> DownloadTask {
         if let existing = tasks.first(where: {
-            $0.seriesName == seriesName && $0.title == title && !$0.state.isFinished
+            $0.seriesName == seriesName && $0.episodeSort == sort && !$0.state.isFinished
         }) { return existing }
-        let task = DownloadTask(url: "", title: title, seriesName: seriesName)
+        let task = DownloadTask(url: "", title: title, seriesName: seriesName, sort: sort)
         tasks.insert(task, at: 0)
         observeTaskState(task)
-        // 重试同一集：上一条失败尝试与新任务同名并列在剧详情页，点旧的那条不播
-        if let sort = Self.episodeSort(fromFolderName: title) {
-            pruneSupersededAttempts(series: seriesName, sort: sort, keeper: task)
-        }
+        // 重试同一集：上一条失败尝试与新任务并列在剧详情页，点旧的那条不播
+        pruneSupersededAttempts(series: seriesName, sort: sort, keeper: task)
         return task
     }
 
@@ -314,11 +321,9 @@ final class DownloadManager: ObservableObject {
         let targets = tasks.filter { task in
             sameSeries(task.seriesName, seriesName)
                 && task.state == .done
-                && (Self.episodeSort(fromFolderName: task.title).map(sorts.contains) ?? false)
+                && (task.episodeSort.map(sorts.contains) ?? false)
         }
-        let taskSorts = Set(targets.compactMap {
-            Self.episodeSort(fromFolderName: $0.title)
-        })
+        let taskSorts = Set(targets.compactMap { $0.episodeSort })
         let ids = Set(targets.map(\.id))
         if !ids.isEmpty { deleteTasks(ids: ids) }
 
@@ -488,7 +493,8 @@ final class DownloadManager: ObservableObject {
             return values?.creationDate ?? values?.contentModificationDate
         }
         func makeHLSTask(title: String, playlist: URL, series: String?) -> DownloadTask {
-            let task = DownloadTask(url: "", title: title, seriesName: series)
+            let task = DownloadTask(url: "", title: title, seriesName: series,
+                                    sort: series == nil ? nil : Self.episodeSort(fromFolderName: title))
             task.state = .done
             task.outputURL = playlist
             task.isHLSFolder = true
@@ -690,7 +696,7 @@ final class DownloadEngine {
             // 同集两个目录会让剧详情页并列两条同名记录，而播放只能落到其中一份
             // （用户实报「两个同名文件，但只有一个可以播」）。切片此时已全部落在
             // tempDir，替换窗口只有移动文件那几毫秒。
-            if task.seriesName != nil, let sort = DownloadManager.episodeSort(fromFolderName: task.title) {
+            if task.seriesName != nil, let sort = task.episodeSort {
                 let siblings = (try? FileManager.default.contentsOfDirectory(
                     at: parentDir, includingPropertiesForKeys: nil)) ?? []
                 for sibling in siblings

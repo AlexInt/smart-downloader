@@ -189,7 +189,8 @@ final class DramaPageViewModel: ObservableObject {
             } else {
                 let task = DownloadTask(url: "https://preview.local/1.m3u8",
                                         title: String(format: "第%02d集", 1),
-                                        seriesName: info?.name)
+                                        seriesName: info?.name,
+                                        sort: 1)
                 task.state = .downloading
                 task.current = 42
                 task.total = 100
@@ -237,7 +238,8 @@ final class DramaPageViewModel: ObservableObject {
                                 (9, "站点返回 403（签名过期）")] {
             let task = DownloadTask(url: "https://preview.local/\(sort).m3u8",
                                     title: String(format: "第%02d集", sort),
-                                    seriesName: info.name)
+                                    seriesName: info.name,
+                                    sort: sort)
             task.state = .failed(message)
             manager.register(task)
         }
@@ -289,10 +291,9 @@ final class DramaPageViewModel: ObservableObject {
     func downloadPhase(for sort: Int) -> EpisodeDownloadPhase {
         if downloadedSorts.contains(sort) { return .done }
         guard let info else { return .idle }
-        let title = String(format: "第%02d集", sort)
         // tasks 是头插，first 即该集最新任务（重试时旧的失败任务排后面）
         guard let task = manager.tasks.first(where: {
-            $0.seriesName == info.name && $0.title == title
+            $0.seriesName == info.name && $0.episodeSort == sort
         }) else { return .idle }
         switch task.state {
         case .done:
@@ -381,7 +382,7 @@ final class DramaPageViewModel: ObservableObject {
         var result: [(sort: Int, message: String)] = []
         for task in manager.tasks where task.seriesName == info.name {
             guard case .failed(let message) = task.state,
-                  let sort = DownloadManager.episodeSort(fromFolderName: task.title),
+                  let sort = task.episodeSort,
                   validSorts.contains(sort),
                   !downloadedSorts.contains(sort),
                   !seen.contains(sort) else { continue }
@@ -534,9 +535,8 @@ final class DramaPageViewModel: ObservableObject {
     /// 该集最新任务（tasks 头插，first 即最新尝试）。
     private func task(for sort: Int) -> DownloadTask? {
         guard let info else { return nil }
-        let title = String(format: "第%02d集", sort)
         return manager.tasks.first {
-            $0.seriesName == info.name && $0.title == title
+            $0.seriesName == info.name && $0.episodeSort == sort
         }
     }
 
@@ -821,7 +821,7 @@ final class DramaPageViewModel: ObservableObject {
         let tasks = manager.tasks.filter {
             $0.seriesName == info.name
                 && !$0.state.isFinished
-                && (DownloadManager.episodeSort(fromFolderName: $0.title).map(sorts.contains) ?? false)
+                && ($0.episodeSort.map(sorts.contains) ?? false)
         }
         guard !tasks.isEmpty else {
             showToast("所选集不在下载队列")

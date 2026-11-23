@@ -34,9 +34,12 @@ final class PlaybackProgressViewModel: ObservableObject {
             let title: String
             let seriesName: String?
             let outputURL: URL?
+            /// 集号在主线程就定好：后台批次不再解析「第NN集」字符串
+            let sort: Int?
         }
         let snapshot = tasks.filter { $0.state == .done }.map {
-            TaskSnap(id: $0.id, title: $0.title, seriesName: $0.seriesName, outputURL: $0.outputURL)
+            TaskSnap(id: $0.id, title: $0.title, seriesName: $0.seriesName,
+                     outputURL: $0.outputURL, sort: $0.episodeSort)
         }
         Self.readQueue.async { [weak self] in
             // 局部剧身份缓存：本批内同名剧只查一次库。
@@ -53,7 +56,7 @@ final class PlaybackProgressViewModel: ObservableObject {
             var identities = Set<MediaIdentity>()
             for item in snapshot {
                 let series = item.seriesName.flatMap { resolve($0) }
-                let sort = DownloadManager.episodeSort(fromFolderName: item.title) ?? 0
+                let sort = item.sort ?? 0
                 identities.insert(EpisodeActionsStore.identity(
                     series: series, sort: sort, playlistURL: item.outputURL))
             }
@@ -107,7 +110,7 @@ final class PlaybackProgressViewModel: ObservableObject {
     func identity(for task: DownloadTask) -> MediaIdentity {
         EpisodeActionsStore.identity(
             series: task.seriesName.flatMap(seriesIdentity(named:)),
-            sort: DownloadManager.episodeSort(fromFolderName: task.title) ?? 0,
+            sort: task.episodeSort ?? 0,
             playlistURL: task.outputURL)
     }
 

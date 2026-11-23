@@ -107,10 +107,12 @@ final class DownloadsViewModel: ObservableObject {
             let seriesName: String
             let outputURL: URL?
             let isHLSFolder: Bool
+            /// 集号在主线程定好，后台批次不再解析「第NN集」
+            let sort: Int?
         }
         let snaps: [TaskSnap] = manager.tasks.filter { $0.state == .done && $0.seriesName != nil }.map {
             TaskSnap(id: $0.id, title: $0.title, seriesName: $0.seriesName!,
-                     outputURL: $0.outputURL, isHLSFolder: $0.isHLSFolder)
+                     outputURL: $0.outputURL, isHLSFolder: $0.isHLSFolder, sort: $0.episodeSort)
         }
         let cacheCopy = episodeSizeCache
         let groupNames = Set(snaps.map(\.seriesName))
@@ -138,7 +140,7 @@ final class DownloadsViewModel: ObservableObject {
                 var reuse: [String: Int64] = [:]
                 var toScan: [(key: String, url: URL, isFolder: Bool)] = []
                 for task in eps {
-                    let sort = DownloadManager.episodeSort(fromFolderName: task.title) ?? 0
+                    let sort = task.sort ?? 0
                     let episodeKey = identity?.episodeIDsBySort[sort].map { "ep:\($0)" } ?? "uuid:\(task.id.uuidString)"
                     if let bytes = cached[episodeKey] {
                         reuse[episodeKey] = bytes

@@ -59,10 +59,10 @@ final class EpisodePanelService {
                manager: DownloadManager?) -> EpisodeDownloadPhase {
         if available { return .done }
         guard let manager else { return .idle }
-        let title = String(format: "第%02d集", sort)
-        // tasks 头插：first 即该集最新任务（重试时旧的失败任务排后面）
+        // tasks 头插：first 即该集最新任务（重试时旧的失败任务排后面）。
+        // 同集判定走 task.episodeSort，不再比「第NN集」字符串 —— 与剧集页/下载页同一入口
         guard let task = manager.tasks.first(where: {
-            $0.seriesName == seriesName && $0.title == title
+            $0.seriesName == seriesName && $0.episodeSort == sort
         }) else { return .idle }
         switch task.state {
         case .done:
