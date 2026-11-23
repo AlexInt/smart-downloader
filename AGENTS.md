@@ -53,6 +53,7 @@ SMOKE_DEPS=(
   ../SmartDownloader/Drama/DramaDetailData.swift ../SmartDownloader/Drama/EpisodeActionsStore.swift
   ../SmartDownloader/Drama/RecommendedDrama.swift DramaCoverCacheStub.swift
   ../SmartDownloader/Infra/WebKitFetcher.swift
+  ../SmartDownloader/Downloads/DownloadedEpisodeIndex.swift
   ../SmartDownloader/player/PlayerGesturePolicy.swift ../SmartDownloader/player/PlayerTouchTuning.swift
 )
 swiftc -O -o coretest main.swift "${SMOKE_DEPS[@]}"

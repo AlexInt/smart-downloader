@@ -100,10 +100,15 @@ struct DownloadsView: View {
     /// 排序 popup（2026-11-21 与播放器「更多」共用 AnchoredMenu 组件）
     @State private var showSortMenu = false
 
-    init(manager: DownloadManager, vm: DownloadsViewModel, progressVM: PlaybackProgressViewModel) {
+    /// 剧详情是否推入：App 据此隐藏底部栏（浏览/我的/下载三页同一协议）
+    @Binding var detailActive: Bool
+
+    init(manager: DownloadManager, vm: DownloadsViewModel, progressVM: PlaybackProgressViewModel,
+         detailActive: Binding<Bool>) {
         self.manager = manager
         self.vm = vm
         self.progressVM = progressVM
+        self._detailActive = detailActive
     }
 
     var body: some View {
@@ -146,6 +151,10 @@ struct DownloadsView: View {
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $pushedSeries) { route in
                 SeriesDetailView(manager: manager, seriesName: route.name)
+            }
+            .onChange(of: pushedSeries) { _, route in
+                detailActive = (route != nil)
+                print("PERF_DBG downloads detailActive=\(detailActive) series=\(route?.name ?? "nil")")
             }
             .confirmationDialog(
                 "删除《\(vm.pendingDeleteSeries ?? "")》全部集及其文件？",

@@ -29,6 +29,9 @@ struct SmartDownloaderApp: App {
     @State private var browserDetailActive = false
     /// 「我的」页推入二级页（设置页 / 剧集页）时隐藏自定义 tab bar（同一口径）
     @State private var profileDetailActive = false
+    /// 下载页推入剧详情时隐藏 tab bar（2026-11-23 补齐：此前只有浏览/我的两页上报，
+    /// 下载页的剧详情会被 tab bar 压在下面）
+    @State private var downloadsDetailActive = false
     /// 键盘可见时收起 tab bar：系统会把底部安全区顶上来，tab bar 会被顶到键盘上方，
     /// 既挡网页内容又白吃一层高度（用户实报 2026-11-14）
     @State private var keyboardVisible = KeyboardObserver.shared.isVisible
@@ -103,7 +106,8 @@ struct SmartDownloaderApp: App {
                                 detailActive: $browserDetailActive)
                         .allowsHitTesting(selectedTab == .browser)
                     if selectedTab == .downloads {
-                        DownloadsView(manager: manager, vm: downloadsVM, progressVM: progressVM)
+                        DownloadsView(manager: manager, vm: downloadsVM, progressVM: progressVM,
+                                      detailActive: $downloadsDetailActive)
                             .background(DWColor.paper.ignoresSafeArea())
                     }
                     if selectedTab == .settings {
@@ -114,7 +118,7 @@ struct SmartDownloaderApp: App {
                     }
                 }
                 .safeAreaInset(edge: .bottom) {
-                    if !browserDetailActive && !profileDetailActive && !keyboardVisible {
+                    if !browserDetailActive && !profileDetailActive && !downloadsDetailActive && !keyboardVisible {
                         mainTabBar
                     }
                 }
@@ -153,6 +157,11 @@ struct SmartDownloaderApp: App {
                 if new != .settings && profileDetailActive {
                     print("PROFILE_DBG tabSwitch 离开我的页 → 复位 tabBar")
                     profileDetailActive = false
+                }
+                // 下载页同理：ZStack 里切走会销毁导航栈，但 App 级标记必须复位
+                if new != .downloads && downloadsDetailActive {
+                    print("PERF_DBG tabSwitch 离开下载页 → 复位 tabBar")
+                    downloadsDetailActive = false
                 }
             }
             .onChange(of: scenePhase) { _, phase in

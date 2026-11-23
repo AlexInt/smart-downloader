@@ -395,29 +395,15 @@ final class DownloadManager: ObservableObject {
         Set(downloadedEpisodeFolders(forSeries: rawSeriesName).keys)
     }
 
-    /// 剧目录下 已下载集号 -> 集目录名（含防覆盖后缀），供缓存对账与播放定位
+    /// 剧目录下 已下载集号 -> 集目录名（含防覆盖后缀），供缓存对账与播放定位。
+    /// 去重规则只在 `DownloadedEpisodeIndex` 一处（无后缀优先，其次最新）。
     func downloadedEpisodeFolders(forSeries rawSeriesName: String) -> [Int: String] {
-        let fm = FileManager.default
-        let seriesDir = DownloadEngine.seriesDirectory(for: rawSeriesName)
-        guard let subs = try? fm.contentsOfDirectory(at: seriesDir, includingPropertiesForKeys: nil) else { return [:] }
-        // 同一集号可能有多个目录（历史重下留下的后缀目录）：按与本剧列表扫描同一条规则取一份，
-        // 否则「列表显示的那条」与「播放实际打开的那份」会各自随机命中一个（点 A 播 B）
-        var bySort: [Int: [URL]] = [:]
-        for sub in subs {
-            guard fm.fileExists(atPath: sub.appendingPathComponent("playlist.m3u8").path) else { continue }
-            guard let sort = Self.episodeSort(fromFolderName: sub.lastPathComponent) else { continue }
-            bySort[sort, default: []].append(sub)
+        let index = DownloadedEpisodeIndex.scan(seriesName: rawSeriesName)
+        for dup in index.duplicates {
+            print("LIBRARY: 同集多目录 series=\(rawSeriesName) sort=\(dup.sort) "
+                  + "pick=\(dup.kept) dropped=\(dup.dropped)")
         }
-        var map: [Int: String] = [:]
-        for (sort, urls) in bySort {
-            guard let pick = Self.preferredEpisodeFolder(urls, sort: sort) else { continue }
-            map[sort] = pick.lastPathComponent
-            if urls.count > 1 {
-                print("LIBRARY: 同集多目录 series=\(rawSeriesName) sort=\(sort) "
-                      + "pick=\(pick.lastPathComponent) all=\(urls.map(\.lastPathComponent))")
-            }
-        }
-        return map
+        return index.folderNamesBySort
     }
 
     /// 同一集有多个目录时的优先规则：**无后缀的「第NN集」优先**，都带后缀则取最新创建的一份。
@@ -532,32 +518,14 @@ final class DownloadManager: ObservableObject {
                     tasks.append(makeHLSTask(title: entry.lastPathComponent, playlist: playlist, series: nil))
                     continue
                 }
-                // 剧目录：其下每个含 playlist.m3u8 的子目录算一集
-                guard let subs = try? fm.contentsOfDirectory(at: entry, includingPropertiesForKeys: nil) else { continue }
-                let playlists = subs
-                    .filter { fm.fileExists(atPath: $0.appendingPathComponent("playlist.m3u8").path) }
-                    .sorted(by: { $0.lastPathComponent < $1.lastPathComponent })
-                // 同一集号可能残留多个目录（历史重下留下的「第01集(1)」/「第01集」）：
-                // 每个集号只列一份，规则与 downloadedEpisodeFolders 同源，
-                // 否则列表出现两条同名、点哪条都落到同一份，看起来就是「只有一集能播」。
-                var bySort: [Int: URL] = [:]
-                var unparsed: [URL] = []
-                for sub in playlists {
-                    guard let sort = Self.episodeSort(fromFolderName: sub.lastPathComponent) else {
-                        unparsed.append(sub)
-                        continue
-                    }
-                    if let existing = bySort[sort] {
-                        let keep = Self.preferredEpisodeFolder([existing, sub], sort: sort) ?? existing
-                        let dropped = keep == existing ? sub : existing
-                        bySort[sort] = keep
-                        print("LIBRARY: 同集目录去重 series=\(entry.lastPathComponent) sort=\(sort) "
-                              + "keep=\(keep.lastPathComponent) drop=\(dropped.lastPathComponent)")
-                    } else {
-                        bySort[sort] = sub
-                    }
+                // 剧目录：索引给出「每个集号一份」（规则只在 DownloadedEpisodeIndex）
+                let index = DownloadedEpisodeIndex.scan(seriesDirectory: entry)
+                for dup in index.duplicates {
+                    print("LIBRARY: 同集目录去重 series=\(entry.lastPathComponent) sort=\(dup.sort) "
+                          + "keep=\(dup.kept) drop=\(dup.dropped)")
                 }
-                let kept = bySort.values.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) + unparsed
+                let kept = index.bySort.values.map(\.folderURL)
+                    .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) + index.unparsed
                 for ep in kept {
                     let epPlaylist = ep.appendingPathComponent("playlist.m3u8")
                     guard !alreadyRegistered(epPlaylist) else { continue }

@@ -197,20 +197,11 @@ struct PlaybackQueueService {
     /// 下载页入口只有剧名则按名反查；集号查不到服务端 id 的（散装、缓存缺失）退化成本地路径，
     /// 宁可退回路径键也不猜一个 id 把数据挂到别的集上。
     private static func buildSlots(forSeries name: String, knownSorts: [Int], target: DramaTarget?) -> SlotBuild {
-        let fm = FileManager.default
-        let dir = DownloadEngine.seriesDirectory(for: name)
-        let subs = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-        var downloaded: [Int: URL] = [:]
-        var unparsedFolders: [String] = []
-        for folder in subs {
-            let playlist = folder.appendingPathComponent("playlist.m3u8")
-            guard fm.fileExists(atPath: playlist.path) else { continue }
-            guard let sort = DownloadManager.episodeSort(fromFolderName: folder.lastPathComponent) else {
-                unparsedFolders.append(folder.lastPathComponent)
-                continue
-            }
-            downloaded[sort] = playlist
-        }
+        // 磁盘账本只有一份：DownloadedEpisodeIndex（同集多目录时与列表/删除共用同一去重规则）
+        let index = DownloadedEpisodeIndex.scan(seriesName: name)
+        let downloaded = index.playlistsBySort
+        let unparsedFolders = index.unparsed.map(\.lastPathComponent)
+        let dir = index.seriesDirectory
         let sorts = allSorts(forSeries: name, known: knownSorts, downloaded: Array(downloaded.keys))
         let available = sorts.filter { downloaded[$0] != nil }
         let series = resolveIdentity(name: name, target: target)
