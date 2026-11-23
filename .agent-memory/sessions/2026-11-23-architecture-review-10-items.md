@@ -39,9 +39,10 @@ files: []
 
 ## 未完成 / 下一步
 
+- [x] ① 判据 ② 主体 ③ ⑤ ⑥ ⑦ ⑧ ⑨（浏览页）—— 明细与提交号见 `HANDOFF.md`「架构评审 10 项」小节
 - [ ] ⑩ 播放器测试接缝：倍速记账、片尾不复活、seek 在飞锁、姿态滞后 → 纯状态机 + 冒烟
 - [ ] ④ 浏览页路由：注入 JS 劫持 `pushState`，需要真机验（方案已记录在 HANDOFF §6）
-- [ ] 尾巴：启动清理并进 `DownloadedEpisodeIndex`、集目录时间/行为聚合、手势 begin/changed/ended 串成完整状态机
+- [ ] 尾巴：启动清理并进 `DownloadedEpisodeIndex`、集目录时间/行为聚合、手势 begin/changed/ended 串成完整状态机、设置页快捷站点编辑框样式
 - [ ] 全屏收起后残留白条：探针已埋（`visTree`），等用户复现读日志
 
 ## 可复用经验
