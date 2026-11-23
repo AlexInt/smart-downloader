@@ -126,3 +126,9 @@
 - **下载完成后自动接播**：`refreshEpisodePanel` 里发现「当前页的槽位由不可用变可用」时 `schedulePageSettle(sort:)`（带 `sort == currentSort` 守卫，避免下载完成把用户从别的集拽回来）；之后照旧走停稳管线（`refreshAvailability` / 预热池 / autoplay）。
 - 卡片刷新靠 `PlayerPagingScrollView` 新增的 `downloadKey` 指纹（`sort:phase+百分点`），否则进度变化时按钮/文案不跟手。
 - 定帧验收：`-playerDownloadState available|retry|downloading|unavailable` + `-playerPreview -playerStart <未下载集>`。
+
+## 选集格样式（2026-11-23 收口）
+
+- **未下载小箭头只由 `EpisodePanelItem.showsTodoArrow` 决定**（`!isDownloaded && playable && phase == .idle`）：下载中/失败已有进度环/失败环，不叠箭头；竖屏弹层与全屏抽屉共用这一条（此前两处条件不同，已经分叉）。
+- **当前集描边不透明度只有一个值**：`EpisodePanelItem.currentStrokeAlpha = 1.0`。抽屉曾用 0.5，与竖屏弹层不一致——改样式先改这个常量，不要在两套 UI 里各写 alpha。
+

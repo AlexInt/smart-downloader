@@ -27,6 +27,16 @@ struct EpisodePanelItem: Identifiable, Equatable {
         if case .done = phase { return true }
         return false
     }
+
+    /// 未下载小箭头（选集格右下角）：只有「确实未下载、站点可播、且没有进行中的任务」才提示。
+    /// 下载中/失败已有进度环/失败环，再叠箭头会互相打架。竖屏弹层与全屏抽屉共用这一条
+    ///（此前两处条件不同：竖屏「未下载就亮」，抽屉「只在 idle 亮」，已经分叉）。
+    var showsTodoArrow: Bool {
+        !isDownloaded && playable && phase == .idle
+    }
+
+    /// 当前集描边不透明度：整套选集 UI 统一 1.0（抽屉曾用 0.5，与竖屏弹层分叉）
+    static let currentStrokeAlpha: Double = 1.0
 }
 
 /// 选集面板的一次完整快照：格子 + 一次性提示。

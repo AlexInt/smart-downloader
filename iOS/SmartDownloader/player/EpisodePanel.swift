@@ -80,7 +80,7 @@ struct EpisodeGrid: View {
                 // 未下载且可下载：右下角小下箭头（对应剧集页 `.dl-todo` 的「点我可下」语义）。
                 // 注意顺序：先给图元自身 padding，再按格子尺寸做 bottomTrailing 对齐——
                 // 反过来（先对齐再 padding）会让整块放大 8pt 溢出格子、箭头被裁在边缘外
-                if !item.isDownloaded && item.playable {
+                if item.showsTodoArrow {
                     EpisodeTodoGlyph()
                         .stroke(DWColor.overlayInkSub,
                                 style: StrokeStyle(lineWidth: 1, lineCap: .round, lineJoin: .round))

@@ -463,14 +463,16 @@ final class EpisodeCellView: UIView {
         backgroundColor = isCurrent ? DWUIColor.episodeCellCurrent : DWUIColor.episodeCell
         layer.cornerRadius = 9 * designScale
         layer.borderWidth = isCurrent ? 1 : 0
+        // 当前集描边不透明度与竖屏弹层同源（EpisodePanelItem.currentStrokeAlpha）；
+        // P1-⑪ 已把裸值 #A04D42 对齐到 token，此处不再自带 alpha
         layer.borderColor = isCurrent
-            ? DWUIColor.episodeCellStroke.withAlphaComponent(0.5).cgColor   /* P1-⑪ 对齐：原裸值 #A04D42 与竖屏 token 漂移 */
+            ? DWUIColor.episodeCellStroke.withAlphaComponent(EpisodePanelItem.currentStrokeAlpha).cgColor
             : UIColor.clear.cgColor
         numberLabel.textColor = numberColor
         dot.backgroundColor = DWUIColor.overlayCinnabar
         dot.layer.cornerRadius = 2 * designScale
         dot.isHidden = !isCurrent
-        todoGlyph.isHidden = !(item.phase == .idle && !isCurrent && item.playable)
+        todoGlyph.isHidden = !item.showsTodoArrow
         todoGlyph.color = DWUIColor.overlayInkSub
         applyRing()
         setNeedsLayout()
