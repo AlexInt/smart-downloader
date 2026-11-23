@@ -622,6 +622,22 @@ final class PlayerFullscreenControlsView: UIView {
         } else {
             apply()
         }
+        #if DEBUG
+        // 收起后探针（2026-11-22 用户实报「收起后中央还留两条白条」）：
+        // 0.45s 后（动画落定）把屏幕上**实际可见**的视图按 z 序打一遍，
+        // 用来判定那两条白条到底属于哪个视图（还是视频画面里烧死的）。
+        if !visible {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                guard let self, !self.isChromeVisible else { return }
+                self.debugDumpVisibleTree(reason: "hidden")
+            }
+        }
+        #endif
+        // 对账行（2026-11-22）：收起后仍看到残留时，一眼分清是 alpha 没落还是位移不够
+        print("PLAYER_DBG [Fullscreen] visApply visible=\(visible) "
+              + "play=\(playPauseButton.alpha) bar=\(barPlayButton.alpha) "
+              + "track=\(progressTrack.alpha) mini=\(miniProgressTrack.alpha) "
+              + "trackFrame=\(progressTrack.frame) miniFrame=\(miniProgressTrack.frame)")
     }
 
     private func currentGeometry() -> FullscreenLayoutGeometry {
@@ -629,6 +645,41 @@ final class PlayerFullscreenControlsView: UIView {
                                  localInsets: localInsets,
                                  screenSize: window?.bounds.size ?? .zero)
     }
+
+    #if DEBUG
+    /// 把窗口里**实际可见**（alpha>0.01 且未隐藏）的视图按层级打出来，附带 frame/文字。
+    /// 判定「收起后残留白条」时：如果输出里没有任何白条尺寸的视图，那它就在视频画面里。
+    private func debugDumpVisibleTree(reason: String) {
+        guard let window else {
+            print("PLAYER_DBG [Fullscreen] visTree SKIP reason=noWindow src=\(reason)")
+            return
+        }
+        var lines: [String] = []
+        func rect(_ r: CGRect) -> String {
+            String(format: "(%.1f,%.1f,%.1f,%.1f)", r.minX, r.minY, r.width, r.height)
+        }
+        func walk(_ view: UIView, depth: Int) {
+            guard !view.isHidden, view.alpha > 0.01 else { return }
+            var s = "\(String(repeating: " ", count: depth))\(type(of: view)) "
+                + "frame=\(rect(view.frame)) alpha=\(String(format: "%.2f", view.alpha))"
+            if let label = view as? UILabel, let text = label.text, !text.isEmpty {
+                s += " text=\"\(text.prefix(16))\""
+            }
+            lines.append(s)
+            for sub in view.subviews { walk(sub, depth: depth + 1) }
+            // 直接挂的 CALayer（视频层等）：没有 delegate 的那些
+            for layer in view.layer.sublayers ?? [] where !(layer.delegate is UIView) {
+                guard layer.opacity > 0.01, !layer.isHidden else { continue }
+                lines.append("\(String(repeating: " ", count: depth + 1))[CALayer] \(type(of: layer)) "
+                             + "frame=\(rect(layer.frame)) opacity=\(String(format: "%.2f", layer.opacity))")
+            }
+        }
+        walk(window, depth: 0)
+        print("PLAYER_DBG [Fullscreen] visTree begin src=\(reason) count=\(lines.count) window=\(rect(window.bounds))")
+        for line in lines.prefix(160) { print("PLAYER_DBG [Fullscreen] visTree \(line)") }
+        print("PLAYER_DBG [Fullscreen] visTree end src=\(reason)")
+    }
+    #endif
 
     /// 把各栏整体滑出各自的可见边界；布局用画布系数与屏幕可见带算位移，
     /// 容器尺寸/安全区变化时仍能确保控件完整离屏，而不是只偏移一个写死距离。
@@ -1013,22 +1064,25 @@ final class PlayerFullscreenControlsView: UIView {
         keepVisible()
     }
 
+    // 抽屉类按钮：**先续期再开抽屉**。openDrawer 内部会 hideTransient（抽屉自带关闭、
+    // 解锁钮也不叠上去）——倒过来写会让控制层在抽屉上方立刻又冒出来（2026-11-22 日志实证：
+    // drawer open → visible=false → 下一行 visible=true）。
     @objc private func rateTapped() {
         print("PLAYER_DBG [Fullscreen] rate tap → rate drawer")
-        onRateTapped?()
         keepVisible()
+        onRateTapped?()
     }
 
     @objc private func qualityTapped() {
         print("PLAYER_DBG [Fullscreen] quality tap")
-        onQualityTapped?()
         keepVisible()
+        onQualityTapped?()
     }
 
     @objc private func episodeTapped() {
         print("PLAYER_DBG [Fullscreen] episode tap → episode drawer")
-        onEpisodeTapped?()
         keepVisible()
+        onEpisodeTapped?()
     }
 
     @objc private func likeTapped() {
