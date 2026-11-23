@@ -1,0 +1,11 @@
+# 会话记忆索引
+
+> 一次会话一行，最新在上。**接手任务先读本文件**，再按需打开最近 3 篇记忆。
+> 新建记忆：`$HOME/.agents/skills/agent-memory/scripts/new.sh <slug>`（自动生成骨架并插入本表）。
+
+
+## 2026-11
+
+| 日期 | 记忆 | 主题 | 状态 |
+| --- | --- | --- | --- |
+| 2026-11-23 | [architecture-review-10-items](sessions/2026-11-23-architecture-review-10-items.md) | 架构评审 10 项：集号/账本/索引/手势/底栏/卡片快照（8/10） | partial |
