@@ -286,15 +286,17 @@ cd iOS && xcodebuild -project SmartDownloader.xcodeproj -scheme SmartDownloader 
 
 ## 文档与提交
 
-- 交接状态（已完成 / 待办 / 进度）见根目录 `HANDOFF.md`；本文档只维护规则与约定。每完成一个任务同步更新 HANDOFF.md。
+- 交接状态（已完成 / 待办 / 进度）见根目录 `HANDOFF.md`；本文档只维护规则与约定。每完成一个任务**只更新 HANDOFF 的状态段（§3 已验证/未测、§4 已知问题、§7 下一步）**，不要往 HANDOFF 或本文堆变更日志。
 - 文档中的 Mermaid 图：节点标签用双引号、边标签用 `-->|"label"|` 语法，并在 directive 中配置 `textColor`/`primaryTextColor`/`edgeLabelTextColor`（深色文字）与 `edgeLabelBackground`（白底），否则渲染出错或文字不可见。
 - 提交惯例：每个任务完成即 commit，中文 message，`feat`/`fix`/`refactor`/`docs` 前缀；不 push 除非用户要求。
+- **文档单一来源**（2026-11-23）：当前状态只进 `HANDOFF.md`；功能与用法进 `AGENTS.md`/源码；规则进 `AGENTS.md` + `docs/agents/`；过程与取舍进 `.agent-memory/`；逐条历史进 `docs/handoff/archive-*`。其余地方只放指针，**不要复制状态**（曾出现 HANDOFF/AGENTS/会话记忆三处各写一份待办）。
 - **对用户沟通禁用内部代号与档位黑话**（2026-11-16 用户两次「说人话」反馈后成文）：面向用户的回复禁止「包 A/包 B」「A 档/B 档」这类分阶段代号，必须用直白功能描述——例：「竖屏播放卡片界面从 SwiftUI 换成 UIKit」而非「包 B」、「松手才生效的快进」而非「A 档」。文档与代码注释内部可沿用既有代号（有上下文）。审查报告的改进建议同样不得自动排入 HANDOFF 待办，需用户逐项拍板后才排期。
 
 ## 会话记忆（.agent-memory）
 
-- **接手必读**：动手前先看 `.agent-memory/index.md`（一次会话一行），按需打开最近 3 篇 `sessions/`；跨会话教训在 `.agent-memory/lessons.md`。约定见 `.agent-memory/README.md`。
+- **接手必读**：先看 `.agent-memory/index.md`（一次会话一行）→ 最近 3 篇 `sessions/` → **需要全局状态时才读 `HANDOFF.md`**。跨会话教训在 `.agent-memory/lessons.md`。约定见 `.agent-memory/README.md`。
 - **收尾必写**：任务完成、用户说「先到这」或准备换话题前，沉淀一条记忆：`$HOME/.agents/skills/agent-memory/scripts/new.sh <slug> --title "中文标题" --status done`，填完「结论先行 / 关键决策 / 踩坑 / 未完成」。同一天多次会话换 slug。
 - **只写结论**：单篇 ≤ 120 行；不贴大段日志/源码/报错全文；不写密钥与隐私信息。
+- **记忆里禁止写「当前状态」**：待办、已验证/未验证、已知问题只进 `HANDOFF.md`；记忆只写「这次为什么这么做 / 踩了什么 / 下次注意什么」，避免同一状态三处各说各的。
 - **提升规则**：换个人接手也会犯的 → 写进本文件「约定」；项目现状变了 → 更新交接文档；只对本次成立 → 留在 `sessions/`；跨任务反复出现 → 先记 `lessons.md`。
 - 项目还没有这套结构时：跑 `$HOME/.agents/skills/agent-memory/scripts/init.sh`（幂等），或加载 `agent-memory` 技能。

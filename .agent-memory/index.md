@@ -8,4 +8,5 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-11-23 | [doc-single-source](sessions/2026-11-23-doc-single-source.md) | 文档收敛：HANDOFF 只留当前状态 | done |
 | 2026-11-23 | [architecture-review-10-items](sessions/2026-11-23-architecture-review-10-items.md) | 架构评审 10 项：集号/账本/索引/手势/底栏/卡片快照（8/10） | partial |

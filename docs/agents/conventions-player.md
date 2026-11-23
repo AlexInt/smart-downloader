@@ -4,7 +4,7 @@
 
 （编号沿用 AGENTS.md「具体约定」1–24 的全局引用）
 
-## player/ 模块架构地图（搬自 HANDOFF §3）
+## player/ 模块架构地图（原 HANDOFF §3，已并入本文）
 
 依赖方向：**View → ViewModel → Service → 系统/Model**，单向不可反向；组装根只做 DI。
 
@@ -72,7 +72,7 @@
    - 环**不再因为选中而不画**（旧写法 `if !isSelected { progressRing(phase) }` 直接丢掉进度），改由 `progressRing(_:onCinnabar:)` 按底色换色：选中格（朱砂底）轨道 `paper@0.45`、进度 `paper`、完成环 `paper@0.9`、失败环 `paperInk`（朱砂底上朱砂不可见，换最重的墨保住「失败 = 最重一条线」的语义）；非选中格维持原三档（`paperTrack@0.55` / `paperTrackFill` / `paperInkSub`）。
    - 验收不能靠手指（模拟器点不了）：`-dramaPreview -dramaRingPreview active` 看「选中 + 42/100 白弧」、`-dramaRingPreview done` 看「选中 + 已下载白闭环」。
 
-## 播放页两条有意取舍（2026-11-13 用户拍板，搬自 HANDOFF §4.9）
+## 播放页两条有意取舍（2026-11-13 用户拍板，原 HANDOFF 4.9，已并入本文）
 
 ## 播放器「更多」自定义 popup（2026-11-21 用户要求，改前必读）
 
