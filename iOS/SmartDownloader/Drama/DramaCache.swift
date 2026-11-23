@@ -491,6 +491,17 @@ enum DramaCache {
         }
     }
 
+    /// 按剧名对账下载镜像（删除路径只知道剧名）：解析到剧身份后按磁盘现状刷新。
+    /// 找不到身份就跳过 —— 没进过缓存的剧本来也没有镜像可对。
+    static func reconcileDownloaded(seriesName: String, folders: [Int: String]) {
+        guard let identity = seriesIdentity(forSeriesName: seriesName) else {
+            print("PLAYER_DBG [Service] reconcile mirror SKIP reason=noIdentity series=\(seriesName)")
+            return
+        }
+        reconcileDownloaded(site: identity.site, dramaID: identity.dramaID, folders: folders)
+        print("PLAYER_DBG [Service] reconcile mirror series=\(seriesName) downloaded=\(folders.keys.sorted())")
+    }
+
     // MARK: 写 —— 页面元数据（封面/简介，DOM 提取）
 
     /// DOM 提取的页面元数据合并进已有行（cover/intro 存列，原始字段存 page_meta JSON 列）

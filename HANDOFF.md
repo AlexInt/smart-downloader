@@ -227,7 +227,7 @@ iOS App：WKWebView 嗅探 + Swift 下载核心 + SQLite 剧集缓存 + 本地 H
 | 7 | ~~千行文件拆分~~ → **已完成**（2026-11-16 `b8be6e2`，执行者代理执行+主 agent 三重验证：构建过 / 简介禁区与下拉刷新 diff 零泄漏断言 / 三机型快照 15 张渲染一致）：DramaDetailView 1682 → 1134 行，拆出 DramaDetailPreview(63)/DramaDetailStates(81)/DramaDetailSections(173)/DramaDetailEpisodeGrid(287)；**下拉刷新整块未拆**（与 coverLayer.posterZoom 状态耦合，另轮处理）；建议真机抽测档案展开与下拉刷新。无障碍：**不允许做**（2026-11-21 用户指令：不指定就不允许做；评审 P1-⑫ 关闭） | ✅ |
 | 8 | ❄️ **冻结（2026-11-16 用户指令：等后续安排）** 本地推荐算法（接入点 = `PlaybackQueueService.resolveNext/Previous`） | 冻结 |
 | 9 | **A4 浏览页路由「有时原生有时 web」**：已定位为 SPA `pushState`（探针实测见 §6），方案已记录（`WKUserScript` 劫持 history 通知原生 + 关闭原生页清去重标记），**用户 2026-11-21「后续再说」——未开工** | 等确认 |
-| 10 | **架构评审 10 项（2026-11-23 用户「都做了」批准，逐项提交）**：① 手势仲裁一个主人 ② 下载账本一个索引 ③ 集身份 `EpisodeKey`/`task.sort` ④ 浏览页路由一个策略 ⑤ 底部栏可见性一个状态 ⑥ 下载态/选集格一份派生 ⑦ 卡片快照一个值 ⑧ 图标坐标一份+删死图元 ⑨ 半屏/二级页零件统一 ⑩ 播放域可测接缝 | ①—⑩ 进行中：③ ✅（`task.sort` + `episodeSort` 唯一入口）· ⑧ ✅（删 11 枚死图元，458→128 行）· ⑥ 派生 ✅（`EpisodePhaseResolver`，deduptest 8/8；选集格样式统一待做）· ① 阈值/抑制窗 ✅（`PlayerTouchTuning` + VM 单一 `tapSuppressionDeadline`；轴锁认领状态机待做）。coretest 端到端通过 |
+| 10 | **架构评审 10 项（2026-11-23 用户「都做了」批准，逐项提交）**：① 手势仲裁一个主人 ② 下载账本一个索引 ③ 集身份 `EpisodeKey`/`task.sort` ④ 浏览页路由一个策略 ⑤ 底部栏可见性一个状态 ⑥ 下载态/选集格一份派生 ⑦ 卡片快照一个值 ⑧ 图标坐标一份+删死图元 ⑨ 半屏/二级页零件统一 ⑩ 播放域可测接缝 | ①—⑩ 进行中：③ ✅（`task.sort` + `episodeSort` 唯一入口）· ⑧ ✅（删 11 枚死图元，458→128 行）· ⑥ 派生 ✅（`EpisodePhaseResolver`，deduptest 8/8；选集格样式统一待做）· ① 阈值/抑制窗 ✅（`PlayerTouchTuning` + VM 单一 `tapSuppressionDeadline`；轴锁认领状态机待做）· ② 镜像对账 ✅（删除路径统一回写 SQLite 下载镜像，账本索引本体待做）。coretest 端到端通过 |
 
 ## 6. 待查 / 已知问题
 

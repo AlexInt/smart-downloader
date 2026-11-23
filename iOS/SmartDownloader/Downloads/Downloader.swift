@@ -235,9 +235,11 @@ final class DownloadManager: ObservableObject {
             }
         }
         removeActions(for: doomed)
+        let affectedSeries = Set(doomed.compactMap(\.seriesName))
         for index in offsets.sorted(by: >) where index < tasks.count {
             tasks.remove(at: index)
         }
+        affectedSeries.forEach { reconcileDownloadedMirror(forSeries: $0) }
     }
 
     /// 删除单个任务及其沙盒文件/文件夹（按任务对象，剧详情页左滑删除用）
@@ -258,6 +260,7 @@ final class DownloadManager: ObservableObject {
         for dir in dirs { try? FileManager.default.removeItem(at: dir) }
         removeActions(for: members)
         tasks.removeAll { $0.seriesName == seriesName }
+        reconcileDownloadedMirror(forSeries: seriesName)
     }
 
     /// 编辑模式批量删除：按 id 删任务与文件；进行中任务置 isCancelled 通知引擎中止；
@@ -288,6 +291,7 @@ final class DownloadManager: ObservableObject {
                 sameSeries($0.seriesName, series) && !$0.state.isFinished
             }
             if !hasContent, !hasActive { try? fm.removeItem(at: dir) }
+            reconcileDownloadedMirror(forSeries: series)
         }
     }
 
@@ -346,9 +350,18 @@ final class DownloadManager: ObservableObject {
             fallbackRemoved += 1
         }
         pruneEmptySeriesDirectory(named: seriesName)
+        reconcileDownloadedMirror(forSeries: seriesName)
         print("LIBRARY: 删除已下载 series=\(seriesName) taskSorts=\(taskSorts.sorted()) "
               + "fallback=\(fallbackRemoved)")
         return taskSorts.count + fallbackRemoved
+    }
+
+    /// 删除/收编后刷新 SQLite 的下载镜像（Profile「已下完」读它）。
+    /// 磁盘是唯一真相：按现状重算该剧的 集号→目录名 并整集刷新，不再让镜像比磁盘旧。
+    private func reconcileDownloadedMirror(forSeries series: String?) {
+        guard let series, !series.isEmpty else { return }
+        let folders = downloadedEpisodeFolders(forSeries: series)
+        DramaCache.reconcileDownloaded(seriesName: series, folders: folders)
     }
 
     /// 启动清理：把 StaleDownloadService 给的候选映射到任务，统一走 deleteTasks 删除。
