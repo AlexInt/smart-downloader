@@ -15,13 +15,7 @@ struct PlayerPagingScrollView: UIViewRepresentable {
     let slots: [PlayableEpisode]
     @Binding var currentSort: Int?
     let playback: DramaPlayerViewModel
-    let vmCurrentSort: Int?
-    /// 播放是否就绪：变化时需要刷新卡片 rootView
-    let isReady: Bool
-    /// 当前页 toast 文案：变化时同样需要刷新卡片（toast 按值下发）
-    let activeToast: String?
-    /// 未下载集的下载态指纹（sort:phase+百分比）：变化时刷新卡片，占位页的下载入口才跟手
-    let downloadKey: String
+
     /// 左缘右滑返回（fullScreenCover 没有系统边缘返回，自己补）
     var onEdgeBack: () -> Void = {}
     /// 末页再往下滑一格（想看下一集但已无资源、翻不出去）——边界提示的触发点
@@ -153,7 +147,7 @@ struct PlayerPagingScrollView: UIViewRepresentable {
 
     func updateUIView(_ scroll: PagingScrollView, context: Context) {
         context.coordinator.parent = self
-        print("PLAYER_DBG [CHECK] update binding=\(currentSort.map(String.init) ?? "nil") vm=\(vmCurrentSort.map(String.init) ?? "nil") isReady=\(isReady) slots=\(slots.count)")
+        print("PLAYER_DBG [CHECK] update binding=\(currentSort.map(String.init) ?? "nil") slots=\(slots.count)")
         context.coordinator.rebuildIfNeeded(in: scroll)
         context.coordinator.refreshCardsIfNeeded()
         context.coordinator.applyStartOffsetIfNeeded(in: scroll)
@@ -192,13 +186,8 @@ struct PlayerPagingScrollView: UIViewRepresentable {
         private var builtSorts: [Int] = []
         private var cards: [Int: PortraitPlayerCardView] = [:]
         private var startApplied = false
-        private var lastRefreshedSort: Int?
-        private var lastRefreshedReady: Bool?
-        private var lastRefreshedToast: String?
-        /// 槽位可用性指纹（sort:isAvailable 列表）：播放中下载完成会把占位页变成可播卡，
-        /// 但 currentSort/isReady/toast 都可能不变 —— 不跟踪这个维度，卡片永远不重绘（真机实证）
-        private var lastRefreshedSlotsKey = ""
-        private var lastRefreshedDownloadKey = ""
+        /// 上一次下发的快照指纹（逐卡）：**唯一**的刷新依据，不再手工维护 5 个缓存键
+        private var lastRefreshedKeys: [String] = []
         private var lastLoggedY: CGFloat = -999
         /// 上次实际布局过的几何 key：几何没变时 layoutPages 幂等跳过（防布局回环）
         private var lastLaidSizeKey = ""
@@ -445,24 +434,15 @@ struct PlayerPagingScrollView: UIViewRepresentable {
         // MARK: 页面管理
 
         func refreshCardsIfNeeded() {
-            let slotsKey = parent.slots.map { "\($0.sort):\($0.isAvailable ? 1 : 0)" }.joined(separator: ",")
-            let changed = lastRefreshedSort != parent.currentSort
-                || lastRefreshedReady != parent.isReady
-                || lastRefreshedToast != parent.activeToast
-                || lastRefreshedSlotsKey != slotsKey
-                || lastRefreshedDownloadKey != parent.downloadKey
-            guard !cards.isEmpty, changed else { return }
-            lastRefreshedSort = parent.currentSort
-            lastRefreshedReady = parent.isReady
-            lastRefreshedToast = parent.activeToast
-            lastRefreshedSlotsKey = slotsKey
-            lastRefreshedDownloadKey = parent.downloadKey
+            // 快照指纹变了才下发：模型自带 refreshKey（当前页/可播/toast/下载态/集号）
+            let keys = parent.slots.map { parent.cardModel($0).refreshKey }
+            guard !cards.isEmpty, keys != lastRefreshedKeys else { return }
+            lastRefreshedKeys = keys
             let current = parent.currentSort
-            // 逐卡下发快照：UIKit 卡片是「复用」的，不再重建 hosting rootView
             for slot in parent.slots {
                 cards[slot.sort]?.update(model: parent.cardModel(slot))
             }
-            print("PLAYER_DBG [CHECK] refreshCards current=\(current.map(String.init) ?? "nil") isReady=\(parent.isReady) toast=\(parent.activeToast ?? "nil") activeCard=\(current.flatMap { cards[$0] } != nil)")
+            print("PLAYER_DBG [CHECK] refreshCards current=\(current.map(String.init) ?? "nil") keys=\(keys) activeCard=\(current.flatMap { cards[$0] } != nil)")
         }
 
         func rebuildIfNeeded(in scroll: PagingScrollView) {
@@ -470,11 +450,7 @@ struct PlayerPagingScrollView: UIViewRepresentable {
             guard sorts != builtSorts else { return }
             builtSorts = sorts
             startApplied = false
-            lastRefreshedSort = nil
-            lastRefreshedReady = nil
-            lastRefreshedToast = nil
-            lastRefreshedSlotsKey = ""
-            lastRefreshedDownloadKey = ""
+            lastRefreshedKeys = []
             lastPendingReason = ""
             lastLaidSizeKey = ""   // 强制下方的 layoutPages 真正落 frame（新 host 还没排过）
             print("PLAYER_DBG [CHECK] rebuild sorts=\(sorts) count=\(sorts.count)")
@@ -691,7 +667,7 @@ struct PlayerPagingScrollView: UIViewRepresentable {
                 return
             }
             let sort = parent.slots[index].sort
-            print("PLAYER_DBG [CHECK] report index=\(index) → sort=\(sort) bindingBefore=\(parent.currentSort.map(String.init) ?? "nil") vm=\(parent.vmCurrentSort.map(String.init) ?? "nil")")
+            print("PLAYER_DBG [CHECK] report index=\(index) → sort=\(sort) bindingBefore=\(parent.currentSort.map(String.init) ?? "nil")")
             parent.currentSort = sort
         }
     }

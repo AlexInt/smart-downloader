@@ -3,6 +3,10 @@ import AVFoundation
 import Combine
 
 /// 卡片数据快照（由分页容器在每次刷新时下发）。
+///
+/// `refreshKey` 是容器判断「要不要下发新快照」的唯一依据：模型含 `DramaEpisode`
+/// （带元组，无法自动 Equatable），所以用紧凑指纹代替手写多个缓存键——漏键型 bug
+/// （在播但画面不显示 / toast 收不回）就是旧实现 5 个键各写一遍的产物。
 /// 播放态（进度 / 就绪 / 清屏 / 点赞…）不在这里，直接订阅共享的 `DramaPlayerViewModel`，
 /// 与 SwiftUI 版 `@ObservedObject` 同源——`isActive` 只决定「这张卡读不读那套共享状态」。
 struct PortraitCardModel {
@@ -13,6 +17,19 @@ struct PortraitCardModel {
     let toastText: String?
     /// 未下载集的下载入口状态（站点未开放时 `.unavailable`，不给入口）
     let download: PortraitDownloadState
+
+    /// 变化指纹：只含会让卡片重绘的字段
+    var refreshKey: String {
+        let downloadKey: String
+        switch download {
+        case .unavailable: downloadKey = "u"
+        case .available: downloadKey = "a"
+        case .retry: downloadKey = "r"
+        case .downloading(let progress): downloadKey = "d\(Int((progress * 100).rounded()))"
+        }
+        return "\(episode.episodeIndex)|\(episode.title)|\(isActive ? 1 : 0)|"
+            + "\(isEpisodeAvailable ? 1 : 0)|\(toastText ?? "-")|\(downloadKey)"
+    }
 }
 
 /// 竖屏播放卡片（UIKit 版，2026-11-21 由 `DramaPlayerView`(SwiftUI) 迁移）。
