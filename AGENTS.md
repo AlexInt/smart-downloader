@@ -53,12 +53,13 @@ SMOKE_DEPS=(
   ../SmartDownloader/Drama/DramaDetailData.swift ../SmartDownloader/Drama/EpisodeActionsStore.swift
   ../SmartDownloader/Drama/RecommendedDrama.swift DramaCoverCacheStub.swift
   ../SmartDownloader/Infra/WebKitFetcher.swift
+  ../SmartDownloader/player/PlayerGesturePolicy.swift ../SmartDownloader/player/PlayerTouchTuning.swift
 )
 swiftc -O -o coretest main.swift "${SMOKE_DEPS[@]}"
 SMARTDOWNLOADER_DIR="$PWD/out" ./coretest                       # Apple 测试流端到端
 SMARTDOWNLOADER_FORCE_WEBKIT=1 ./coretest "<m3u8>" ep1          # 强制走 WebKit 兜底通道
 swiftc -O -o deduptest deduptest.swift "${SMOKE_DEPS[@]}"
-SMARTDOWNLOADER_DIR="$PWD/out/dedup-fixture" ./deduptest        # 同集去重 8 断言（集号不随标题漂移 + 下载态派生）
+SMARTDOWNLOADER_DIR="$PWD/out/dedup-fixture" ./deduptest        # 同集去重 12 断言（集号 / 下载态派生 / 手势判据）
 
 # iOS 工程
 xcodebuild -project iOS/SmartDownloader.xcodeproj -scheme SmartDownloader \

@@ -149,8 +149,23 @@ struct DedupTest {
         check("7c 失败原因原样透出",
               EpisodePhaseResolver.phase(available: false, taskState: .failed("超时")) == .failed("超时"))
 
+        // ── 断言 8：竖屏触摸的纯判据（轴锁 / 左缘 / 翻页兜底）──
+        check("8a 轴锁：横向主导且过 6pt 才认领",
+              PlayerGesturePolicy.shouldClaimSeek(dx: 10, dy: 2)
+                  && !PlayerGesturePolicy.shouldClaimSeek(dx: 5, dy: 1)
+                  && !PlayerGesturePolicy.shouldClaimSeek(dx: 10, dy: 12))
+        check("8b 左缘守卫 <30pt 不 seek",
+              PlayerGesturePolicy.isInEdgeGuard(startX: 29)
+                  && !PlayerGesturePolicy.isInEdgeGuard(startX: 31))
+        check("8c 翻页兜底方向与门槛",
+              PlayerGesturePolicy.pageTurnStep(dy: -300, velocityY: 0, pageHeight: 874) == 1
+                  && PlayerGesturePolicy.pageTurnStep(dy: 300, velocityY: 0, pageHeight: 874) == -1
+                  && PlayerGesturePolicy.pageTurnStep(dy: -10, velocityY: 0, pageHeight: 874) == 0)
+        check("8d 速度兜底：位移不够但速度够也翻页",
+              PlayerGesturePolicy.pageTurnStep(dy: -10, velocityY: -700, pageHeight: 874) == 1)
+
         if failedCount == 0 {
-            print("DEDUPTEST PASS 8/8")
+            print("DEDUPTEST PASS 12/12")
         } else {
             print("DEDUPTEST FAIL \(failedCount) 项")
             exit(1)
