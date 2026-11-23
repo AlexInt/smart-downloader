@@ -139,8 +139,18 @@ struct DedupTest {
               "标题 \(renamed ?? "nil") → \(pinned?.title ?? "nil") 集号=\(pinned?.episodeSort.map(String.init) ?? "nil")")
         pinned?.title = renamed ?? ""
 
+        // ── 断言 7：下载态派生只有一份（EpisodePhaseResolver）──
+        check("7a 磁盘已完成优先于任务失败",
+              EpisodePhaseResolver.phase(available: true, taskState: .failed("x")) == .done)
+        check("7b 下载中比例夹紧 0.03…0.99",
+              EpisodePhaseResolver.phase(available: false, taskState: .downloading, current: 0, total: 0) == .active(0.03)
+                  && EpisodePhaseResolver.phase(available: false, taskState: .downloading,
+                                                current: 150, total: 100) == .active(0.99))
+        check("7c 失败原因原样透出",
+              EpisodePhaseResolver.phase(available: false, taskState: .failed("超时")) == .failed("超时"))
+
         if failedCount == 0 {
-            print("DEDUPTEST PASS 6/6")
+            print("DEDUPTEST PASS 8/8")
         } else {
             print("DEDUPTEST FAIL \(failedCount) 项")
             exit(1)

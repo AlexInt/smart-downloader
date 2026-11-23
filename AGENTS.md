@@ -58,7 +58,7 @@ swiftc -O -o coretest main.swift "${SMOKE_DEPS[@]}"
 SMARTDOWNLOADER_DIR="$PWD/out" ./coretest                       # Apple 测试流端到端
 SMARTDOWNLOADER_FORCE_WEBKIT=1 ./coretest "<m3u8>" ep1          # 强制走 WebKit 兜底通道
 swiftc -O -o deduptest deduptest.swift "${SMOKE_DEPS[@]}"
-SMARTDOWNLOADER_DIR="$PWD/out/dedup-fixture" ./deduptest        # 同集去重 6 断言（含集号不随标题漂移）
+SMARTDOWNLOADER_DIR="$PWD/out/dedup-fixture" ./deduptest        # 同集去重 8 断言（集号不随标题漂移 + 下载态派生）
 
 # iOS 工程
 xcodebuild -project iOS/SmartDownloader.xcodeproj -scheme SmartDownloader \

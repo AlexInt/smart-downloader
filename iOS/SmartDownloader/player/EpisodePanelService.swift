@@ -57,26 +57,14 @@ final class EpisodePanelService {
     /// state / current / total（与 `DramaPageViewModel.downloadPhase` 同一口径）。
     func phase(sort: Int, available: Bool, seriesName: String,
                manager: DownloadManager?) -> EpisodeDownloadPhase {
-        if available { return .done }
-        guard let manager else { return .idle }
-        // tasks 头插：first 即该集最新任务（重试时旧的失败任务排后面）。
-        // 同集判定走 task.episodeSort，不再比「第NN集」字符串 —— 与剧集页/下载页同一入口
-        guard let task = manager.tasks.first(where: {
+        // 同集判定走 task.episodeSort；状态 → 阶段只有一份：EpisodePhaseResolver
+        let task = manager?.tasks.first {
             $0.seriesName == seriesName && $0.episodeSort == sort
-        }) else { return .idle }
-        switch task.state {
-        case .done:
-            return .done
-        case .failed(let message):
-            return .failed(message)
-        case .waiting:
-            return .queued
-        case .parsing, .saving:
-            return .active(0.03)   // 解析/保存阶段还没切片进度，给一点可见起点
-        case .downloading:
-            let ratio = task.total > 0 ? Double(task.current) / Double(task.total) : 0.03
-            return .active(min(max(ratio, 0.03), 0.99))
         }
+        return EpisodePhaseResolver.phase(available: available,
+                                          taskState: task?.state,
+                                          current: task?.current ?? 0,
+                                          total: task?.total ?? 0)
     }
 
     // MARK: - 单集下载

@@ -289,25 +289,18 @@ final class DramaPageViewModel: ObservableObject {
     /// state / current / total。manager 会转发每个任务的 objectWillChange，
     /// 详情页 onReceive 触发刷新时这里读到的就是实时进度。
     func downloadPhase(for sort: Int) -> EpisodeDownloadPhase {
-        if downloadedSorts.contains(sort) { return .done }
-        guard let info else { return .idle }
-        // tasks 是头插，first 即该集最新任务（重试时旧的失败任务排后面）
-        guard let task = manager.tasks.first(where: {
-            $0.seriesName == info.name && $0.episodeSort == sort
-        }) else { return .idle }
-        switch task.state {
-        case .done:
-            return .done
-        case .failed(let message):
-            return .failed(message)
-        case .waiting:
-            return .queued
-        case .parsing, .saving:
-            return .active(0.03)   // 解析/保存阶段还没切片进度，给一点可见起点
-        case .downloading:
-            let ratio = task.total > 0 ? Double(task.current) / Double(task.total) : 0.03
-            return .active(min(max(ratio, 0.03), 0.99))
+        // 磁盘账本优先，其次「该集最新任务」（tasks 头插，first 即最新尝试）。
+        // 状态 → 阶段的映射只有一份：EpisodePhaseResolver。
+        guard let info else {
+            return EpisodePhaseResolver.phase(available: downloadedSorts.contains(sort), taskState: nil)
         }
+        let task = manager.tasks.first {
+            $0.seriesName == info.name && $0.episodeSort == sort
+        }
+        return EpisodePhaseResolver.phase(available: downloadedSorts.contains(sort),
+                                          taskState: task?.state,
+                                          current: task?.current ?? 0,
+                                          total: task?.total ?? 0)
     }
 
     /// 「下载全部」是否置灰：全部**可播**集都已落盘（用户 2026-11-15 要求）。

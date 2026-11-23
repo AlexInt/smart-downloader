@@ -25,6 +25,32 @@ extension TaskState {
     }
 }
 
+/// 单集下载态的**唯一**派生：磁盘账本（available）优先，其次最新任务的状态/进度。
+/// 剧集页、选集面板、全屏抽屉都问这里；不要再各写一个 switch（曾有两份逐字复制、
+/// 连魔法数 0.03/0.99 都相同，`done` 的来源却不同 —— 同一集可能一页闭环、一页未下载）。
+enum EpisodePhaseResolver {
+    static func phase(available: Bool,
+                      taskState: TaskState?,
+                      current: Int = 0,
+                      total: Int = 0) -> EpisodeDownloadPhase {
+        if available { return .done }
+        guard let taskState else { return .idle }
+        switch taskState {
+        case .done:
+            return .done
+        case .failed(let message):
+            return .failed(message)
+        case .waiting:
+            return .queued
+        case .parsing, .saving:
+            return .active(0.03)   // 解析/保存阶段还没切片进度，给一点可见起点
+        case .downloading:
+            let ratio = total > 0 ? Double(current) / Double(total) : 0.03
+            return .active(min(max(ratio, 0.03), 0.99))
+        }
+    }
+}
+
 enum DownloadError: LocalizedError {
     case badStatus(Int)
     case notMediaPlaylist
