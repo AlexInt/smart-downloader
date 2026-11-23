@@ -92,8 +92,7 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
     private var isAnimating = false
     /// 动画期间的最新意图（连续触发以最后为准，不排队跳变）
     private var pendingTarget: Bool?
-    /// 长按松手后的吞单击窗（与卡片 250ms 抑制同机制，全屏态本地持有）
-    private var tapSuppressionUntil = Date.distantPast
+
     /// 本次触摸是否按满 minimumPressDuration 真正起过 2x（.began 里置位）
     private var longPressOwnedTouch = false
     private var seekPan: UIPanGestureRecognizer?
@@ -816,8 +815,8 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
         container.addGestureRecognizer(tap)
 
         let long = UILongPressGestureRecognizer(target: self, action: #selector(handleLongPress(_:)))
-        long.minimumPressDuration = 0.30
-        long.allowableMovement = 44
+        long.minimumPressDuration = PlayerTouchTuning.longPressDuration
+        long.allowableMovement = PlayerTouchTuning.longPressMaxDistance
         // 识别前最大位移 44pt（2026-11-16 真机实证：放开到 10_000 时，连续横滑「松手
         // commit → 再按住」之间 >0.15s 的自然停顿必起 2x——旧闸门已关、新 pan 未达 10pt
         // 阈值，无拦截。收紧后：起步快（滑出 >44pt 早于判定时长）长按 fail、横滑接管；
@@ -902,12 +901,9 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
             dismissDrawer(animated: true)
             return
         }
-        if Date() < tapSuppressionUntil {
-            print("PLAYER_DBG [CHECK] fullscreen TAP SKIP reason=justEndedLongPress")
-            return
-        }
-        if Date() < playback.tapSuppressionDeadline {
-            print("PLAYER_DBG [CHECK] fullscreen TAP SKIP reason=justEndedSeek")
+        // 长按松手 / 横滑抬手后的抑制窗只由 VM 持有（全屏不再各记一份）
+        if playback.shouldSuppressTap() {
+            print("PLAYER_DBG [CHECK] fullscreen TAP SKIP reason=suppressedAfterGesture")
             return
         }
         if playback.isSeekGestureActive {
@@ -927,7 +923,7 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
     @objc private func handleLongPress(_ long: UILongPressGestureRecognizer) {
         switch long.state {
         case .began:
-            guard !playback.isSeekGestureActive else {
+            guard playback.canBeginFastForward() else {
                 print("PLAYER_DBG [CHECK] fullscreen LONGPRESS SKIP reason=seeking")
                 longPressOwnedTouch = false
                 return
@@ -941,7 +937,7 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
             longPressOwnedTouch = false
             print("PLAYER_DBG [CHECK] fullscreen LONGPRESS ended → 1x")
             playback.endFastForward()
-            tapSuppressionUntil = Date().addingTimeInterval(0.25)
+            playback.suppressTapAfterLongPress()
         default:
             break
         }

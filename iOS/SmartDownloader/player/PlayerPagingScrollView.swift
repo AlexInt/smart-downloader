@@ -328,7 +328,7 @@ struct PlayerPagingScrollView: UIViewRepresentable {
                 let here = pan.location(in: view)
                 let t = pan.translation(in: view)
                 let start = CGPoint(x: here.x - t.x, y: here.y - t.y)
-                if start.x < 30 {
+                if start.x < PlayerTouchTuning.edgeGuard {
                     scrubBaseFraction = nil
                     print("PLAYER_DBG [CHECK] seekPan began start=(\(Int(start.x)),\(Int(start.y))) reason=leftEdgeGuard → no scrub")
                     return
@@ -352,11 +352,11 @@ struct PlayerPagingScrollView: UIViewRepresentable {
                     // 锁轴：按 Migu 的 45° 判角（|dx| > |dy|），够 6pt 就锁；否则整下留给分页。
                     // 锁轴之后不再改判：横滑中途带点纵向漂移也继续 seek，不会来回切轴。
                     guard scrubBaseFraction != nil,
-                          abs(t.x) > 6,
+                          abs(t.x) > PlayerTouchTuning.axisLockDistance,
                           abs(t.x) > abs(t.y) else { return }
                     claimSeek(in: view, tx: t.x, ty: t.y)
                 }
-                guard abs(t.x) > abs(t.y), abs(t.x) > 6 else { return }
+                guard abs(t.x) > abs(t.y), abs(t.x) > PlayerTouchTuning.axisLockDistance else { return }
                 horizontalQualified = true
                 guard let base = scrubBaseFraction else { return }
                 let fraction = min(max(base + PlayerGesturePolicy.scrubDelta(translationX: t.x, screenWidth: view.bounds.width), 0), 1)
@@ -419,7 +419,8 @@ struct PlayerPagingScrollView: UIViewRepresentable {
         private func turnPageByFallbackIfNeeded(dy: CGFloat, vy: CGFloat, in scroll: UIScrollView) {
             let height = scroll.bounds.height
             guard height > 0 else { return }
-            guard abs(dy) > height * 0.28 || abs(vy) > 600 else {
+            guard abs(dy) > height * PlayerTouchTuning.pageTurnFraction
+                    || abs(vy) > PlayerTouchTuning.pageTurnVelocity else {
                 // 只记「确实拖了但没到门槛」的：太短的拖拽本来就该回弹，不打日志
                 if abs(dy) > 40 || abs(vy) > 200 {
                     print("PLAYER_DBG [CHECK] pageTurnFallback SKIP reason=belowThreshold dy=\(Int(dy)) vy=\(Int(vy)) need=\(Int(height * 0.28))")
@@ -630,7 +631,9 @@ struct PlayerPagingScrollView: UIViewRepresentable {
             var nextIndex = currentIndex
             // 2026-11-21 用户反馈「稍微向下就翻页」：提高起翻门槛（15% → 28%，
             // 速度 0.3 → 0.6），轻拖/手抖回弹，不轻易换集。
-            let triggered = abs(delta) > height * 0.28 || abs(velocity.y) > 0.6
+            // delegate 的 velocity 单位是 pt/ms（0.6 ≈ 600pt/s）
+            let triggered = abs(delta) > height * PlayerTouchTuning.pageTurnFraction
+                || abs(velocity.y) > PlayerTouchTuning.pageTurnVelocity / 1000
             if triggered {
                 nextIndex = currentIndex + ((delta > 0 || velocity.y > 0) ? 1 : -1)
             }

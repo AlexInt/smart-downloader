@@ -143,7 +143,6 @@ final class PortraitPlayerCardView: UIView, UIGestureRecognizerDelegate {
     private var canvasScale: CGFloat = 1
     private var lastLaidSize = CGSize.zero
     private var longPressOwnedTouch = false
-    private var suppressTapUntil = Date.distantPast
     private var introExpanded = false
     private var scrubThumbnail: UIImage?
     private var scrubThumbWork: DispatchWorkItem?
@@ -795,8 +794,8 @@ final class PortraitPlayerCardView: UIView, UIGestureRecognizerDelegate {
         addGestureRecognizer(tap)
 
         let longPress = UILongPressGestureRecognizer(target: self, action: #selector(didLongPress(_:)))
-        longPress.minimumPressDuration = 0.30
-        longPress.allowableMovement = 44
+        longPress.minimumPressDuration = PlayerTouchTuning.longPressDuration
+        longPress.allowableMovement = PlayerTouchTuning.longPressMaxDistance
         longPress.cancelsTouchesInView = false
         longPress.delegate = self
         addGestureRecognizer(longPress)
@@ -815,13 +814,9 @@ final class PortraitPlayerCardView: UIView, UIGestureRecognizerDelegate {
 
     @objc private func didTap() {
         guard model?.isActive == true else { return }
-        if Date() < suppressTapUntil {
-            print("PLAYER_DBG [CHECK] TAP SKIP reason=justEndedLongPress")
-            return
-        }
-        // seek 独占的触摸（横滑）抬手：吞掉紧随的单击，否则每次横滑结束大概率误暂停
-        if Date() < playback.tapSuppressionDeadline {
-            print("PLAYER_DBG [CHECK] TAP SKIP reason=justEndedSeek")
+        // 长按松手 / 横滑抬手后的抑制窗只由 VM 持有（卡片不再自己记一份）
+        if playback.shouldSuppressTap() {
+            print("PLAYER_DBG [CHECK] TAP SKIP reason=suppressedAfterGesture")
             return
         }
         if playback.isSeekGestureActive {
@@ -838,7 +833,7 @@ final class PortraitPlayerCardView: UIView, UIGestureRecognizerDelegate {
         guard model?.isActive == true else { return }
         switch gesture.state {
         case .began:
-            guard !playback.isSeekGestureActive else {
+            guard playback.canBeginFastForward() else {
                 print("PLAYER_DBG [CHECK] LONGPRESS SKIP reason=seeking")
                 return
             }
@@ -850,7 +845,7 @@ final class PortraitPlayerCardView: UIView, UIGestureRecognizerDelegate {
             guard longPressOwnedTouch else { return }
             print("PLAYER_DBG [CHECK] LONGPRESS ended → \(playback.playbackRate)×")
             playback.endFastForward()
-            suppressTapUntil = Date().addingTimeInterval(0.25)
+            playback.suppressTapAfterLongPress()
         default:
             break
         }
