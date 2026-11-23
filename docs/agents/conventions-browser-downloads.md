@@ -41,3 +41,8 @@
 ## 下载页「已下载」排序 popup（2026-11-21）
 
 排序不再用系统 `Menu` + `Picker`：`DownloadsView` 用 `showSortMenu` + `AnchoredMenu(theme: .paper)`（与播放器「更多」同一个组件），右上角锚定、点空白关闭；选项仍来自 `DownloadSortOrder.allCases`，当前项打朱砂勾，选择后写回 `vm.sortOrder`（持久化仍走 `DownloadsSortPreferences`）。切分段/进编辑模式会主动收起。调试参数 `-downloadsSortMenu`（自动落到已下载分段并打开弹层）。
+
+## 半屏面板（2026-11-23 收编）
+
+- 浏览页「选择 m3u8」已改走 `HalfSheet`（纸本主题，`[.medium, .large]`）：标题/关闭/圆角/背景不再手写。
+- **设置页快捷站点编辑框是已知例外**：它有「取消 / 完成」主操作，而 HalfSheet 标题行只有标题 + 关闭 X。收编前需先定「主操作放标题行右侧」的视觉（未定），不要为了统一硬塞。

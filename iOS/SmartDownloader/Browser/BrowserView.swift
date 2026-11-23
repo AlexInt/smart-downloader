@@ -82,7 +82,9 @@ struct BrowserView: View {
             DramaNativePage(target: target, manager: manager)
         }
         }
-        .sheet(isPresented: $showPicker) {
+        // 统一半屏组件（2026-11-23）：此前这里手写 detents + 56pt 标题行，
+        // 与 HalfSheet 的标题/关闭/圆角/背景分叉。选 m3u8 没有主操作，直接收编。
+        .halfSheet(isPresented: $showPicker, detents: [.medium, .large], theme: .paper) {
             pickerSheet
         }
         .onChange(of: selectedTab) { _, tab in
@@ -406,15 +408,7 @@ struct BrowserView: View {
     /// m3u8 候选面板：同一页嗅到多条流时让用户挑一条。
     /// 纸本语言（衬线标题 + 细线 + 朱砂勾），不用系统 List 的灰底圆角块
     private var pickerSheet: some View {
-        VStack(spacing: 0) {
-            Text("选择 m3u8")
-                .font(DWFont.serif(17, .medium))
-                .foregroundStyle(DWColor.paperInk)
-                .frame(maxWidth: .infinity)
-                .frame(height: 56)
-
-            Rectangle().fill(DWColor.paperDivider).frame(height: 1)
-
+        HalfSheet(title: "选择 m3u8", theme: .paper, onClose: { showPicker = false }) {
             ScrollView {
                 VStack(spacing: 0) {
                     ForEach(manager.foundURLs, id: \.self) { found in
@@ -454,12 +448,7 @@ struct BrowserView: View {
                 }
                 .padding(.horizontal, DWLayout.edge)
             }
-
-            Spacer(minLength: 0)
         }
-        .background(DWColor.paper.ignoresSafeArea())
-        .presentationDetents([.medium, .large])
-        .presentationDragIndicator(.visible)
     }
 
     private var singleURLAlreadyQueued: Bool {
