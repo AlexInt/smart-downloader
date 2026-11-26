@@ -297,6 +297,6 @@ cd iOS && xcodebuild -project SmartDownloader.xcodeproj -scheme SmartDownloader 
 - **接手必读**：先看 `.agent-memory/index.md`（一次会话一行）→ 最近 3 篇 `sessions/` → **需要全局状态时才读 `HANDOFF.md`**。跨会话教训在 `.agent-memory/lessons.md`。约定见 `.agent-memory/README.md`。
 - **收尾必写**：任务完成、用户说「先到这」或准备换话题前，沉淀一条记忆：`$HOME/.agents/skills/agent-memory/scripts/new.sh <slug> --title "中文标题" --status done`，填完「结论先行 / 关键决策 / 踩坑 / 未完成」。同一天多次会话换 slug。
 - **只写结论**：单篇 ≤ 120 行；不贴大段日志/源码/报错全文；不写密钥与隐私信息。
-- **记忆里禁止写「当前状态」**：待办、已验证/未验证、已知问题只进 `HANDOFF.md`；记忆只写「这次为什么这么做 / 踩了什么 / 下次注意什么」，避免同一状态三处各说各的。
+- **记忆不维护「状态清单」，但可以写结果**：待办排期、已验证/待验证总表、开放问题清单只进 `HANDOFF.md`（那是需要长期维护的一张表）；记忆照常写「这次做了什么、结果如何（**包括改了代码但没真机验证**）、为什么、踩了什么」——事件和结果必须写，别把「不复制状态表」理解成「不许写事实」。
 - **提升规则**：换个人接手也会犯的 → 写进本文件「约定」；项目现状变了 → 更新交接文档；只对本次成立 → 留在 `sessions/`；跨任务反复出现 → 先记 `lessons.md`。
 - 项目还没有这套结构时：跑 `$HOME/.agents/skills/agent-memory/scripts/init.sh`（幂等），或加载 `agent-memory` 技能。
