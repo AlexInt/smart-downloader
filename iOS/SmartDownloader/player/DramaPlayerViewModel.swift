@@ -712,6 +712,12 @@ final class DramaPlayerViewModel: ObservableObject {
         statusWatch?.invalidate()
         statusWatch = nil
         isFastForwarding = false
+        // 换一部剧不继承上一部的倍速（2026-11-26 用户要求）：退页回到默认并落盘。
+        // didSet 会写 PlayerPreferences + applyRate（已停播，applyRate 直接 DEFER，无副作用）。
+        if playbackRate != 1.0 {
+            playbackRate = 1.0
+            print("PLAYER_DBG [Playback] rate reset → 1.0 on stop")
+        }
         isFullscreen = false   // 播放页销毁：全屏态复位（容器由 Coordinator.dismantle 显式还原）
         cancelScrubThenEndGesture()   // 退页打断拖动：丢预览 + 手势收尾（不 seek）
         isCleanScreenFlashActive = false

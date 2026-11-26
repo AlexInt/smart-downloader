@@ -931,7 +931,8 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
             longPressOwnedTouch = true
             print("PLAYER_DBG [CHECK] fullscreen LONGPRESS began → 2x")
             playback.beginFastForward()
-            controls?.showTransient()
+            // 不要 showTransient()（2026-11-26 用户实报：控件收起时长按会把整套控件唤出来）。
+            // 2x 提示胶囊独立于控件显隐，只由 isFastForwarding 驱动 alpha，会自己出现。
         case .ended, .cancelled, .failed:
             guard longPressOwnedTouch else { return }
             longPressOwnedTouch = false

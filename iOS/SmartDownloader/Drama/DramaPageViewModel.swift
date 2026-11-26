@@ -668,19 +668,6 @@ final class DramaPageViewModel: ObservableObject {
     func selectAll() { selected = Set(selectableEpisodes.map(\.id)) }
     func clearSelection() { selected.removeAll() }
 
-    /// 格子点击意图：已下载 → 播放入口；排队中 → 忽略（不追加任务）；其余切换勾选
-    func tapEpisode(_ ep: ApiDramaEpisode) {
-        if downloadedSorts.contains(ep.sort) {
-            makePlaybackRequest(for: ep)
-        } else if queuedSorts.contains(ep.sort) {
-            return                       // 已在队列，点击不再追加任务
-        } else if selected.contains(ep.id) {
-            selected.remove(ep.id)
-        } else {
-            selected.insert(ep.id)
-        }
-    }
-
     /// 提交下载所选：过滤选中集中已排队/已下载的集，立即清空选择防连点二次提交。
     /// 返回真正入队的集数，调用方据此决定是否再补成功提示（避免被部分跳过提示覆盖）。
     @discardableResult

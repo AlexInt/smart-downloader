@@ -216,7 +216,10 @@ struct DramaDetailEpisodeGrid {
         let isSelected = multiSelect ? vm.selected.contains(ep.id) : (vm.selectedSort == ep.sort)
         let phase = vm.downloadPhase(for: ep.sort)
         return Button {
-            if multiSelect { vm.tapEpisode(ep) } else { vm.tapEpisodeDirect(ep) }
+            // 2026-11-26 用户实报：13 集以后带下载图标的格子，点它却是「选中」，不合理。
+            // 统一直点语义：已下载 → 播；排队中 → 提示；失败 → 重试；可下 → 入队。
+            // 批量仍走工具条的「全选 / 下载所选」。
+            vm.tapEpisodeDirect(ep)
         } label: {
             PaperEpisodeCell(
                 sort: ep.sort,
