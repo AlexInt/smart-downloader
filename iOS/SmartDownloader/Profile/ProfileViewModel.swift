@@ -55,6 +55,13 @@ final class ProfileViewModel: ObservableObject {
     /// 每个分类的「是否已下完」索引（筛选在各页独立生效）
     private var finishedIndex: [Category: [String: Bool]] = [:]
 
+    /// 收藏剧 ID（dramaID，逗号分隔）：详情页「一键复制」用。
+    /// 只取 dramaID（不带 site），与用户给的站点 API 口径一致；顺序按收藏时间倒序。
+    func favoriteIDsCSV() -> String {
+        let items = rawItems[.favorites] ?? []
+        return items.map(\.target.dramaID).joined(separator: ",")
+    }
+
     /// 单分类装配结果：列表 + 每部剧「已下完」索引（装配时顺手算，不再二次查库）
     private struct LoadResult {
         let items: [Item]

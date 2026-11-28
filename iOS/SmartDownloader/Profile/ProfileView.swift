@@ -222,6 +222,19 @@ struct ProfileView: View {
                 filterChip(filter)
             }
             Spacer(minLength: 0)             // 19:197 弹性占位
+            if viewModel.category == .favorites {
+                Button {
+                    let ids = viewModel.favoriteIDsCSV()
+                    UIPasteboard.general.string = ids
+                    AppHaptics.light()
+                    print("PROFILE_DBG copy favorite ids count=\(ids.split(separator: ",").count)")
+                } label: {
+                    Text("复制ID")
+                        .font(DWFont.cn(11))
+                        .foregroundStyle(DWColor.paperCinnabar)
+                }
+                .buttonStyle(.plain)
+            }
             Button {
                 // 时间线/站点筛选待做（占位）
             } label: {
