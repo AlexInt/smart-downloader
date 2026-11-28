@@ -98,6 +98,7 @@ def get_download_dir(custom_path=None, subdir="tx"):
     allowed_roots = [
         Path.home().resolve(),
         Path("/Volumes/sisi/.video").resolve(),
+        Path("/Volumes/sam/video/drama").resolve(),
     ]
     if not any(is_relative_to(download_dir, root) for root in allowed_roots):
         raise PermissionError(f"❌ 安全限制：只允许在 {' 或 '.join(map(str, allowed_roots))} 目录下保存文件，您指定的目录是: {download_dir}")
