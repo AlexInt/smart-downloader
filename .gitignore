@@ -29,6 +29,8 @@ temp_*/
 # Mac App 构建产物 (可用 build_app.sh 重建)
 mac_app/build/
 mac_app/dist/
+# XcodeGen 可由 project.yml 重建，不入库
+mac_app/SmartDownloaderMac.xcodeproj/
 
 # Logs
 *.log

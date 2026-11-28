@@ -1,0 +1,31 @@
+name: SmartDownloaderMac
+options:
+  bundleIdPrefix: com.firefish
+  deploymentTarget:
+    macOS: "13.0"
+settings:
+  SWIFT_VERSION: 5.0
+  MACOSX_DEPLOYMENT_TARGET: 13.0
+targets:
+  SmartDownloaderMac:
+    type: application
+    platform: macOS
+    sources:
+      - SmartDownloaderMac
+      - path: index.html
+        buildPhase: resources
+      - path: sniffer.js
+        buildPhase: resources
+      - path: download_worker.py
+        buildPhase: resources
+      - path: ../core
+        type: folder
+        buildPhase: resources
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: com.firefish.smartdownloader.mac
+      PRODUCT_NAME: Smart Downloader
+      INFOPLIST_FILE: SmartDownloaderMac/Info.plist
+      CODE_SIGN_IDENTITY: "-"
+      CODE_SIGN_STYLE: Automatic
+      ENABLE_HARDENED_RUNTIME: NO
+      ENABLE_APP_SANDBOX: NO

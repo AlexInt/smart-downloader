@@ -67,13 +67,21 @@
   mo.observe(document.documentElement, { childList: true, subtree: true });
 
   // ---- 悬浮工具栏 ----
+  // Swift 壳已有原生地址栏/前进后退：只保留右下角「候选流 + 下载」。
+  // pywebview 旧壳没有 __sdNativeShell，仍显示完整顶部工具栏。
+  var nativeShell = !!window.__sdNativeShell;
   var bar = document.createElement('div');
-  bar.setAttribute('style',
-    'position:fixed;top:0;left:0;right:0;z-index:2147483647;' +
-    'display:flex;align-items:center;gap:8px;padding:8px 12px;' +
-    'background:#1d1d1f;color:#fff;' +
-    'font:13px -apple-system,"Helvetica Neue",sans-serif;' +
-    'box-shadow:0 1px 10px rgba(0,0,0,.35);');
+  bar.setAttribute('style', nativeShell
+    ? 'position:fixed;right:12px;bottom:12px;z-index:2147483647;' +
+      'display:flex;align-items:center;gap:8px;padding:8px 10px;' +
+      'background:rgba(29,29,31,.94);color:#fff;border-radius:8px;' +
+      'font:13px -apple-system,"Helvetica Neue",sans-serif;' +
+      'box-shadow:0 1px 10px rgba(0,0,0,.35);'
+    : 'position:fixed;top:0;left:0;right:0;z-index:2147483647;' +
+      'display:flex;align-items:center;gap:8px;padding:8px 12px;' +
+      'background:#1d1d1f;color:#fff;' +
+      'font:13px -apple-system,"Helvetica Neue",sans-serif;' +
+      'box-shadow:0 1px 10px rgba(0,0,0,.35);');
 
   function makeBtn() {
     var b = document.createElement('button');
@@ -156,19 +164,26 @@
   }
   dlBtn.onclick = startDownload;
 
-  bar.appendChild(backBtn);
-  bar.appendChild(fwdBtn);
-  bar.appendChild(addr);
-  bar.appendChild(sel);
-  bar.appendChild(dlBtn);
+  if (nativeShell) {
+    bar.appendChild(sel);
+    bar.appendChild(dlBtn);
+  } else {
+    bar.appendChild(backBtn);
+    bar.appendChild(fwdBtn);
+    bar.appendChild(addr);
+    bar.appendChild(sel);
+    bar.appendChild(dlBtn);
+  }
 
   if (document.body) {
     document.body.appendChild(bar);
-    // 顶部留白避免工具栏遮挡页面内容
-    try {
-      var pt = parseFloat(getComputedStyle(document.body).paddingTop || 0);
-      document.body.style.paddingTop = (pt + 44) + 'px';
-    } catch (e) {}
+    // 旧 pywebview 壳的顶部工具栏需要留白；Swift 壳浮在右下角，不碰页面布局
+    if (!nativeShell) {
+      try {
+        var pt = parseFloat(getComputedStyle(document.body).paddingTop || 0);
+        document.body.style.paddingTop = (pt + 44) + 'px';
+      } catch (e) {}
+    }
   } else {
     document.documentElement.appendChild(bar);
   }

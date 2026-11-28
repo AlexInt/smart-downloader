@@ -1,0 +1,212 @@
+import SwiftUI
+import WebKit
+
+/// 原生浏览器视图。网页嗅探仍由 `sniffer.js` 完成，Swift 只负责 WKWebView、导航与下载桥。
+struct BrowserWebView: NSViewRepresentable {
+    @Binding var address: String
+    @Binding var command: BrowserCommand?
+    @Binding var canGoBack: Bool
+    @Binding var canGoForward: Bool
+    @Binding var statusText: String
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context: Context) -> WKWebView {
+        let web = WKWebView(frame: .zero)
+        web.navigationDelegate = context.coordinator
+        web.uiDelegate = context.coordinator
+        context.coordinator.web = web
+        context.coordinator.parent = self
+
+        let config = web.configuration
+        config.userContentController.add(context.coordinator, name: "smartDownloader")
+        config.userContentController.addUserScript(
+            WKUserScript(source: Self.bridgeJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        )
+        context.coordinator.downloads.onStatus = { [weak coordinator = context.coordinator] status in
+            DispatchQueue.main.async {
+                coordinator?.applyDownloadStatus(status)
+            }
+        }
+
+        let resources = Bundle.main.resourceURL ?? URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent()
+        let home = resources.appendingPathComponent("index.html")
+        if FileManager.default.fileExists(atPath: home.path) {
+            web.loadFileURL(home, allowingReadAccessTo: resources)
+        } else {
+            web.load(URLRequest(url: URL(string: "https://example.com")!))
+        }
+        return web
+    }
+
+    func updateNSView(_ web: WKWebView, context: Context) {
+        context.coordinator.parent = self
+        guard let command else { return }
+        switch command.kind {
+        case .back: web.goBack()
+        case .forward: web.goForward()
+        case .reload: web.reload()
+        case .go(let raw):
+            let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            let normalized = text.range(of: "^https?://", options: .regularExpression) != nil
+                ? text : "https://" + text
+            if let url = URL(string: normalized) {
+                web.load(URLRequest(url: url))
+            }
+        }
+        DispatchQueue.main.async { self.command = nil }
+    }
+
+    static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
+        nsView.configuration.userContentController.removeScriptMessageHandler(forName: "smartDownloader")
+        coordinator.downloads.onStatus = nil
+        coordinator.web = nil
+    }
+
+    /// 在页面脚本之前注入 pywebview 兼容层：旧 sniffer.js/index.html 不用改调用名。
+    static let bridgeJS = """
+    (() => {
+      if (window.pywebview && window.pywebview.api) return;
+      window.__sdNativeShell = true;
+      let seq = 0;
+      const pending = new Map();
+      window.__sdResolve = (id, value) => {
+        const p = pending.get(id);
+        if (!p) return;
+        pending.delete(id);
+        p.resolve(value);
+      };
+      window.__sdReject = (id, message) => {
+        const p = pending.get(id);
+        if (!p) return;
+        pending.delete(id);
+        p.reject(new Error(message || 'bridge error'));
+      };
+      const call = (name, args = []) => new Promise((resolve, reject) => {
+        const id = String(++seq);
+        pending.set(id, { resolve, reject });
+        window.webkit.messageHandlers.smartDownloader.postMessage({ id, name, args });
+      });
+      window.pywebview = {
+        api: {
+          navigate: (url) => call('navigate', [url]),
+          back: () => call('back', []),
+          forward: () => call('forward', []),
+          download: (url, title) => call('download', [url, title]),
+          get_status: () => call('get_status', [])
+        }
+      };
+      window.__sdStatus = { state: 'idle', current: 0, total: 0, message: '', output: '' };
+      window.__sdSetStatus = (status) => { window.__sdStatus = status; };
+    })();
+    """
+
+    final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+        weak var web: WKWebView?
+        var parent: BrowserWebView?
+        let downloads = DownloadService()
+
+        func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
+            if let url = webView.url, url.scheme == "http" || url.scheme == "https" {
+                parent?.address = url.absoluteString
+            }
+            parent?.canGoBack = webView.canGoBack
+            parent?.canGoForward = webView.canGoForward
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            parent?.canGoBack = webView.canGoBack
+            parent?.canGoForward = webView.canGoForward
+            if let url = webView.url, url.scheme == "http" || url.scheme == "https" {
+                parent?.address = url.absoluteString
+            }
+            guard webView.url?.scheme != "file" else { return }
+            if let js = Bundle.main.url(forResource: "sniffer", withExtension: "js"),
+               let source = try? String(contentsOf: js, encoding: .utf8) {
+                webView.evaluateJavaScript(source)
+            }
+        }
+
+        func webView(_ webView: WKWebView,
+                     decidePolicyFor navigationAction: WKNavigationAction,
+                     decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+            if let url = navigationAction.request.url, url.scheme == "file",
+               navigationAction.targetFrame?.isMainFrame == true {
+                let root = Bundle.main.resourceURL?.standardizedFileURL
+                let file = url.standardizedFileURL
+                if let root, file.path.hasPrefix(root.path + "/") {
+                    decisionHandler(.allow)
+                } else {
+                    decisionHandler(.cancel)
+                }
+                return
+            }
+            decisionHandler(.allow)
+        }
+
+        func userContentController(_ userContentController: WKUserContentController,
+                                   didReceive message: WKScriptMessage) {
+            guard let body = message.body as? [String: Any],
+                  let id = body["id"] as? String,
+                  let name = body["name"] as? String else { return }
+            let args = body["args"] as? [Any] ?? []
+            switch name {
+            case "navigate":
+                if let raw = args.first as? String {
+                    let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let normalized = text.range(of: "^https?://", options: .regularExpression) != nil
+                        ? text : "https://" + text
+                    if let url = URL(string: normalized) { web?.load(URLRequest(url: url)) }
+                }
+                resolve(id, value: true)
+            case "back":
+                web?.goBack()
+                resolve(id, value: true)
+            case "forward":
+                web?.goForward()
+                resolve(id, value: true)
+            case "reload":
+                web?.reload()
+                resolve(id, value: true)
+            case "download":
+                let url = args.first as? String ?? ""
+                let title = args.dropFirst().first as? String ?? ""
+                resolve(id, value: ["ok": downloads.start(url: url, title: title)])
+            case "get_status":
+                resolve(id, value: downloads.status())
+            default:
+                resolve(id, value: NSNull())
+            }
+        }
+
+        func applyDownloadStatus(_ status: [String: Any]) {
+            let state = status["state"] as? String ?? "idle"
+            let current = status["current"] as? Int ?? 0
+            let total = status["total"] as? Int ?? 0
+            switch state {
+            case "downloading":
+                let pct = total > 0 ? current * 100 / total : 0
+                parent?.statusText = "下载中 \(current)/\(total) (\(pct)%)"
+            case "done":
+                parent?.statusText = "下载完成"
+            case "error":
+                parent?.statusText = "下载失败：\(status["message"] as? String ?? "未知错误")"
+            default:
+                parent?.statusText = ""
+            }
+            let json = Self.json(status)
+            web?.evaluateJavaScript("window.__sdSetStatus(\(json));")
+        }
+
+        private func resolve(_ id: String, value: Any) {
+            web?.evaluateJavaScript("window.__sdResolve(\(id), \(Self.json(value)));")
+        }
+
+        private static func json(_ value: Any) -> String {
+            guard let data = try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed]),
+                  let text = String(data: data, encoding: .utf8) else { return "null" }
+            return text
+        }
+    }
+}
