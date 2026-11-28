@@ -553,7 +553,12 @@ final class DownloadManager: ObservableObject {
 /// 播放走内置本地 HTTP 服务 + AVPlayer 原生 HLS（AVFoundation 无法播裸 TS，也无法直接播文件版 m3u8）。
 /// 任一切片重试后仍失败则整个任务失败（不做缺洞合并）。
 final class DownloadEngine {
+    /// 单集同时下载的切片数（原来每批固定 6，一批等齐再开下一批——已改流水窗口）
     static let maxConcurrency = 6
+    /// 全 App 同时在飞的切片上限：4 集 × 6 = 24 路正弦/CDN 容易限速，
+    /// 用一个共享信号量把总量压到 12：单集跑满 6，多集时每集降到 ~3，总量稳定。
+    static let globalSliceBudget = 12
+    static let globalSliceSlots = DispatchSemaphore(value: globalSliceBudget)
 
     /// 【player 模块隐性契约】player/PlayerPreferences 用它换算点赞/收藏的相对路径 key
     static var downloadsDir: URL {
@@ -634,36 +639,40 @@ final class DownloadEngine {
             defer { try? FileManager.default.removeItem(at: tempDir) }
 
             let segments = playlist.segments
-            var finished = 0
-            while finished < segments.count {
-                if task.isCancelled { throw DownloadError.cancelled }
-                let end = min(finished + Self.maxConcurrency, segments.count)
-                // 一批 6 切片并发（DispatchGroup 替代 withThrowingTaskGroup）：
-                // 任一切片失败记录首个错误，整批等完后抛出（不做缺洞合并）
-                let group = DispatchGroup()
-                let errorLock = NSLock()
-                var batchError: Error?
-                for index in finished..<end {
-                    let segment = segments[index]
-                    group.enter()
-                    DispatchQueue.global(qos: .userInitiated).async {
-                        defer { group.leave() }
-                        do {
-                            try Self.processSegment(segment, index: index,
-                                                    tempDir: tempDir, keys: keys)
-                        } catch {
-                            errorLock.lock()
-                            if batchError == nil { batchError = error }
-                            errorLock.unlock()
-                        }
+            // 流水窗口（2026-11-28）：不再「一批等齐才开下一批」。所有切片一次派发，
+            // 用信号量把在飞数量压在 maxConcurrency：任意一片完成就补下一片，
+            // 消掉最慢那片拖住整批的长尾空档。任一切片最终失败则整集失败（不做缺洞合并）。
+            let slots = DispatchSemaphore(value: Self.maxConcurrency)
+            let group = DispatchGroup()
+            let errorLock = NSLock()
+            var batchError: Error?
+            var completed = 0
+            for (index, segment) in segments.enumerated() {
+                group.enter()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    defer { group.leave() }
+                    slots.wait()
+                    defer { slots.signal() }
+                    Self.globalSliceSlots.wait()
+                    defer { Self.globalSliceSlots.signal() }
+                    if task.isCancelled { return }
+                    do {
+                        try Self.processSegment(segment, index: index,
+                                                tempDir: tempDir, keys: keys)
+                    } catch {
+                        errorLock.lock()
+                        if batchError == nil { batchError = error }
+                        errorLock.unlock()
                     }
+                    errorLock.lock()
+                    completed += 1
+                    let done = completed
+                    errorLock.unlock()
+                    self.setTask(task) { $0.current = done }
                 }
-                group.wait()
-                if let batchError { throw batchError }
-                finished = end
-                let done = finished
-                setTask(task) { $0.current = done }
             }
+            group.wait()
+            if let batchError { throw batchError }
 
             // ---- 保存为本地 HLS 文件夹 ----
             if task.isCancelled { throw DownloadError.cancelled }
