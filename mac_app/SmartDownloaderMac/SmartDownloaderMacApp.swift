@@ -9,7 +9,7 @@ struct SmartDownloaderMacApp: App {
     @State private var statusText = ""
 
     var body: some Scene {
-        WindowGroup("Smart Downloader") {
+        WindowGroup("观影") {
             BrowserView(
                 address: $address,
                 command: $command,

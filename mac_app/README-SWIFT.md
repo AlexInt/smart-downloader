@@ -4,6 +4,8 @@
 
 ## 已替换的部分
 
+- UI 主题与 iOS 一致：纸底/墨字/朱砂动作、浅深双外观、同一套 `PaperGlyphs` 线稿图标
+
 - SwiftUI 窗口 + 原生顶部栏：后退 / 前进 / 刷新 / 地址栏 / 下载状态
 - `WKWebView` + `WKScriptMessageHandler` 替换 pywebview
 - 复用现有 `sniffer.js`：原生壳只显示右下角「候选流选择 + 下载」轻量浮层

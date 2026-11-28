@@ -12,6 +12,7 @@ targets:
     platform: macOS
     sources:
       - SmartDownloaderMac
+      - path: ../iOS/SmartDownloader/Shared/PaperGlyphs.swift
       - path: index.html
         buildPhase: resources
       - path: sniffer.js

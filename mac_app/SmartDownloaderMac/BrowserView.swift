@@ -12,7 +12,7 @@ struct BrowserCommand: Equatable {
 }
 
 /// 原生外壳：窗口顶栏（后退/前进/刷新/地址栏/下载状态）+ WKWebView。
-/// 网页里只保留「候选流选择 + 下载按钮」的轻量浮层，导航不再由 JS 画。
+/// 视觉与 iOS 浏览页一致：纸底、墨字、朱砂动作、1pt 线稿图标、22pt 左右边距。
 struct BrowserView: View {
     @Binding var address: String
     @Binding var command: BrowserCommand?
@@ -24,38 +24,68 @@ struct BrowserView: View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Button { command = BrowserCommand(kind: .back) } label: {
-                    Image(systemName: "chevron.left")
+                    PaperChevronShape(pointsLeft: true)
+                        .stroke(canGoBack ? PaperColor.paperIcon : PaperColor.paperFaint, lineWidth: 1.2)
+                        .frame(width: 6.5, height: 13)
+                        .offset(x: -0.75)
+                        .frame(width: 28, height: 28)
                 }
+                .buttonStyle(.plain)
                 .disabled(!canGoBack)
                 .help("后退")
 
                 Button { command = BrowserCommand(kind: .forward) } label: {
-                    Image(systemName: "chevron.right")
+                    PaperChevronShape(pointsLeft: false)
+                        .stroke(canGoForward ? PaperColor.paperIcon : PaperColor.paperFaint, lineWidth: 1.2)
+                        .frame(width: 6.5, height: 13)
+                        .offset(x: 0.75)
+                        .frame(width: 28, height: 28)
                 }
+                .buttonStyle(.plain)
                 .disabled(!canGoForward)
                 .help("前进")
 
                 Button { command = BrowserCommand(kind: .reload) } label: {
-                    Image(systemName: "arrow.clockwise")
+                    PaperReloadShape()
+                        .fill(PaperColor.paperIcon)
+                        .frame(width: 20, height: 20)
+                        .frame(width: 28, height: 28)
                 }
+                .buttonStyle(.plain)
                 .help("刷新")
 
                 TextField("输入网址", text: $address)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
+                    .font(PaperFont.cn(13))
+                    .foregroundStyle(PaperColor.paperInk)
+                    .padding(.horizontal, 10)
+                    .frame(height: 34)
+                    .background(
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(PaperColor.paperField)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 8)
+                                    .stroke(PaperColor.paperFieldLine.opacity(0.8), lineWidth: 1)
+                            )
+                    )
                     .onSubmit { send(.go(address)) }
 
                 if !statusText.isEmpty {
                     Text(statusText)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
+                        .font(PaperFont.cn(11))
+                        .foregroundStyle(PaperColor.paperCinnabar)
                         .lineLimit(1)
                         .frame(maxWidth: 220, alignment: .trailing)
                 }
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
+            .padding(.horizontal, 22)
+            .frame(height: 52)
+            .background(PaperColor.paper)
 
-            Divider()
+            Rectangle()
+                .fill(PaperColor.paperHairline)
+                .frame(height: 0.5)
+
             BrowserWebView(
                 address: $address,
                 command: $command,
@@ -63,7 +93,9 @@ struct BrowserView: View {
                 canGoForward: $canGoForward,
                 statusText: $statusText
             )
+            .background(PaperColor.paperCanvas)
         }
+        .background(PaperColor.paper)
     }
 
     private func send(_ kind: BrowserCommand.Kind) {

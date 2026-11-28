@@ -70,18 +70,35 @@
   // Swift 壳已有原生地址栏/前进后退：只保留右下角「候选流 + 下载」。
   // pywebview 旧壳没有 __sdNativeShell，仍显示完整顶部工具栏。
   var nativeShell = !!window.__sdNativeShell;
+  if (nativeShell && !document.getElementById('sd-paper-style')) {
+    var style = document.createElement('style');
+    style.id = 'sd-paper-style';
+    style.textContent =
+      '.sd-paper-bar{position:fixed;right:12px;bottom:12px;z-index:2147483647;display:flex;align-items:center;gap:8px;padding:8px 10px;' +
+      'background:rgba(242,240,234,.96);color:#1C1E1F;border:1px solid #E4E0D6;border-radius:8px;' +
+      'font:13px -apple-system,"Helvetica Neue","PingFang SC",sans-serif;box-shadow:0 1px 4px rgba(28,30,31,.10)}' +
+      '.sd-paper-select{max-width:200px;border:1px solid #C2BFB8;border-radius:6px;padding:5px 6px;background:#E7E4DE;color:#1C1E1F;' +
+      'font:12px -apple-system,"PingFang SC",sans-serif;outline:none}' +
+      '.sd-paper-button{border:0;border-radius:6px;padding:6px 14px;white-space:nowrap;font:500 13px -apple-system,"PingFang SC",sans-serif;' +
+      'color:#F2F0EA;background:#A05243;cursor:pointer}' +
+      '.sd-paper-button:disabled{background:#8C9190;cursor:not-allowed}' +
+      '@media(prefers-color-scheme:dark){' +
+      '.sd-paper-bar{background:rgba(20,23,26,.96);color:#EDEAE2;border-color:#262A2B;box-shadow:0 1px 4px rgba(0,0,0,.25)}' +
+      '.sd-paper-select{background:#1F2325;color:#EDEAE2;border-color:#3A4041}' +
+      '.sd-paper-button{color:#14171A;background:#C46F5D}.sd-paper-button:disabled{background:#6E7476}}';
+    (document.head || document.documentElement).appendChild(style);
+  }
   var bar = document.createElement('div');
-  bar.setAttribute('style', nativeShell
-    ? 'position:fixed;right:12px;bottom:12px;z-index:2147483647;' +
-      'display:flex;align-items:center;gap:8px;padding:8px 10px;' +
-      'background:rgba(29,29,31,.94);color:#fff;border-radius:8px;' +
-      'font:13px -apple-system,"Helvetica Neue",sans-serif;' +
-      'box-shadow:0 1px 10px rgba(0,0,0,.35);'
-    : 'position:fixed;top:0;left:0;right:0;z-index:2147483647;' +
+  if (nativeShell) {
+    bar.className = 'sd-paper-bar';
+  } else {
+    bar.setAttribute('style',
+      'position:fixed;top:0;left:0;right:0;z-index:2147483647;' +
       'display:flex;align-items:center;gap:8px;padding:8px 12px;' +
-      'background:#1d1d1f;color:#fff;' +
-      'font:13px -apple-system,"Helvetica Neue",sans-serif;' +
-      'box-shadow:0 1px 10px rgba(0,0,0,.35);');
+      'background:#F2F0EA;color:#1C1E1F;border-bottom:1px solid #E4E0D6;' +
+      'font:13px -apple-system,"Helvetica Neue","PingFang SC",sans-serif;' +
+      'box-shadow:0 1px 4px rgba(28,30,31,.10);');
+  }
 
   function makeBtn() {
     var b = document.createElement('button');
@@ -118,9 +135,13 @@
 
   // 视频选择器: 发现多个 m3u8 时可切换，默认选最新 (通常是实际媒体列表)
   var sel = document.createElement('select');
-  sel.setAttribute('style',
-    'max-width:200px;border:1px solid #48484a;border-radius:6px;padding:5px 6px;' +
-    'background:#2c2c2e;color:#fff;font:12px -apple-system,sans-serif;outline:none;');
+  if (nativeShell) {
+    sel.className = 'sd-paper-select';
+  } else {
+    sel.setAttribute('style',
+      'max-width:200px;border:1px solid #48484a;border-radius:6px;padding:5px 6px;' +
+      'background:#2c2c2e;color:#fff;font:12px -apple-system,sans-serif;outline:none;');
+  }
 
   function renderSelect() {
     while (sel.options.length) sel.remove(0);
@@ -141,6 +162,10 @@
   function setBtn(text, bg, color, disabled) {
     dlBtn.textContent = text;
     dlBtn.disabled = !!disabled;
+    if (nativeShell) {
+      dlBtn.className = 'sd-paper-button';
+      return;
+    }
     dlBtn.setAttribute('style',
       'border:0;border-radius:6px;padding:5px 12px;white-space:nowrap;' +
       'font:13px -apple-system,sans-serif;color:' + color + ';' +
@@ -151,7 +176,7 @@
     if (!found.length) {
       setBtn('未检测到视频', '#48484a', '#8e8e93', true);
     } else {
-      setBtn('⬇ 下载视频', '#30d158', '#fff', false);
+      setBtn('下载视频', '#30d158', '#fff', false);
     }
   }
   updateButton();
