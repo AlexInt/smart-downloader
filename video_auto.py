@@ -105,6 +105,8 @@ def main():
     parser.add_argument("url", help="剧集页/详情页 URL")
     parser.add_argument("--all", action="store_true", help="下载全部可播放集")
     parser.add_argument("-o", "--output", default=None, help="输出目录 (默认: ~/Downloads/tx)")
+    parser.add_argument("--skip-existing", action="store_true",
+                        help="整集目标已存在时跳过（批量归档用；同名文件不覆盖）")
     args = parser.parse_args()
 
     site, drama_id, ep_no = parse_input_url(args.url)
@@ -158,6 +160,12 @@ def main():
             continue
 
         name = f"{drama_name}_第{fresh['sort']:02d}集"
+        if args.skip_existing:
+            existing = list(Path(output_dir).glob(f"{name}.*"))
+            if existing:
+                print(f"[{i}/{len(playable)}] {name} 已存在，跳过")
+                done.append((name, existing[0]))
+                continue
         print(f"[{i}/{len(playable)}] {name} ({fresh.get('resolution', '未知分辨率')})")
         output, error = M3U8Downloader(
             url, output_dir=output_dir, output_filename=name, log_prefix=f"[{i}/{len(playable)}]"
