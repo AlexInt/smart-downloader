@@ -352,7 +352,13 @@ final class DramaSession {
 
 /// 主线程约定：调度状态只在主线程访问（GCD 版，无线程标注）
 final class SeriesDownloadCoordinator {
-    static let maxConcurrentEpisodes = 2
+    /// 全 App 同时下载的**集数**上限（不是每个入口各算一份）。
+    /// 以前是「每个 coordinator 2 集」，剧集页 + 播放页各开一个就变成 4 集，
+    /// 再来第三个入口能到 6 集 —— 实际并发不可预期。现在统一按全局预算分配：
+    /// 单部剧最多 4 集并行，多个入口共用这 4 个名额（每集内部仍是 6 切片并发）。
+    static let maxConcurrentEpisodes = 4
+    /// 全局在跑集数（只在主线程读写；跨 coordinator 共用）
+    private static var runningTotal = 0
     /// 保活：进行中的调度器（全部集结束/被删光后自动移除）
     private static var active: [SeriesDownloadCoordinator] = []
 
@@ -394,12 +400,14 @@ final class SeriesDownloadCoordinator {
     }
 
     private func pump() {
-        while running < Self.maxConcurrentEpisodes, !pending.isEmpty {
+        while Self.runningTotal < Self.maxConcurrentEpisodes, !pending.isEmpty {
             let plan = pending.removeFirst()
             guard let task = manager.task(withID: plan.taskID), task.state == .waiting else {
                 continue  // 用户已删掉该等待任务，直接跳过
             }
             running += 1
+            Self.runningTotal += 1
+            print("PLAYER_DBG [Download] globalStart sort=\(plan.episode.sort) global=\(Self.runningTotal)/\(Self.maxConcurrentEpisodes) local=\(running)")
             let manager = self.manager
             session.freshVideoURL(for: plan.episode) { [weak self] result in
                 switch result {
@@ -431,10 +439,18 @@ final class SeriesDownloadCoordinator {
                 }
             }
         }
+        if pending.isEmpty, running == 0 {
+            Self.active.removeAll { $0 === self }
+        }
     }
 
     private func finishOne() {
         running -= 1
+        Self.runningTotal = max(0, Self.runningTotal - 1)
+        print("PLAYER_DBG [Download] globalSlotFree global=\(Self.runningTotal)/\(Self.maxConcurrentEpisodes) local=\(running)")
+        // 空出来的名额让其它入口的排队集补上（全局预算，先完成的不独占）
+        let others = Self.active.filter { $0 !== self }
+        for other in others { other.pump() }
         if pending.isEmpty, running == 0 {
             Self.active.removeAll { $0 === self }
         } else {
