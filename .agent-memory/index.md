@@ -8,6 +8,7 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-11-28 | [download-speed-device-verify](sessions/2026-11-28-download-speed-device-verify.md) | 下载加速真机验证通过 | done |
 | 2026-11-26 | [three-ui-fixes-1126](sessions/2026-11-26-three-ui-fixes-1126.md) | 全屏长按/查看全部直点/换剧倍速复位 | partial |
 | 2026-11-23 | [doc-single-source](sessions/2026-11-23-doc-single-source.md) | 文档收敛：HANDOFF 只留当前状态 | done |
 | 2026-11-23 | [architecture-review-10-items](sessions/2026-11-23-architecture-review-10-items.md) | 架构评审 10 项：集号/账本/索引/手势/底栏/卡片快照（8/10） | partial |
