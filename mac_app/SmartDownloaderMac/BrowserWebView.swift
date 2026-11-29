@@ -22,6 +22,7 @@ struct BrowserWebView: NSViewRepresentable {
         config.userContentController.add(context.coordinator, name: "smartDownloader")
         config.userContentController.add(context.coordinator, name: "adClean")
         config.userContentController.add(context.coordinator, name: "ageGate")
+        config.userContentController.add(context.coordinator, name: "playerGuard")
         config.userContentController.addUserScript(
             WKUserScript(source: Self.bridgeJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         )
@@ -32,6 +33,11 @@ struct BrowserWebView: NSViewRepresentable {
         )
         config.userContentController.addUserScript(
             WKUserScript(source: AgeGateScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        )
+        // 播放页推广浮层：站点把「下载 APP/领 VIP/扫码」等推广层盖在视频上时自动隐藏。
+        // 只在 Mac 壳启用；iOS 侧 AdCleanerScript 不动。
+        config.userContentController.addUserScript(
+            WKUserScript(source: PlayerPopupGuardScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: false)
         )
         context.coordinator.downloads.onStatus = { [weak coordinator = context.coordinator] status in
             DispatchQueue.main.async {
@@ -72,6 +78,7 @@ struct BrowserWebView: NSViewRepresentable {
         nsView.configuration.userContentController.removeScriptMessageHandler(forName: "smartDownloader")
         nsView.configuration.userContentController.removeScriptMessageHandler(forName: "adClean")
         nsView.configuration.userContentController.removeScriptMessageHandler(forName: "ageGate")
+        nsView.configuration.userContentController.removeScriptMessageHandler(forName: "playerGuard")
         coordinator.downloads.onStatus = nil
         coordinator.web = nil
     }
@@ -201,6 +208,10 @@ struct BrowserWebView: NSViewRepresentable {
             }
             if message.name == "ageGate" {
                 print("BROWSER: ageGate \(message.body as? String ?? "?")")
+                return
+            }
+            if message.name == "playerGuard" {
+                print("BROWSER: playerGuard \(message.body as? String ?? "?")")
                 return
             }
             guard message.name == "smartDownloader",

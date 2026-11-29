@@ -11,6 +11,7 @@
 - [x] A4 接入 iOS 广告清理 + 年龄门脚本，页面加载前注入（`ae689f1`）
 - [x] A5 网页 alert / confirm / prompt 一律不弹原生面板（`dbb5acf`）
 - [x] A6 `window.open` / `target=_blank` 与 iOS 一致直接丢弃（`dbb5acf`）
+- [x] A6b 播放页推广浮层（下载 APP / 领 VIP / 扫码）自动隐藏（`PlayerPopupGuardScript`，待真机确认）
 - [ ] A7 真机确认：重装后浏览/播放/下载全程无任何弹窗
 
 ## B. 下载域（约 2–3 天）
