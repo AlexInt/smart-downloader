@@ -119,6 +119,42 @@ struct BrowserWebView: NSViewRepresentable {
         var parent: BrowserWebView?
         let downloads = DownloadService()
 
+        // 与 iOS 一致：不让网页 window.open / target=_blank 另开窗口。
+        func webView(_ webView: WKWebView,
+                     createWebViewWith configuration: WKWebViewConfiguration,
+                     for navigationAction: WKNavigationAction,
+                     windowFeatures: WKWindowFeatures) -> WKWebView? {
+            print("BROWSER: window.open DROPPED url=\(navigationAction.request.url?.absoluteString ?? "nil")")
+            return nil
+        }
+
+        // 用户要求 macOS 不弹窗：网页 alert/confirm/prompt 不再交给 WebKit 原生面板。
+        // 年龄门由 AgeGateScript 自动点 DOM 按钮；广告浮层由 AdCleanerScript 处理。
+        func webView(_ webView: WKWebView,
+                     runJavaScriptAlertPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo,
+                     completionHandler: @escaping () -> Void) {
+            print("BROWSER: JS alert DROPPED \(message.prefix(120))")
+            completionHandler()
+        }
+
+        func webView(_ webView: WKWebView,
+                     runJavaScriptConfirmPanelWithMessage message: String,
+                     initiatedByFrame frame: WKFrameInfo,
+                     completionHandler: @escaping (Bool) -> Void) {
+            print("BROWSER: JS confirm DROPPED \(message.prefix(120))")
+            completionHandler(false)
+        }
+
+        func webView(_ webView: WKWebView,
+                     runJavaScriptTextInputPanelWithPrompt prompt: String,
+                     defaultText: String?,
+                     initiatedByFrame frame: WKFrameInfo,
+                     completionHandler: @escaping (String?) -> Void) {
+            print("BROWSER: JS prompt DROPPED \(prompt.prefix(120))")
+            completionHandler(nil)
+        }
+
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
             if let url = webView.url, url.scheme == "http" || url.scheme == "https" {
                 parent?.address = url.absoluteString
