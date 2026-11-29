@@ -8,6 +8,7 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-11-29 | [mac-swift-download-core](sessions/2026-11-29-mac-swift-download-core.md) | Mac 跨平台 Swift 下载核心落地 | done |
 | 2026-11-28 | [mac-paper-theme](sessions/2026-11-28-mac-paper-theme.md) | macOS UI 主题对齐 iOS 纸本视觉 | done |
 | 2026-11-28 | [mac-swift-shell-step1](sessions/2026-11-28-mac-swift-shell-step1.md) | macOS 原生 Swift 壳第一步落地 | partial |
 | 2026-11-28 | [favorite-copy-ids](sessions/2026-11-28-favorite-copy-ids.md) | 收藏页一键复制剧集 ID | done |
