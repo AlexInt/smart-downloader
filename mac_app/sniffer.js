@@ -74,7 +74,9 @@
     var style = document.createElement('style');
     style.id = 'sd-paper-style';
     style.textContent =
-      '.sd-paper-bar{position:fixed;right:12px;bottom:12px;z-index:2147483647;display:flex;align-items:center;gap:8px;padding:8px 10px;' +
+      // 播放器控制条贴着画面底边，右下角浮层原本 bottom:12 会盖住字幕/弹幕/全屏等按钮；
+      // 上移到 76pt 让整条控制条露出来（浮层自身高约 44pt，顶边落在控制条上方）。
+      '.sd-paper-bar{position:fixed;right:12px;bottom:76px;z-index:2147483647;display:flex;align-items:center;gap:8px;padding:8px 10px;' +
       'background:rgba(242,240,234,.96);color:#1C1E1F;border:1px solid #E4E0D6;border-radius:8px;' +
       'font:13px -apple-system,"Helvetica Neue","PingFang SC",sans-serif;box-shadow:0 1px 4px rgba(28,30,31,.10)}' +
       '.sd-paper-select{max-width:200px;border:1px solid #C2BFB8;border-radius:6px;padding:5px 6px;background:#E7E4DE;color:#1C1E1F;' +
