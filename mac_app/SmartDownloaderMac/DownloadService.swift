@@ -14,12 +14,20 @@ final class DownloadService {
     private var current: [String: Any] = ["state": "idle", "current": 0, "total": 0,
                                           "message": "", "output": ""]
     private var titles: [String: String] = [:]   // id -> title（MP4 命名）
+    private var activeIDs: Set<String> = []      // 排队 + 飞行中的任务 id（取消用）
     private var lastOutput: String = ""
 
     init() {
         queue.onStatus { [weak self] id, snap in
+            self?.trackActive(id: id, snapshot: snap)
             self?.handle(id: id, snapshot: snap)
         }
+    }
+
+    private func trackActive(id: String, snapshot: SDTaskSnapshot) {
+        lock.lock()
+        if snapshot.state.isFinished { activeIDs.remove(id) } else { activeIDs.insert(id) }
+        lock.unlock()
     }
 
     @discardableResult
@@ -92,6 +100,15 @@ final class DownloadService {
         DispatchQueue.main.async { self.onStatus?(next) }
     }
 
-    /// 保留旧接口名以防外部调用；当前无取消按钮，暂不接线。
+    /// 取消当前活跃任务（sniffer 浮层「取消」按钮；B4）
+    func cancelActive() {
+        lock.lock()
+        let active = activeIDs
+        lock.unlock()
+        for id in active { queue.cancel(id: id) }
+        print("MAC_DBG [Download] cancel requested active=\(active.count)")
+    }
+
+    /// 保留旧接口名以防外部调用。
     func cancel(id: String) { queue.cancel(id: id) }
 }

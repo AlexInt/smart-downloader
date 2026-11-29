@@ -189,7 +189,11 @@ public final class SDDownloadEngine: @unchecked Sendable {
         } catch {
             var message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
             if let host = URL(string: task.url)?.host { message += " (\(host))" }
-            emit(.failed(message: message), onStatus: onStatus)
+            if error is SDDownloadError, case SDDownloadError.cancelled = error {
+                onStatus(SDTaskSnapshot(state: .failed(message: "已取消"), current: 0, total: 0))
+            } else {
+                emit(.failed(message: message), onStatus: onStatus)
+            }
         }
     }
 

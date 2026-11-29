@@ -118,7 +118,8 @@ struct BrowserWebView: NSViewRepresentable {
           back: () => call('back', []),
           forward: () => call('forward', []),
           download: (url, title) => call('download', [url, title]),
-          get_status: () => call('get_status', [])
+          get_status: () => call('get_status', []),
+          cancel_download: () => call('cancel_download', [])
         }
       };
       window.__sdStatus = { state: 'idle', current: 0, total: 0, message: '', output: '' };
@@ -252,6 +253,9 @@ struct BrowserWebView: NSViewRepresentable {
                 resolve(id, value: ["ok": downloads.start(url: url, title: title)])
             case "get_status":
                 resolve(id, value: downloads.status())
+            case "cancel_download":
+                downloads.cancelActive()
+                resolve(id, value: true)
             default:
                 resolve(id, value: NSNull())
             }
