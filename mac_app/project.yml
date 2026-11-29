@@ -13,6 +13,8 @@ targets:
     sources:
       - SmartDownloaderMac
       - path: ../iOS/SmartDownloader/Shared/PaperGlyphs.swift
+      - path: ../iOS/SmartDownloader/Browser/AdCleanerScript.swift
+      - path: ../iOS/SmartDownloader/Browser/AgeGateScript.swift
       - path: index.html
         buildPhase: resources
       - path: sniffer.js

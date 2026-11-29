@@ -20,8 +20,18 @@ struct BrowserWebView: NSViewRepresentable {
 
         let config = web.configuration
         config.userContentController.add(context.coordinator, name: "smartDownloader")
+        config.userContentController.add(context.coordinator, name: "adClean")
+        config.userContentController.add(context.coordinator, name: "ageGate")
         config.userContentController.addUserScript(
             WKUserScript(source: Self.bridgeJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        )
+        // 与 iOS 浏览页同一套弹窗治理：广告浮层预隐藏 + 年龄门自动点确认。
+        // 在 documentStart 注入，避免弹窗先闪一帧再被删。
+        config.userContentController.addUserScript(
+            WKUserScript(source: AdCleanerScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
+        )
+        config.userContentController.addUserScript(
+            WKUserScript(source: AgeGateScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         )
         context.coordinator.downloads.onStatus = { [weak coordinator = context.coordinator] status in
             DispatchQueue.main.async {
@@ -60,6 +70,8 @@ struct BrowserWebView: NSViewRepresentable {
 
     static func dismantleNSView(_ nsView: WKWebView, coordinator: Coordinator) {
         nsView.configuration.userContentController.removeScriptMessageHandler(forName: "smartDownloader")
+        nsView.configuration.userContentController.removeScriptMessageHandler(forName: "adClean")
+        nsView.configuration.userContentController.removeScriptMessageHandler(forName: "ageGate")
         coordinator.downloads.onStatus = nil
         coordinator.web = nil
     }
@@ -147,7 +159,16 @@ struct BrowserWebView: NSViewRepresentable {
 
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
-            guard let body = message.body as? [String: Any],
+            if message.name == "adClean" {
+                print("BROWSER: adClean \(message.body as? String ?? "?")")
+                return
+            }
+            if message.name == "ageGate" {
+                print("BROWSER: ageGate \(message.body as? String ?? "?")")
+                return
+            }
+            guard message.name == "smartDownloader",
+                  let body = message.body as? [String: Any],
                   let id = body["id"] as? String,
                   let name = body["name"] as? String else { return }
             let args = body["args"] as? [Any] ?? []

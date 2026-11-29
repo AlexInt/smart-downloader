@@ -224,10 +224,10 @@
         setBtn('下载中 ' + st.current + '/' + st.total + ' (' + pct + '%)', '#0a84ff', '#fff', true);
       } else if (st.state !== lastState) {
         if (st.state === 'done') {
-          alert('✅ 下载完成\n\n已保存到:\n' + st.output);
+          // 原生顶栏已经显示「下载完成」；不再弹 JS alert（与 iOS 一致，用户要求无弹窗）
           updateButton();
         } else if (st.state === 'error') {
-          alert('❌ 下载失败: ' + (st.message || '未知错误'));
+          // 错误详情显示在原生顶栏；这里只恢复按钮，不打断网页
           updateButton();
         }
       }
