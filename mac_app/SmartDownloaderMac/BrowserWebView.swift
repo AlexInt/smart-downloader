@@ -23,6 +23,10 @@ struct BrowserWebView: NSViewRepresentable {
         config.userContentController.add(context.coordinator, name: "adClean")
         config.userContentController.add(context.coordinator, name: "ageGate")
         config.userContentController.add(context.coordinator, name: "playerGuard")
+        config.userContentController.add(context.coordinator, name: "adSkip")
+        config.userContentController.addUserScript(
+            WKUserScript(source: PlayerAdSkipScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+        )
         config.userContentController.addUserScript(
             WKUserScript(source: Self.bridgeJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         )
@@ -79,6 +83,7 @@ struct BrowserWebView: NSViewRepresentable {
         nsView.configuration.userContentController.removeScriptMessageHandler(forName: "adClean")
         nsView.configuration.userContentController.removeScriptMessageHandler(forName: "ageGate")
         nsView.configuration.userContentController.removeScriptMessageHandler(forName: "playerGuard")
+        nsView.configuration.userContentController.removeScriptMessageHandler(forName: "adSkip")
         coordinator.downloads.onStatus = nil
         coordinator.web = nil
     }
@@ -212,6 +217,10 @@ struct BrowserWebView: NSViewRepresentable {
             }
             if message.name == "playerGuard" {
                 print("BROWSER: playerGuard \(message.body as? String ?? "?")")
+                return
+            }
+            if message.name == "adSkip" {
+                print("BROWSER: adSkip \(message.body as? String ?? "?")")
                 return
             }
             guard message.name == "smartDownloader",
