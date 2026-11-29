@@ -4,40 +4,44 @@ import SwiftDownloadCore
 /// Mac 下载桥：iOS 抽出的跨平台 Swift 核心 `SwiftDownloadCore`。
 ///
 /// 状态口径仍与旧 Python 桥一致（`["state": "downloading"|... ]` 字典），
-/// 这样 BrowserWebView / sniffer.js 一行不用改。进度回写切主线程。
-/// 下载完成（本地 HLS 落盘）后再后台导出单文件 MP4；导出失败不打断成功态。
+/// BrowserWebView / sniffer.js 一行不用改。进度回写切主线程。
+/// 下载走 SDDownloadQueue（全局 4 集并行、切片预算 12）；完成后后台导出单文件 MP4。
 final class DownloadService {
     var onStatus: (([String: Any]) -> Void)?
 
-    private let engine = SDDownloadEngine(fetcher: SDURLSessionFetcher())
+    private let queue = SDDownloadQueue(fetcher: SDURLSessionFetcher())
     private let lock = NSLock()
     private var current: [String: Any] = ["state": "idle", "current": 0, "total": 0,
                                           "message": "", "output": ""]
-    private var taskID: String?
-    private var isRunning = false
-    private var currentTitle = ""
+    private var titles: [String: String] = [:]   // id -> title（MP4 命名）
+    private var lastOutput: String = ""
 
+    init() {
+        queue.onStatus { [weak self] id, snap in
+            self?.handle(id: id, snapshot: snap)
+        }
+    }
+
+    @discardableResult
     func start(url: String, title: String) -> Bool {
-        lock.lock()
-        guard !isRunning, !url.isEmpty else { lock.unlock(); return false }
-        isRunning = true
-        let id = UUID().uuidString
-        taskID = id
-        currentTitle = title
-        current = ["state": "downloading", "current": 0, "total": 0, "message": "", "output": ""]
-        let snapshot = current
-        lock.unlock()
-        DispatchQueue.main.async { self.onStatus?(snapshot) }
-
+        guard !url.isEmpty else { return false }
         let task = SDDownloadTask(url: url, title: title)
-        engine.setCancelled(id, false)
-        engine.run(task: task, taskID: id, onStatus: { [weak self] state in
-            self?.apply(state)
-        }, completion: { [weak self] in
-            self?.engine.setCancelled(id, false)
-        })
-        print("MAC_DBG [Download] Swift core start url=\(url) title=\(title)")
+        let ids = queue.enqueue([task])
+        guard let id = ids.first else { return false }
+        lock.lock(); titles[id] = title; lock.unlock()
+        print("MAC_DBG [Download] enqueue url=\(url) title=\(title) id=\(id)")
         return true
+    }
+
+    /// 批量入队（剧集页批量下载用；当前仅嗅探单条，预留）
+    @discardableResult
+    func enqueue(_ items: [(url: String, title: String)]) -> Int {
+        let tasks = items.map { SDDownloadTask(url: $0.url, title: $0.title) }
+        let ids = queue.enqueue(tasks)
+        lock.lock()
+        for (index, id) in ids.enumerated() { titles[id] = items[index].title }
+        lock.unlock()
+        return ids.count
     }
 
     func status() -> [String: Any] {
@@ -45,17 +49,18 @@ final class DownloadService {
         return current
     }
 
-    private func apply(_ snapshot: SDTaskSnapshot) {
+    private func handle(id: String, snapshot: SDTaskSnapshot) {
         switch snapshot.state {
         case .downloading:
             publish(["state": "downloading", "current": snapshot.current, "total": snapshot.total,
-                     "message": "", "output": ""], finished: false)
+                     "message": "", "output": lastOutput], finished: false)
         case .done:
-            // HLS 已落盘；先把「下载完成」发出去，再后台导出 MP4，
-            // 导出结果通过第二次 done 事件刷新 output（UI 只认 state，不会重复弹提示）。
+            let playlist = snapshot.outputURL?.path ?? ""
+            lastOutput = playlist
             publish(["state": "done", "current": snapshot.current, "total": snapshot.total,
-                     "message": "", "output": snapshot.outputURL?.path ?? ""], finished: true)
-            exportMP4(playlist: snapshot.outputURL, title: currentTitle,
+                     "message": "", "output": playlist], finished: true)
+            lock.lock(); let title = titles[id] ?? "download"; lock.unlock()
+            exportMP4(playlist: snapshot.outputURL, title: title,
                       current: snapshot.current, total: snapshot.total)
         case .failed(let message):
             publish(["state": "error", "current": 0, "total": 0,
@@ -83,19 +88,10 @@ final class DownloadService {
     private func publish(_ next: [String: Any], finished: Bool) {
         lock.lock()
         current = next
-        if finished {
-            isRunning = false
-            taskID = nil
-        }
         lock.unlock()
         DispatchQueue.main.async { self.onStatus?(next) }
     }
 
     /// 保留旧接口名以防外部调用；当前无取消按钮，暂不接线。
-    func cancel() {
-        lock.lock()
-        let id = taskID
-        lock.unlock()
-        if let id { engine.setCancelled(id, true) }
-    }
+    func cancel(id: String) { queue.cancel(id: id) }
 }
