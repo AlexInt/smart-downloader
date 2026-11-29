@@ -85,15 +85,35 @@ enum PlayerPopupGuardScript {
         }
         return false;
       }
-      function hide(el, why) {
+      // 站点每次切集/换片源都可能重建整个播放器 DOM（连带把推广层重新插回来），
+      // 所以已隐藏的元素要记住：重插后立刻再压下去，绝不给它露出的机会。
+      var pinned = [];
+      function suppress(el, why) {
         try {
+          if (pinned.indexOf(el) < 0) pinned.push(el);
+          el.setAttribute('data-sd-promo', '1');
           el.style.setProperty('display', 'none', 'important');
           el.style.setProperty('visibility', 'hidden', 'important');
           el.style.setProperty('pointer-events', 'none', 'important');
           say('hidden ' + sig(el) + ' via ' + why);
         } catch (e) {}
       }
+      function repinAll() {
+        for (var i = pinned.length - 1; i >= 0; i--) {
+          var el = pinned[i];
+          if (!el || !el.isConnected || !el.parentNode) {
+            pinned.splice(i, 1);
+            continue;
+          }
+          try {
+            el.style.setProperty('display', 'none', 'important');
+            el.style.setProperty('visibility', 'hidden', 'important');
+            el.style.setProperty('pointer-events', 'none', 'important');
+          } catch (e) {}
+        }
+      }
       function sweep() {
+        repinAll();
         if (!isPlayerPage()) return;
         var list = [], seen = [];
         function add(el) {
@@ -113,11 +133,15 @@ enum PlayerPopupGuardScript {
         }
         for (var i = 0; i < list.length; i++) {
           var el = list[i];
+          if (el.getAttribute && el.getAttribute('data-sd-promo') === '1') {
+            suppress(el, 'repin');
+            continue;
+          }
           if (!visible(el) || !isLargeOverlay(el)) continue;
           if (protectedByPlayer(el)) continue;
           var t = promoText(el);
-          if (t) { hide(el, 'text=' + t.slice(0, 40)); continue; }
-          if (promoImage(el)) hide(el, 'promoImage');
+          if (t) { suppress(el, 'text=' + t.slice(0, 40)); continue; }
+          if (promoImage(el)) suppress(el, 'promoImage');
         }
       }
 
@@ -126,7 +150,9 @@ enum PlayerPopupGuardScript {
         if (started) return;
         started = true;
         sweep();
-        setInterval(sweep, 1200);
+        // 切集/换源时推广层可能晚于 MutationObserver 一帧插入，200ms 再补一刀。
+        setInterval(sweep, 200);
+        setInterval(repinAll, 60);
         try {
           new MutationObserver(function () { sweep(); })
             .observe(document.documentElement, { childList: true, subtree: true });
