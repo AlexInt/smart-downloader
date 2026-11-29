@@ -12,7 +12,7 @@
 - [x] A5 网页 alert / confirm / prompt 一律不弹原生面板（`dbb5acf`）
 - [x] A6 `window.open` / `target=_blank` 与 iOS 一致直接丢弃（`dbb5acf`）
 - [x] A6b 播放页推广浮层（下载 APP / 领 VIP / 扫码）自动隐藏（`PlayerPopupGuardScript`，待真机确认）
-- [x] A6c 正片前贴片广告：自动点站点「跳过广告」按钮（`PlayerAdSkipScript`，待真机确认）
+- [x] A6c 正片前贴片广告：自动点「跳过广告」按钮 / 隐藏「广告 N 秒后自动关闭」广告条（`PlayerAdSkipScript`，待真机确认）
 - [x] A6d 下载浮层可拖动（左侧把手，位置存 localStorage）
 - [ ] A7 真机确认：重装后浏览/播放/下载全程无任何弹窗
 
