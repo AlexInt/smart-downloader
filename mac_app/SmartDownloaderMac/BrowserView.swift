@@ -19,6 +19,7 @@ struct BrowserView: View {
     @Binding var canGoBack: Bool
     @Binding var canGoForward: Bool
     @Binding var statusText: String
+    var onShowDownloads: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
@@ -77,6 +78,24 @@ struct BrowserView: View {
                         .lineLimit(1)
                         .frame(maxWidth: 220, alignment: .trailing)
                 }
+
+                Button(action: onShowDownloads) {
+                    Text("已下载")
+                        .font(PaperFont.cn(12))
+                        .foregroundStyle(PaperColor.paperInk)
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(PaperColor.paperField)
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 6)
+                                        .stroke(PaperColor.paperFieldLine.opacity(0.8), lineWidth: 1)
+                                )
+                        )
+                }
+                .buttonStyle(.plain)
+                .help("已下载列表")
             }
             .padding(.horizontal, 22)
             .frame(height: 52)
