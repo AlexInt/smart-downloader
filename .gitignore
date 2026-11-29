@@ -38,6 +38,10 @@ mac_app/SmartDownloaderMac.xcodeproj/
 # iOS App 构建产物
 iOS/build/
 
+# SwiftPM 构建产物与冒烟二进制
+SwiftDownloadCore/.build/
+SwiftDownloadCore/smoke/sdcoretest
+
 # Xcode 用户数据
 xcuserdata/
 *.xcuserstate

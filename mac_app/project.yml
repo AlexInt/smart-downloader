@@ -1,4 +1,7 @@
 name: SmartDownloaderMac
+packages:
+  SwiftDownloadCore:
+    path: ../SwiftDownloadCore
 options:
   bundleIdPrefix: com.firefish
   deploymentTarget:
@@ -32,3 +35,6 @@ targets:
       CODE_SIGN_STYLE: Automatic
       ENABLE_HARDENED_RUNTIME: NO
       ENABLE_APP_SANDBOX: NO
+    dependencies:
+      - package: SwiftDownloadCore
+        product: SwiftDownloadCore
