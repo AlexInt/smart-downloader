@@ -24,6 +24,7 @@ struct SmartDownloaderMacApp: App {
                 DownloadsPanel()
                     .frame(minWidth: 340, minHeight: 420)
             }
+            .onAppear { DownloadPreferences.cleanOnLaunch() }
         }
         .defaultSize(width: 1100, height: 720)
     }
