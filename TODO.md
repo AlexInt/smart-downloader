@@ -19,7 +19,7 @@
 ## B. 下载域（约 2–3 天）
 
 - [x] B1 把 iOS `Downloads/Downloader.swift` 抽成跨平台 Swift 核心（`SwiftDownloadCore`，4 单测 + Apple 测试流端到端 PASS；Mac App 已接入，iOS 暂不切换）
-- [ ] B2 macOS 输出 MP4 适配器（替代 ffmpeg 重封装或保留 ffmpeg 调用）
+- [x] B2 macOS 输出 MP4 适配器（`SDMP4Exporter`，ffmpeg 无损重封装；下载完成后自动导出单文件 MP4，失败保留 HLS；冒烟 181 片 → 58MB MP4 PASS）
 - [ ] B3 下载队列：多任务、全局 4 集并行、切片预算 12（与 iOS 同口径）
 - [ ] B4 取消 / 重试 / 失败原因
 - [ ] B5 已下载列表（扫描库、同集去重、删除）

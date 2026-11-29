@@ -36,12 +36,23 @@ if let status = engine.downloadStatus(taskID: "smoke") {
     }
 }
 print("RESULT: \(finalState)")
+var allPass = false
 if let out = finalOutput {
     let ok = fm.fileExists(atPath: out.path)
     let count = (try? fm.contentsOfDirectory(at: out.deletingLastPathComponent(),
                                              includingPropertiesForKeys: nil))?.count ?? 0
-    print("OUTPUT: \(out.path) exists=\(ok) files=\(count)")
-    print(ok && count > 1 ? "PASS" : "FAIL")
-} else {
-    print("FAIL")
+    print("HLS: \(out.path) exists=\(ok) files=\(count)")
+    allPass = ok && count > 1
+    // B2: 把本地 HLS 导出成单文件 MP4（ffmpeg 无损重封装）
+    do {
+        let mp4 = try SDMP4Exporter.export(playlist: out, preferredName: "smoke")
+        let size = (try? mp4.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+        let readable = (try? mp4.checkResourceIsReachable()) ?? false
+        print("MP4: \(mp4.path) bytes=\(size) readable=\(readable)")
+        allPass = allPass && readable && size > 0
+    } catch {
+        print("MP4 export FAILED: \(error.localizedDescription)")
+        allPass = false
+    }
 }
+print(allPass ? "PASS" : "FAIL")
