@@ -37,8 +37,11 @@ enum PlayerAdSkipScript {
         return '<' + String(el.tagName).toLowerCase() + id + cls + '>' + (t ? '"' + t + '"' : '');
       }
 
-      var SKIP = /跳过广告|跳过片头|跳过片尾|跳过 opening|skip\s*ad|skip\s*intro|^跳过$|^skip$/i;
+      // 站点的跳过按钮常带倒计时（「广告 15s 后自动关闭」「跳过广告 5」），
+      // 倒计时期间点了无效——必须耐心等到可点，绝不能点几次就放弃。
+      var SKIP = /跳过广告|跳过片头|跳过片尾|跳过 opening|skip\s*ad|skip\s*intro|^跳过$|^skip$|秒后.{0,4}关闭|秒后.{0,4}自动|倒计时|关闭广告/i;
       var NEG = /不跳过|不可跳过|会员跳过|vip.*跳过|开通.*跳过/i;
+      var MAX_TRIES = 240;   // 每 500ms 一次 = 最多等 2 分钟
 
       function shown(el) {
         try {
@@ -94,11 +97,13 @@ enum PlayerAdSkipScript {
         }
         if (!target) return;
         if (state.last === target) {
-          if (state.tries >= 20) {
+          if (state.tries >= MAX_TRIES) {
             state.gave = true;
             say('gaveUp tries=' + state.tries + ' ' + sig(target));
             return;
           }
+          // 倒计时未完时按钮可能点了没反应：每 3 次打一条日志即可，别刷屏。
+          if (state.tries % 3 !== 1) return;
         } else {
           state.last = target;
           state.tries = 0;
