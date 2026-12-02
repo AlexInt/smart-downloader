@@ -4,10 +4,21 @@
 > 新建记忆：`$HOME/.agents/skills/agent-memory/scripts/new.sh <slug>`（自动生成骨架并插入本表）。
 
 
+## 2026-12
+
+| 日期 | 记忆 | 主题 | 状态 |
+| --- | --- | --- | --- |
+| 2026-12-02 | [landscape-player-fixes](sessions/2026-12-02-landscape-player-fixes.md) | 横屏播放器三处缺陷：收起残留细线 / 更多浮层压锁定钮 / 亮度音量随帧率加倍 | done |
+| 2026-12-01 | [mac-drama-detail-c3](sessions/2026-12-01-mac-drama-detail-c3.md) | Mac 原生剧集页 C3 | done |
+
 ## 2026-11
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-11-30 | [mac-app-icon](sessions/2026-11-30-mac-app-icon.md) | Mac App 图标补齐 | done |
+| 2026-11-30 | [mac-docs-consistency](sessions/2026-11-30-mac-docs-consistency.md) | Mac C1/C2 文档收口 | done |
+| 2026-11-30 | [mac-data-and-site-api](sessions/2026-11-30-mac-data-and-site-api.md) | macOS 数据层 C1 与站点接口 C2 | done |
+| 2026-11-29 | [mac-download-domain-b2-b7](sessions/2026-11-29-mac-download-domain-b2-b7.md) | macOS 下载域 B2–B7 收尾 | done |
 | 2026-11-29 | [mac-swift-download-core](sessions/2026-11-29-mac-swift-download-core.md) | Mac 跨平台 Swift 下载核心落地 | done |
 | 2026-11-28 | [mac-paper-theme](sessions/2026-11-28-mac-paper-theme.md) | macOS UI 主题对齐 iOS 纸本视觉 | done |
 | 2026-11-28 | [mac-swift-shell-step1](sessions/2026-11-28-mac-swift-shell-step1.md) | macOS 原生 Swift 壳第一步落地 | partial |
