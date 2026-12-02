@@ -132,3 +132,15 @@
 - **未下载小箭头只由 `EpisodePanelItem.showsTodoArrow` 决定**（`!isDownloaded && playable && phase == .idle`）：下载中/失败已有进度环/失败环，不叠箭头；竖屏弹层与全屏抽屉共用这一条（此前两处条件不同，已经分叉）。
 - **当前集描边不透明度只有一个值**：`EpisodePanelItem.currentStrokeAlpha = 1.0`。抽屉曾用 0.5，与竖屏弹层不一致——改样式先改这个常量，不要在两套 UI 里各写 alpha。
 
+
+## 全屏控件显隐（2026-12-02 用户实报后定稿）
+
+- **拖动一律不呼出控件**（承重规则）：`PlayerFullscreenControlsView.isChromeVisible == userVisible`，**不含** `playback.isScrubbing`。旧写法 `userVisible || playback.isScrubbing` 让每次 seekPan（含亮度/音量纵滑）都走 `updateVisibility(visible: true)`：0.3s 淡入 + 抬手 800ms linger + 0.3s 淡出，手感就是「一滑控件闪一下」（用户原话「每次滑动的时候操控界面的 UI 突然出现又消失」）。**拖动的视觉反馈只有两处**：拖动预览气泡（时间 + 缩略图）与清屏模式下的 2pt 细进度线；不要再把整套 HUD 挂到 `isScrubbing` 上。
+- **拖动只延后收起、不主动呼出**：`holdAutoHideIfVisible()`（seekPan `.began`/`.ended` 调）在控件**已显示**时重排 5s 收起计时，收起态下直接 return（日志 `holdAutoHide SKIP reason=chromeHidden`）。
+- **收起后允许留在屏幕上的东西**：`playPauseButton`（`alpha = locked || !visible ? 0 : 1` 是它唯一的写入点）、`adjustPill`（亮度/音量胶囊）、`previewBubble` + 缩略图。这三个不是残留，审计日志里出现属正常。
+- **取证工具（DEBUG 专用，排「控件闪/残影/画面异常」类问题直接开）**：
+  - `Infra/DebugLogMirror.swift`：DEBUG 默认把 `print` 镜像到 `Documents/player-dbg.log`（`-noDbgLog` 关），真机不用挂 Xcode 也能事后取证；
+  - `[CHECK] hidden leftover …`：收起态 0.45s 后一行列出「此刻屏幕上还看得见哪些控件」（名字 + 屏幕坐标 + 父链乘算的实测 alpha，含 `presentation()` 值）；
+  - `hiddenWatch`：收起期间 0.4s 巡检，**只在结果变化时**打一行，适合挂机复现偶发残影；
+  - `Infra/DebugFrameRing.swift`：进全屏每 0.5s `window.layer.render(in:)` 抓一帧（AVPlayerLayer 内容不进图，只剩 UI 墨迹），环形 12 张 `Documents/frame-ring/ring_NN.jpg`；中心「两条竖线 + 其余空」判据命中时另存 `anomaly_<ts>.jpg` 并附 chrome/scrub/视频层几何。`-frameRingProbe` 进全屏 2s 强制打一条上下文行，用来验证接线；`-noFrameRing` 关；
+  - `[Container] videoFrame degenerate`：视频层被挤成细条时打（`< 40pt`），对应「画面只剩两条竖线」的另一种成因。
