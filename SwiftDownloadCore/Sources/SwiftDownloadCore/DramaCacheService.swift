@@ -1,0 +1,403 @@
+import Foundation
+import SQLite3
+
+// MARK: - C1 剧集元数据缓存（Service，磁盘是下载态唯一账本，这里只存镜像）
+
+/// 按 (site, drama_id) 存剧与集；详情接口整包写 `api_detail`，不挑字段。
+/// 连接按次开关、迁移统一走 `SDDramaDatabase.open()`（AGENTS 第 5/7 条）。
+public enum SDDramaCache {
+
+    public static func load(site: String, dramaID: String, dbURL: URL? = nil) -> SDCachedDrama? {
+        guard let db = openDB(dbURL) else { return nil }
+        defer { sqlite3_close(db) }
+        return load(site: site, dramaID: dramaID, db: db)
+    }
+
+    private static func load(site: String, dramaID: String, db: OpaquePointer?) -> SDCachedDrama? {
+        var stmt: OpaquePointer?
+        let sql = """
+        SELECT name, update_status, cover, intro, tags, episode_count,
+               api_detail, detail_fetched_at, fetched_at, page_meta
+        FROM drama_cache WHERE site=? AND drama_id=?;
+        """
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            SDDramaDatabase.fail(db, "cache load info prepare")
+            return nil
+        }
+        SDBind.text(stmt, 1, site)
+        SDBind.text(stmt, 2, dramaID)
+        guard sqlite3_step(stmt) == SQLITE_ROW else {
+            sqlite3_finalize(stmt)
+            return nil
+        }
+        var entry = SDCachedDrama(
+            name: SDBind.columnText(stmt, 0),
+            updateStatus: SDBind.columnText(stmt, 1),
+            cover: SDBind.columnText(stmt, 2),
+            intro: SDBind.columnText(stmt, 3),
+            tags: SDBind.columnText(stmt, 4),
+            episodeCount: SDBind.columnInt(stmt, 5),
+            apiDetail: SDBind.columnText(stmt, 6),
+            detailFetchedAt: SDBind.columnText(stmt, 7),
+            fetchedAt: SDBind.columnText(stmt, 8),
+            pageMeta: SDBind.columnText(stmt, 9))
+        sqlite3_finalize(stmt)
+        entry.episodes = episodes(site: site, dramaID: dramaID, db: db)
+        return entry
+    }
+
+    /// 一次连接读多部剧（我的/追更列表装配，避免逐条开关连接）。
+    public static func rows(for keys: [(site: String, dramaID: String)], dbURL: URL? = nil)
+        -> [String: SDCachedDrama] {
+        guard !keys.isEmpty, let db = openDB(dbURL) else { return [:] }
+        defer { sqlite3_close(db) }
+        var result: [String: SDCachedDrama] = [:]
+        for key in keys {
+            let id = "\(key.site)#\(key.dramaID)"
+            guard result[id] == nil else { continue }
+            if let entry = load(site: key.site, dramaID: key.dramaID, db: db) {
+                result[id] = entry
+            }
+        }
+        return result
+    }
+
+    /// 按剧名（落盘目录名）反查身份：先精确、再按下载目录的安全化规则容错。
+    public static func seriesIdentity(forSeriesName name: String, dbURL: URL? = nil) -> SDSeriesIdentity? {
+        guard let db = openDB(dbURL) else { return nil }
+        defer { sqlite3_close(db) }
+        var stmt: OpaquePointer?
+        let sql = "SELECT site, drama_id, name FROM drama_cache ORDER BY fetched_at DESC;"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            SDDramaDatabase.fail(db, "series identity prepare")
+            return nil
+        }
+        let normalized = SDDownloadEngine.sanitizeTitle(name) ?? name
+        var exact: (String, String)?
+        var tolerant: (String, String)?
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let site = SDBind.columnText(stmt, 0) ?? ""
+            let dramaID = SDBind.columnText(stmt, 1) ?? ""
+            let cached = SDBind.columnText(stmt, 2) ?? ""
+            if cached == name, exact == nil { exact = (site, dramaID) }
+            if (SDDownloadEngine.sanitizeTitle(cached) ?? cached) == normalized, tolerant == nil {
+                tolerant = (site, dramaID)
+            }
+        }
+        sqlite3_finalize(stmt)
+        let resolved = exact ?? tolerant
+        guard let resolved else { return nil }
+        var ids: [Int: Int] = [:]
+        stmt = nil
+        guard sqlite3_prepare_v2(db, "SELECT episode_id, sort FROM drama_episodes WHERE site=? AND drama_id=?;",
+                                 -1, &stmt, nil) == SQLITE_OK else { return nil }
+        SDBind.text(stmt, 1, resolved.0)
+        SDBind.text(stmt, 2, resolved.1)
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let sort = SDBind.columnInt(stmt, 1) ?? 0
+            if sort > 0 { ids[sort] = SDBind.columnInt(stmt, 0) ?? 0 }
+        }
+        sqlite3_finalize(stmt)
+        return SDSeriesIdentity(site: resolved.0, dramaID: resolved.1, episodeIDsBySort: ids)
+    }
+
+    /// 全剧总集数：取详情声明与已缓存最大集号的较大者；从未抓过则 nil（不编数）。
+    public static func episodeTotal(site: String, dramaID: String, dbURL: URL? = nil) -> Int? {
+        guard let db = openDB(dbURL) else { return nil }
+        defer { sqlite3_close(db) }
+        var declared = 0
+        var stmt: OpaquePointer?
+        if sqlite3_prepare_v2(db, "SELECT episode_count FROM drama_cache WHERE site=? AND drama_id=?;",
+                              -1, &stmt, nil) == SQLITE_OK {
+            SDBind.text(stmt, 1, site)
+            SDBind.text(stmt, 2, dramaID)
+            if sqlite3_step(stmt) == SQLITE_ROW { declared = SDBind.columnInt(stmt, 0) ?? 0 }
+            sqlite3_finalize(stmt)
+        }
+        let maxSort = episodes(site: site, dramaID: dramaID, db: db).map(\.sort).max() ?? 0
+        let total = max(declared, maxSort)
+        return total > 0 ? total : nil
+    }
+
+    /// 详情接口整包落库（AGENTS 第 8 条）：原文进 api_detail，常用字段提升为列，
+    /// 每集元数据进 drama_episodes，推荐列表整份替换；所有写入共用一次连接。
+    public static func saveDetail(site: String, dramaID: String, rawJSON: String,
+                                  fields: [String: Any], episodes: [SDDetailEpisode],
+                                  related: [SDRecommendation], dbURL: URL? = nil) {
+        guard let db = openDB(dbURL) else { return }
+        defer { sqlite3_close(db) }
+        let now = ISO8601DateFormatter().string(from: Date())
+        var names = ["site", "drama_id", "api_detail", "detail_fetched_at"]
+        var values: [Any?] = [site, dramaID, rawJSON, now]
+        func add(_ name: String, _ value: Any?) {
+            names.append(name)
+            values.append(value)
+        }
+        func text(_ name: String) { add(name, fields[name] as? String) }
+        func int(_ name: String) { add(name, fields[name] as? Int) }
+        func double(_ name: String) { add(name, fields[name] as? Double) }
+        func bool(_ name: String) { add(name, SDDramaSession.isTrue(fields[name]) ? 1 : 0) }
+        func json(_ name: String) {
+            guard let object = fields[name],
+                  let data = try? JSONSerialization.data(withJSONObject: object) else {
+                add(name, nil)
+                return
+            }
+            add(name, String(data: data, encoding: .utf8))
+        }
+
+        text("api_title")
+        double("score")
+        text("cover")
+        text("social_cover")
+        text("intro")
+        json("actor_list")
+        int("original")
+        int("serialize_status")
+        text("serialize_status_text")
+        int("episode_count")
+        int("play_count")
+        text("play_count_text")
+        int("like_count")
+        int("chase_count")
+        int("comment_count")
+        int("collect_count")
+        int("current_episode_id")
+        int("continue_episode_id")
+        int("play_duration")
+        text("resolution")
+        int("video_width")
+        int("video_height")
+        text("video_orientation")
+        bool("is_collected")
+        bool("is_chased")
+        text("content_access_type")
+        int("coin_price")
+        text("share_url")
+        text("share_title")
+        text("share_cover")
+        bool("show_hot_badge")
+        bool("show_new")
+        bool("show_completed")
+        bool("show_hot")
+        json("access")
+        json("urge")
+
+        // 列名统一映射：access/urge JSON 落到 access_json/urge_json，intro 落到 intro。
+        for index in names.indices where names[index] == "access" { names[index] = "access_json" }
+        for index in names.indices where names[index] == "urge" { names[index] = "urge_json" }
+        let placeholders = Array(repeating: "?", count: names.count).joined(separator: ",")
+        let updates = names.dropFirst(4).map { "\($0)=excluded.\($0)" }.joined(separator: ",")
+        SDDramaDatabase.execWrite(db, """
+        INSERT INTO drama_cache (\(names.joined(separator: ","))) VALUES (\(placeholders))
+        ON CONFLICT(site, drama_id) DO UPDATE SET \(updates)
+        """, what: "saveDetail \(dramaID)") { stmt in
+            for (index, value) in values.enumerated() {
+                let position = Int32(index + 1)
+                if let number = value as? Int { SDBind.int(stmt, position, number) }
+                else if let number = value as? Double { SDBind.double(stmt, position, number) }
+                else { SDBind.text(stmt, position, value as? String) }
+            }
+        }
+
+        let accessDump = episodes.prefix(14).map {
+            "s\($0.sort)=state:\($0.accessState ?? "nil"),can:\($0.canPlay.map { $0 ? "1" : "0" } ?? "?")"
+        }.joined(separator: " ")
+        print("MAC_DBG [CHECK] saveDetail \(site)#\(dramaID) access [\(accessDump)]")
+        for episode in episodes {
+            SDDramaDatabase.execWrite(db, """
+            INSERT INTO drama_episodes (
+              site, drama_id, episode_id, sort, title, duration, resolution, is_new,
+              access_state, can_play, content_type, is_trial, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(site, drama_id, episode_id) DO UPDATE SET
+              sort=excluded.sort, title=excluded.title, duration=excluded.duration,
+              resolution=excluded.resolution, is_new=excluded.is_new,
+              access_state=excluded.access_state, can_play=excluded.can_play,
+              content_type=excluded.content_type, is_trial=excluded.is_trial,
+              updated_at=excluded.updated_at
+            """, what: "saveDetail episode \(episode.id)") { stmt in
+                SDBind.text(stmt, 1, site)
+                SDBind.text(stmt, 2, dramaID)
+                SDBind.int(stmt, 3, episode.id)
+                SDBind.int(stmt, 4, episode.sort)
+                SDBind.text(stmt, 5, episode.title)
+                SDBind.int(stmt, 6, episode.duration)
+                SDBind.text(stmt, 7, episode.resolution)
+                SDBind.int(stmt, 8, episode.isNew ? 1 : 0)
+                SDBind.text(stmt, 9, episode.accessState)
+                if let canPlay = episode.canPlay { SDBind.int(stmt, 10, canPlay ? 1 : 0) } else {
+                    sqlite3_bind_null(stmt, 10)
+                }
+                SDBind.text(stmt, 11, episode.contentType)
+                SDBind.int(stmt, 12, episode.isTrial ? 1 : 0)
+                SDBind.text(stmt, 13, now)
+            }
+        }
+
+        SDDramaDatabase.execWrite(db, "DELETE FROM drama_related WHERE site=? AND drama_id=?;",
+                                  what: "saveDetail related clear") { stmt in
+            SDBind.text(stmt, 1, site)
+            SDBind.text(stmt, 2, dramaID)
+        }
+        for (index, item) in related.enumerated() where item.videoID != nil {
+            SDDramaDatabase.execWrite(db, """
+            INSERT INTO drama_related (
+              site, drama_id, related_video_id, title, cover, tags, play_count,
+              play_count_text, serialize_status_text, content_access_type, position, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(site, drama_id, related_video_id) DO UPDATE SET
+              title=excluded.title, cover=excluded.cover, tags=excluded.tags,
+              play_count=excluded.play_count, play_count_text=excluded.play_count_text,
+              serialize_status_text=excluded.serialize_status_text,
+              content_access_type=excluded.content_access_type,
+              position=excluded.position, updated_at=excluded.updated_at
+            """, what: "saveDetail related \(index)") { stmt in
+                SDBind.text(stmt, 1, site)
+                SDBind.text(stmt, 2, dramaID)
+                SDBind.int(stmt, 3, item.videoID)
+                SDBind.text(stmt, 4, item.title)
+                SDBind.text(stmt, 5, item.cover)
+                SDBind.text(stmt, 6, item.tags)
+                SDBind.int(stmt, 7, item.playCount)
+                SDBind.text(stmt, 8, item.playCountText)
+                SDBind.text(stmt, 9, item.serializeStatusText)
+                SDBind.text(stmt, 10, item.contentAccessType)
+                SDBind.int(stmt, 11, index)
+                SDBind.text(stmt, 12, now)
+            }
+        }
+    }
+
+    /// 保存详情整包：drama_cache 一行 + drama_episodes 按集号 upsert（已下载标记保留）。
+    /// `apiDetail` 为接口原始响应字符串；`episodes` 已由站点层过滤/排好序。
+    public static func saveInfo(site: String, dramaID: String, name: String?,
+                                updateStatus: String?, cover: String?, intro: String?,
+                                tags: String?, episodeCount: Int?, apiDetail: String?,
+                                pageMeta: String?, episodes: [SDCachedEpisode],
+                                dbURL: URL? = nil) {
+        guard let db = openDB(dbURL) else { return }
+        defer { sqlite3_close(db) }
+        let now = ISO8601DateFormatter().string(from: Date())
+        SDDramaDatabase.execWrite(db, """
+        INSERT INTO drama_cache (
+          site, drama_id, name, update_status, cover, intro, tags, episode_count,
+          api_detail, detail_fetched_at, fetched_at, page_meta
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+        ON CONFLICT(site, drama_id) DO UPDATE SET
+          name=excluded.name, update_status=excluded.update_status,
+          cover=excluded.cover, intro=excluded.intro, tags=excluded.tags,
+          episode_count=excluded.episode_count, api_detail=excluded.api_detail,
+          detail_fetched_at=excluded.detail_fetched_at, fetched_at=excluded.fetched_at,
+          page_meta=excluded.page_meta
+        """, what: "cache saveInfo \(site)#\(dramaID)") { stmt in
+            SDBind.text(stmt, 1, site)
+            SDBind.text(stmt, 2, dramaID)
+            SDBind.text(stmt, 3, name)
+            SDBind.text(stmt, 4, updateStatus)
+            SDBind.text(stmt, 5, cover)
+            SDBind.text(stmt, 6, intro)
+            SDBind.text(stmt, 7, tags)
+            SDBind.int(stmt, 8, episodeCount)
+            SDBind.text(stmt, 9, apiDetail)
+            SDBind.text(stmt, 10, now)
+            SDBind.text(stmt, 11, now)
+            SDBind.text(stmt, 12, pageMeta)
+        }
+        for episode in episodes {
+            SDDramaDatabase.execWrite(db, """
+            INSERT INTO drama_episodes (
+              site, drama_id, episode_id, sort, playable, can_play, updated_at
+            ) VALUES (?,?,?,?,?,?,?)
+            ON CONFLICT(site, drama_id, episode_id) DO UPDATE SET
+              sort=excluded.sort, playable=excluded.playable, can_play=excluded.can_play,
+              updated_at=excluded.updated_at
+            """, what: "cache save episode \(episode.id)") { stmt in
+                SDBind.text(stmt, 1, site)
+                SDBind.text(stmt, 2, dramaID)
+                SDBind.int(stmt, 3, episode.id)
+                SDBind.int(stmt, 4, episode.sort)
+                SDBind.int(stmt, 5, episode.playable ? 1 : 0)
+                if let canPlay = episode.canPlay { SDBind.int(stmt, 6, canPlay ? 1 : 0) } else {
+                    sqlite3_bind_null(stmt, 6)
+                }
+                SDBind.text(stmt, 7, now)
+            }
+        }
+    }
+
+    /// 下载完成写镜像：磁盘才是权威，这里只记 folder + downloaded=1。
+    public static func markDownloaded(site: String, dramaID: String, episodeID: Int,
+                                      folder: String, dbURL: URL? = nil) {
+        guard let db = openDB(dbURL) else { return }
+        defer { sqlite3_close(db) }
+        SDDramaDatabase.execWrite(db, """
+        UPDATE drama_episodes SET downloaded=1, folder=?, updated_at=?
+        WHERE site=? AND drama_id=? AND episode_id=?;
+        """, what: "cache markDownloaded \(episodeID)") { stmt in
+            SDBind.text(stmt, 1, folder)
+            SDBind.text(stmt, 2, ISO8601DateFormatter().string(from: Date()))
+            SDBind.text(stmt, 3, site)
+            SDBind.text(stmt, 4, dramaID)
+            SDBind.int(stmt, 5, episodeID)
+        }
+    }
+
+    /// 用磁盘索引对账下载镜像：旧目录删掉后库里的 downloaded 不能是真。
+    public static func reconcileDownloaded(site: String, dramaID: String,
+                                           foldersByEpisodeID: [Int: String], dbURL: URL? = nil) {
+        guard let db = openDB(dbURL) else { return }
+        defer { sqlite3_close(db) }
+        let now = ISO8601DateFormatter().string(from: Date())
+        SDDramaDatabase.execWrite(db, """
+        UPDATE drama_episodes SET downloaded=0, folder=NULL, updated_at=?
+        WHERE site=? AND drama_id=?;
+        """, what: "cache reconcile reset") { stmt in
+            SDBind.text(stmt, 1, now)
+            SDBind.text(stmt, 2, site)
+            SDBind.text(stmt, 3, dramaID)
+        }
+        for (episodeID, folder) in foldersByEpisodeID {
+            SDDramaDatabase.execWrite(db, """
+            UPDATE drama_episodes SET downloaded=1, folder=?, updated_at=?
+            WHERE site=? AND drama_id=? AND episode_id=?;
+            """, what: "cache reconcile \(episodeID)") { stmt in
+                SDBind.text(stmt, 1, folder)
+                SDBind.text(stmt, 2, now)
+                SDBind.text(stmt, 3, site)
+                SDBind.text(stmt, 4, dramaID)
+                SDBind.int(stmt, 5, episodeID)
+            }
+        }
+    }
+
+    private static func openDB(_ override: URL?) -> OpaquePointer? {
+        if let override { return SDDramaDatabase.open(dbURL: override) }
+        return SDDramaDatabase.open()
+    }
+
+    private static func episodes(site: String, dramaID: String, db: OpaquePointer?) -> [SDCachedEpisode] {
+        var stmt: OpaquePointer?
+        let sql = """
+        SELECT episode_id, sort, playable, COALESCE(can_play, playable), downloaded, folder
+        FROM drama_episodes WHERE site=? AND drama_id=? ORDER BY sort;
+        """
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        SDBind.text(stmt, 1, site)
+        SDBind.text(stmt, 2, dramaID)
+        var result: [SDCachedEpisode] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let id = SDBind.columnInt(stmt, 0) ?? 0
+            let sort = SDBind.columnInt(stmt, 1) ?? 0
+            guard id > 0, sort > 0 else { continue }
+            result.append(SDCachedEpisode(
+                id: id, sort: sort,
+                playable: (SDBind.columnInt(stmt, 2) ?? 0) != 0,
+                canPlay: (SDBind.columnInt(stmt, 3) ?? 0) != 0,
+                downloaded: (SDBind.columnInt(stmt, 4) ?? 0) != 0,
+                folder: SDBind.columnText(stmt, 5)))
+        }
+        sqlite3_finalize(stmt)
+        return result
+    }
+}

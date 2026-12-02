@@ -1,7 +1,7 @@
 # SwiftDownloadCore
 
-跨平台下载核心（macOS / iOS），从 iOS `Downloads/Downloader.swift` 抽出平台无关部分。
-**纯 Foundation + CommonCrypto**，不依赖 Combine / SwiftUI / WebKit / SQLite。
+跨平台核心（macOS / iOS），从 iOS `Downloads/Downloader.swift` 抽出平台无关部分，并补齐 Mac App 所需的剧集数据层与站点接口。
+下载引擎为**纯 Foundation + CommonCrypto**；SQLite 数据层用系统 `SQLite3`，全包不依赖 Combine / SwiftUI / WebKit，也不依赖任何第三方库。
 
 ## 架构
 
@@ -12,6 +12,14 @@
 | `Crypto.swift` | AES-128-CBC 裸解密（无填充） |
 | `Network.swift` | `SDFetching` 协议 + URLSession 默认实现（TrustAll / Safari 头 / IP 直连 / fallback 注入） |
 | `Engine.swift` | 流水窗口并发管线 + 本地 HLS 落盘 + 状态回调 |
+| `Queue.swift` | 多任务队列（全局 4 集并行 + 同 URL 去重） |
+| `MP4Exporter.swift` | macOS 单文件 MP4 导出（ffmpeg `-c copy` 无损重封装） |
+| `Library.swift` | 已下载库扫描 / 同集去重 / 删除 |
+| `StaleCleaner.swift` | 保留期清理（播放守卫走 C1 行为数据） |
+| `DramaModels.swift` | 剧集/站点纯数据模型（C1/C2） |
+| `DramaDatabase.swift` | SQLite 统一连接与迁移（schema v4，与 iOS 逐字一致） |
+| `DramaCacheService.swift` / `EpisodeActionsService.swift` / `DramaSocialService.swift` | 剧与集缓存（详情整包落库）/ 集级行为数据 / 收藏与更新红点 |
+| `DramaAPI.swift` | 站点剧集接口：token 缓存、AES 解密、全剧集直链（常量从 `video_auto.py` 解析） |
 
 ## 平台差异靠注入，不靠条件编译扩散
 
@@ -20,6 +28,7 @@
 - **输出目录**：`SDDownloadEngine.downloadsDir()` 读环境变量 `SMARTDOWNLOADER_DIR`；
   默认 macOS `~/Downloads/tx`、iOS `Documents/Downloads`。
 - **状态回写**：核心发闭包，UI 层自行切主线程（Mac `DownloadService` 已切）。
+- **站点接口**：`SDDramaSession` 的 `apiPost` 可注入，单测离线构造加密信封；账号/AES 常量运行时从 `video_auto.py` 解析，代码中不硬编码站点。
 
 ## iOS 侧现状
 
@@ -30,7 +39,7 @@ iOS App **暂仍用** `iOS/SmartDownloader/Downloads/Downloader.swift` 的实现
 
 ```bash
 cd SwiftDownloadCore
-swift test                       # 4 项解析单测
+swift test --filter <Suite>      # XCTest 用例（当前工具链下直接 swift test 可能显示 0 tests）
 bash smoke/build.sh              # 编译端到端冒烟
 SMARTDOWNLOADER_DIR=<目录> ./smoke/sdcoretest [m3u8 URL]   # Apple 测试流 181 片 → PASS
 ```

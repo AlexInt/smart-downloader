@@ -1,10 +1,10 @@
 import Foundation
 
-// MARK: - 保留期清理（B6，与 iOS StaleDownloadService 同口径，去掉行为数据依赖）
+// MARK: - 保留期清理（B6，与 iOS StaleDownloadService 同口径）
 
 /// 超过保留期且从未播放过的已下载集，启动时自动移除。
-/// Mac 暂无 SQLite 行为数据（C1 未做），「从未播放」暂时无法判定——
-/// 只要落盘时间超期即列为候选；等 C1 落库后接入播放进度/点赞/收藏守卫。
+/// C1 已落库：身份解析够明确时用 SQLite 行为数据做播放守卫；
+/// 解析不到的散装资源仍按「未播」保守处理。
 /// 偏好由宿主存储（macOS UserDefaults），核心只认参数。
 public enum SDStaleCleaner {
     public struct Candidate: Sendable {
@@ -54,13 +54,24 @@ public enum SDStaleCleaner {
     }
 
     /// 执行清理：删除候选目录（不弹确认，与 iOS 口径一致）。
-    /// playedGuard：宿主传入「该集是否播过」的判定（Mac 当前传 nil = 全部按未播处理）。
+    /// playedGuard 缺省时按 C1 行为数据判定「播过」，播放进度 > 0 即保留。
     @discardableResult
     public static func clean(candidates: [Candidate],
                              playedGuard: ((Candidate) -> Bool)? = nil) -> Int {
+        let defaultGuard: (Candidate) -> Bool = { candidate in
+            let playlist = candidate.folderURL.appendingPathComponent("playlist.m3u8")
+            let identity = SDEpisodeActions.identity(seriesName: candidate.seriesName,
+                                                     sort: candidate.sort,
+                                                     playlistURL: playlist)
+            let played = SDEpisodeActions.actions(for: identity).positionTotal > 0
+            if played {
+                print("MAC_DBG [cleanup] KEEP played id=\(identity.label)")
+            }
+            return played
+        }
         var removed = 0
         for candidate in candidates {
-            if let playedGuard, playedGuard(candidate) { continue }
+            if (playedGuard ?? defaultGuard)(candidate) { continue }
             do {
                 try FileManager.default.removeItem(at: candidate.folderURL)
                 removed += 1
