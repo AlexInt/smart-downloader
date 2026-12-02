@@ -35,6 +35,14 @@ final class FullscreenPlayerView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let target = videoLayoutRect ?? bounds
+        // 偶发「画面只剩两条竖线」的兜底取证：视频层被挤成细条时容器几何必然异常，
+        // 这里在写入前先记一笔（正常全屏 target==bounds，不会刷屏）。
+        if let videoLayer, videoLayer.frame != target, target.width < 40 || target.height < 40 || bounds.width < 40 {
+            print("PLAYER_DBG [Container] videoFrame degenerate target=\((target.minX, target.minY, target.width, target.height)) "
+                  + "bounds=\((bounds.minX, bounds.minY, bounds.width, bounds.height)) "
+                  + "override=\(videoLayoutRect.map { "(\($0.minX),\($0.minY),\($0.width),\($0.height))" } ?? "nil") "
+                  + "cur=\((videoLayer.frame.minX, videoLayer.frame.minY, videoLayer.frame.width, videoLayer.frame.height))")
+        }
         // 裸 CALayer 写 frame 禁隐式动作（同 PlayerSurfaceUIView.withoutLayerActions 说明）
         if let videoLayer, videoLayer.frame != target {
             PlayerSurfaceUIView.withoutLayerActions {
@@ -52,6 +60,9 @@ final class FullscreenPlayerView: UIView {
     /// 裸 CALayer 的 frame 写入被禁了隐式动作，故动画要显式补 position/bounds/cornerRadius 三条。
     func setVideoRect(_ rect: CGRect?, cornerRadius: CGFloat, animated: Bool) {
         let old = videoLayer?.frame
+        print("PLAYER_DBG [Container] setVideoRect from=\(old.map { "(\($0.minX),\($0.minY),\($0.width),\($0.height))" } ?? "nil") "
+              + "to=\(rect.map { "(\($0.minX),\($0.minY),\($0.width),\($0.height))" } ?? "bounds") "
+              + "radius=\(String(format: "%.1f", cornerRadius)) animated=\(animated)")
         videoLayoutRect = rect
         videoCornerRadius = cornerRadius
         let new = rect ?? bounds
@@ -371,6 +382,23 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
             controls.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         ])
         self.controls = controls
+        #if DEBUG
+        // 偶发画面异常的现场取证：把视频层几何一起挂上，命中帧的日志里能直接看出
+        // 「视频层被挤成细条」还是「UI 层残留」（见 Infra/DebugFrameRing.swift）。
+        DebugFrameRing.videoContext = { [weak self] in
+            guard let self, let container = self.container else { return "noContainer" }
+            let boundsText = String(format: "%.1fx%.1f", container.bounds.width, container.bounds.height)
+            let angle = String(format: "%.3f", atan2(container.transform.b, container.transform.a))
+            guard let layer = container.videoLayer else { return "container=\(boundsText) rot=\(angle) video=nil" }
+            let f = layer.frame
+            let frameText = String(format: "(%.1f,%.1f,%.1fx%.1f)", f.minX, f.minY, f.width, f.height)
+            let layoutText = container.videoLayoutRect.map {
+                String(format: "(%.1f,%.1f,%.1fx%.1f)", $0.minX, $0.minY, $0.width, $0.height)
+            } ?? "nil"
+            return "container=\(boundsText) rot=\(angle) alpha=\(String(format: "%.2f", container.alpha)) "
+                + "video=\(frameText) rect=\(layoutText)"
+        }
+        #endif
         installGestures(on: container)
         // 音量桥挂进窗口树（2026-11-16 手势 A 档：竖滑右半调音量靠 MPVolumeView；
         // 随容器销毁，下次进全屏重新挂）
@@ -1017,6 +1045,8 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
             controls?.setAdjustmentGestureActive(false)
             panAxisLocked = nil            // 每次手势重新锁轴（首个 ≥6pt 主导方向定轴）
             playback.beginSeekGesture()
+            // 控件已显示时把手势期间的 5s 收起计时往后推（收起态不动，见 isChromeVisible）
+            controls?.holdAutoHideIfVisible()
             print("PLAYER_DBG [CHECK] fullscreen seekPan began scrubBase=\(String(format: "%.2f", scrubBaseFraction ?? 0)) "
                   + "at=(\(Int(panStartPoint?.x ?? 0)),\(Int(panStartPoint?.y ?? 0))) "
                   + "hit=\(hitChain(from: view, at: panStartPoint ?? .zero))")
@@ -1109,6 +1139,8 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
             panStartPoint = nil
             panVerticalSideLeft = nil
             controls?.setAdjustmentGestureActive(false)
+            // 抬手后重新计时：控件若本来就显示，让它再留满 5s 而不是紧接着淡出
+            controls?.holdAutoHideIfVisible()
             // .ended 提交暂存目标（seek 落稳后 flush）；打断路径只丢弃不 seek
             if wasEnded {
                 playback.commitScrubThenEndGesture()
