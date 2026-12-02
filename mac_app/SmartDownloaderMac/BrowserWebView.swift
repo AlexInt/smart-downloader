@@ -1,5 +1,11 @@
 import SwiftUI
 import WebKit
+import SwiftDownloadCore
+
+private func browserLog(_ message: String) {
+    print(message)
+    NSLog("%@", message)
+}
 
 /// 原生浏览器视图。网页嗅探仍由 `sniffer.js` 完成，Swift 只负责 WKWebView、导航与下载桥。
 struct BrowserWebView: NSViewRepresentable {
@@ -8,8 +14,9 @@ struct BrowserWebView: NSViewRepresentable {
     @Binding var canGoBack: Bool
     @Binding var canGoForward: Bool
     @Binding var statusText: String
+    var downloads: DownloadService
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
+    func makeCoordinator() -> Coordinator { Coordinator(downloads: downloads) }
 
     func makeNSView(context: Context) -> WKWebView {
         let web = WKWebView(frame: .zero)
@@ -24,8 +31,12 @@ struct BrowserWebView: NSViewRepresentable {
         config.userContentController.add(context.coordinator, name: "ageGate")
         config.userContentController.add(context.coordinator, name: "playerGuard")
         config.userContentController.add(context.coordinator, name: "adSkip")
+        config.userContentController.add(context.coordinator, name: "browserURL")
         config.userContentController.addUserScript(
             WKUserScript(source: PlayerAdSkipScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: false)
+        )
+        config.userContentController.addUserScript(
+            WKUserScript(source: Self.browserURLScript, injectionTime: .atDocumentStart, forMainFrameOnly: true)
         )
         config.userContentController.addUserScript(
             WKUserScript(source: Self.bridgeJS, injectionTime: .atDocumentStart, forMainFrameOnly: true)
@@ -43,9 +54,14 @@ struct BrowserWebView: NSViewRepresentable {
         config.userContentController.addUserScript(
             WKUserScript(source: PlayerPopupGuardScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: false)
         )
-        context.coordinator.downloads.onStatus = { [weak coordinator = context.coordinator] status in
+        downloads.onStatus = { [weak coordinator = context.coordinator] status in
             DispatchQueue.main.async {
                 coordinator?.applyDownloadStatus(status)
+            }
+        }
+        context.coordinator.urlObservation = web.observe(\.url, options: [.initial, .new]) { [weak coordinator = context.coordinator] webView, _ in
+            DispatchQueue.main.async {
+                coordinator?.syncAddress(webView.url?.absoluteString, source: "kvo")
             }
         }
 
@@ -84,9 +100,35 @@ struct BrowserWebView: NSViewRepresentable {
         nsView.configuration.userContentController.removeScriptMessageHandler(forName: "ageGate")
         nsView.configuration.userContentController.removeScriptMessageHandler(forName: "playerGuard")
         nsView.configuration.userContentController.removeScriptMessageHandler(forName: "adSkip")
+        nsView.configuration.userContentController.removeScriptMessageHandler(forName: "browserURL")
         coordinator.downloads.onStatus = nil
+        coordinator.urlObservation = nil
         coordinator.web = nil
     }
+
+    /// 站点是 Vue/Nuxt SPA，链接切换走 `history.pushState`；KVO 之外再拦一层，
+    /// 保证地址栏和「剧集页」判定拿到的是切换后的主文档 URL。
+    static let browserURLScript = """
+    (() => {
+      if (window.__sdBrowserURLHooked) return;
+      window.__sdBrowserURLHooked = true;
+      const report = () => {
+        try {
+          window.webkit.messageHandlers.browserURL.postMessage(location.href);
+        } catch (_) {}
+      };
+      for (const name of ['pushState', 'replaceState']) {
+        const original = history[name];
+        history[name] = function() {
+          const result = original.apply(this, arguments);
+          report();
+          return result;
+        };
+      }
+      window.addEventListener('popstate', report);
+      window.addEventListener('hashchange', report);
+    })();
+    """
 
     /// 在页面脚本之前注入 pywebview 兼容层：旧 sniffer.js/index.html 不用改调用名。
     static let bridgeJS = """
@@ -130,7 +172,12 @@ struct BrowserWebView: NSViewRepresentable {
     final class Coordinator: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
         weak var web: WKWebView?
         var parent: BrowserWebView?
-        let downloads = DownloadService()
+        let downloads: DownloadService
+        var urlObservation: NSKeyValueObservation?
+
+        init(downloads: DownloadService) {
+            self.downloads = downloads
+        }
 
         // 与 iOS 一致：不让网页 window.open / target=_blank 另开窗口。
         func webView(_ webView: WKWebView,
@@ -169,9 +216,7 @@ struct BrowserWebView: NSViewRepresentable {
         }
 
         func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
-            if let url = webView.url, url.scheme == "http" || url.scheme == "https" {
-                parent?.address = url.absoluteString
-            }
+            syncAddress(webView.url?.absoluteString, source: "didStart")
             parent?.canGoBack = webView.canGoBack
             parent?.canGoForward = webView.canGoForward
         }
@@ -179,14 +224,16 @@ struct BrowserWebView: NSViewRepresentable {
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             parent?.canGoBack = webView.canGoBack
             parent?.canGoForward = webView.canGoForward
-            if let url = webView.url, url.scheme == "http" || url.scheme == "https" {
-                parent?.address = url.absoluteString
-            }
+            syncAddress(webView.url?.absoluteString, source: "didFinish")
             guard webView.url?.scheme != "file" else { return }
             if let js = Bundle.main.url(forResource: "sniffer", withExtension: "js"),
                let source = try? String(contentsOf: js, encoding: .utf8) {
                 webView.evaluateJavaScript(source)
             }
+        }
+
+        func webView(_ webView: WKWebView, didSameDocumentNavigation navigation: WKNavigation!) {
+            syncAddress(webView.url?.absoluteString, source: "sameDocument")
         }
 
         func webView(_ webView: WKWebView,
@@ -208,6 +255,10 @@ struct BrowserWebView: NSViewRepresentable {
 
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
+            if message.name == "browserURL" {
+                syncAddress(message.body as? String, source: "js")
+                return
+            }
             if message.name == "adClean" {
                 print("BROWSER: adClean \(message.body as? String ?? "?")")
                 return
@@ -259,6 +310,22 @@ struct BrowserWebView: NSViewRepresentable {
             default:
                 resolve(id, value: NSNull())
             }
+        }
+
+        fileprivate func syncAddress(_ raw: String?, source: String) {
+            guard let raw,
+                  let url = URL(string: raw),
+                  url.scheme == "http" || url.scheme == "https" else {
+                browserLog("BROWSER: URL[\(source)] ignored raw=\(raw ?? "nil")")
+                return
+            }
+            let current = url.absoluteString
+            if parent?.address != current {
+                parent?.address = current
+            }
+            let target = SDDramaTarget.parse(current)
+            let detail = target.map { "target=\($0.dramaID) ep=\($0.episodeNumber)" } ?? "target=nil"
+            browserLog("BROWSER: URL[\(source)] url=\(current) \(detail)")
         }
 
         func applyDownloadStatus(_ status: [String: Any]) {

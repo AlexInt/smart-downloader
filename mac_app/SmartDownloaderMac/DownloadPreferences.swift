@@ -13,14 +13,20 @@ enum DownloadPreferences {
         set { UserDefaults.standard.set(newValue, forKey: key) }
     }
 
-    /// 启动清理：超期未播集自动删除（Mac 暂无行为数据，全部按未播处理）。
+/// 启动清理：超期未播集自动删除（播放守卫走 SwiftDownloadCore 的 C1 行为数据表）。
     static func cleanOnLaunch() {
         let days = retentionDays
         guard days > 0 else { return }
         DispatchQueue.global(qos: .utility).async {
             let candidates = SDStaleCleaner.candidates(olderThanDays: days)
             guard !candidates.isEmpty else { return }
-            let removed = SDStaleCleaner.clean(candidates: candidates)
+            let removed = SDStaleCleaner.clean(candidates: candidates) { candidate in
+                let playlist = candidate.folderURL.appendingPathComponent("playlist.m3u8")
+                let identity = SDEpisodeActions.identity(seriesName: candidate.seriesName,
+                                                         sort: candidate.sort,
+                                                         playlistURL: playlist)
+                return SDEpisodeActions.actions(for: identity).positionTotal > 0
+            }
             print("MAC_DBG [cleanup] launch clean removed=\(removed)/\(candidates.count)")
         }
     }

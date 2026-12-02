@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftDownloadCore
 
 struct BrowserCommand: Equatable {
     enum Kind: Equatable {
@@ -19,7 +20,9 @@ struct BrowserView: View {
     @Binding var canGoBack: Bool
     @Binding var canGoForward: Bool
     @Binding var statusText: String
+    var downloads: DownloadService
     var onShowDownloads: () -> Void = {}
+    var onOpenDrama: (SDDramaTarget) -> Void = { _ in }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -96,6 +99,22 @@ struct BrowserView: View {
                 }
                 .buttonStyle(.plain)
                 .help("已下载列表")
+
+                if SDDramaTarget.parse(address) != nil {
+                    Button {
+                        if let target = SDDramaTarget.parse(address) {
+                            onOpenDrama(target)
+                        }
+                    } label: {
+                        Text("剧集页")
+                            .font(PaperFont.cn(12))
+                            .foregroundStyle(PaperColor.paperCinnabar)
+                            .padding(.horizontal, 10)
+                            .frame(height: 28)
+                    }
+                    .buttonStyle(.plain)
+                    .help("打开原生剧集详情页")
+                }
             }
             .padding(.horizontal, 22)
             .frame(height: 52)
@@ -110,7 +129,8 @@ struct BrowserView: View {
                 command: $command,
                 canGoBack: $canGoBack,
                 canGoForward: $canGoForward,
-                statusText: $statusText
+                statusText: $statusText,
+                downloads: downloads
             )
             .background(PaperColor.paperCanvas)
         }

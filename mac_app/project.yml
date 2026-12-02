@@ -22,6 +22,8 @@ targets:
         buildPhase: resources
       - path: sniffer.js
         buildPhase: resources
+      - path: ../video_auto.py
+        buildPhase: resources
       - path: download_worker.py
         buildPhase: resources
       - path: ../core

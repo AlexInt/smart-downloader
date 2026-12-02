@@ -7,7 +7,21 @@ import SwiftDownloadCore
 /// BrowserWebView / sniffer.js 一行不用改。进度回写切主线程。
 /// 下载走 SDDownloadQueue（全局 4 集并行、切片预算 12）；完成后后台导出单文件 MP4。
 final class DownloadService {
+    struct EpisodeTask {
+        let site: String
+        let dramaID: String
+        let episodeID: Int
+        let sort: Int
+        let title: String
+    }
+
+    struct EpisodeStatus {
+        let episode: EpisodeTask
+        let snapshot: SDTaskSnapshot
+    }
+
     var onStatus: (([String: Any]) -> Void)?
+    var onEpisodeStatus: ((EpisodeStatus) -> Void)?
 
     private let queue = SDDownloadQueue(fetcher: SDURLSessionFetcher())
     private let lock = NSLock()
@@ -15,6 +29,7 @@ final class DownloadService {
                                           "message": "", "output": ""]
     private var titles: [String: String] = [:]   // id -> title（MP4 命名）
     private var activeIDs: Set<String> = []      // 排队 + 飞行中的任务 id（取消用）
+    private var episodeTasks: [String: EpisodeTask] = [:]
     private var lastOutput: String = ""
 
     init() {
@@ -52,12 +67,38 @@ final class DownloadService {
         return ids.count
     }
 
+    /// 剧集页专用入队：同一队列承担嗅探下载与选集下载，保证全局 4 集并发不超。
+    @discardableResult
+    func startEpisode(url: String, title: String, seriesName: String, episodeSort: Int,
+                      site: String, dramaID: String, episodeID: Int) -> Bool {
+        guard !url.isEmpty else { return false }
+        let task = SDDownloadTask(url: url, title: title,
+                                  seriesName: seriesName, episodeSort: episodeSort)
+        let ids = queue.enqueue([task])
+        guard let id = ids.first else { return false }
+        let episode = EpisodeTask(site: site, dramaID: dramaID,
+                                  episodeID: episodeID, sort: episodeSort, title: title)
+        lock.lock()
+        titles[id] = title
+        episodeTasks[id] = episode
+        lock.unlock()
+        if let snapshot = queue.status(id: id) {
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.onEpisodeStatus?(EpisodeStatus(episode: episode, snapshot: snapshot))
+            }
+        }
+        print("MAC_DBG [Drama] enqueue ep=\(episodeSort) id=\(episodeID) drama=\(seriesName) id=\(id)")
+        return true
+    }
+
     func status() -> [String: Any] {
         lock.lock(); defer { lock.unlock() }
         return current
     }
 
     private func handle(id: String, snapshot: SDTaskSnapshot) {
+        handleEpisode(id: id, snapshot: snapshot)
         switch snapshot.state {
         case .downloading:
             publish(["state": "downloading", "current": snapshot.current, "total": snapshot.total,
@@ -75,6 +116,26 @@ final class DownloadService {
                      "message": message, "output": ""], finished: true)
         default:
             return
+        }
+    }
+
+    private func handleEpisode(id: String, snapshot: SDTaskSnapshot) {
+        lock.lock()
+        let episode = episodeTasks[id]
+        if snapshot.state.isFinished { episodeTasks[id] = nil }
+        lock.unlock()
+        guard let episode else { return }
+        if case .done = snapshot.state, let playlist = snapshot.outputURL {
+            let folder = playlist.deletingLastPathComponent()
+            SDDramaCache.markDownloaded(site: episode.site, dramaID: episode.dramaID,
+                                        episodeID: episode.episodeID, folder: folder.path)
+            print("MAC_DBG [Drama] done ep=\(episode.sort) id=\(episode.episodeID) folder=\(folder.path)")
+        }
+        if case .failed(let message) = snapshot.state {
+            print("MAC_DBG [Drama] FAIL ep=\(episode.sort) id=\(episode.episodeID) error=\(message)")
+        }
+        DispatchQueue.main.async { [weak self] in
+            self?.onEpisodeStatus?(EpisodeStatus(episode: episode, snapshot: snapshot))
         }
     }
 
