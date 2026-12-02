@@ -18,7 +18,7 @@
 | CLI | `main.py` | 多链接队列下载，通用 m3u8/网页解析 |
 | 站点全自动 CLI | `video_auto.py` | 调站点加密 API 取全剧集直链（**站点地址从输入的剧集页 URL 推导，代码内不硬编码站点**） |
 | GUI | `streamlit_app.py` | Streamlit Web 界面 |
-| Mac App | `mac_app/main.py` | pywebview 内嵌浏览器 + JS 嗅探 |
+| Mac App | `mac_app/build_swift_app.sh` | SwiftUI + WKWebView + JS 嗅探；下载/数据/站点接口走 `SwiftDownloadCore`，旧 pywebview 入口待 F 段退役 |
 | iOS App | `iOS/SmartDownloader.xcodeproj` | WKWebView 嗅探 + Swift 版下载核心 + 本地 HLS 离线播放 |
 
 ## 代码布局
@@ -29,7 +29,8 @@ core/                  # Python 下载核心（全形态共用，勿做站点特
   extractor.py         #   网页 m3u8 提取（Selenium）
   queue.py / utils.py  #   队列 / 工具
 video_auto.py          # 视频资源站全自动脚本（独立，勿把站点逻辑混入 core/）
-mac_app/               # Mac 桌面 App（sniffer.js 嗅探 + py2app 打包）
+SwiftDownloadCore/     # 跨平台 Swift 下载/数据/站点接口核心（Mac App 在用，iOS 暂不切换）
+mac_app/               # Mac 桌面 App（SwiftUI + WKWebView + sniffer.js；旧 pywebview 入口待退役）
 iOS/                   # iPhone App（详见 iOS/README.md）
   SmartDownloader/     #   Swift 源码（folder-sync，新文件放入即自动编译）
   smoke/               #   macOS 冒烟工具（coretest/deduptest/playtest/videocli/fetchtest）
@@ -207,6 +208,7 @@ View → ViewModel → Service → 系统能力 / Model
 - App 图标：`ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon`。**只有一个 universal 槽位（`sd.png`，1024×1024、无 alpha、无圆角）**，圆角与遮罩全部交给系统；不要再拆 dark/tinted 变体（设计稿只出一版）。
   **成图是「整幅纸」而不是设计稿节点原样**：设计稿 `19:278` 里有墨底 `#14171A` 描边纸面板（r160），直接导出会得到「深角 + 圆角纸面」，套上系统遮罩就是双重圆角。正确做法是把 720² 纸面板整块放大铺满 1024²（k = 1024/720 ≈ 1.4222），笔触、朱砂印、印文全部按同一 k 跟随纸面等比放大——**只放大不改摆位**，印与记号、印与纸边的关系才和设计稿一致。按此规则出的图：印面 836→939，距边 85，方印右下角到遮罩弧心 (795,795) 约 204 < 229，完整不被切。合成工序在 `docs/design/appicon-src/compose_paper_icon.swift`（同目录存三个 scale=2 导出的图层，`swift compose_paper_icon.swift <out.png>` 可逐字节复现 `sd.png`）。
 - **品牌资产的唯一来源是设计稿**（Ardot 文件 `746972112461422`）：App Icon = 节点 `19:278 App Icon · 1024×1024`（墨底 `#14171A` + 纸面板 `19:363` r160 + 一笔墨主体 `19:364` + 朱砂小印 `19:367`/印文「观」`19:368`）；品牌符号 = 节点 `19:356 一笔墨 · 品牌符号`。改图先改设计稿，再 `export_nodes`（scale 1 导出即 1024）；`19:363` 只是那块纸面板，单导它是张空白纸。**禁止在代码里重画记号**——曾用脚本自绘了一个「下箭头」图标，与设计稿的一笔墨完全不是一回事，返工一次。
+- **Mac App 图标同源**（`mac_app/SmartDownloaderMac/Assets.xcassets/AppIcon.appiconset`）：同样只用 `19:364`/`19:367`/`19:368` 三层合成，脚本 `docs/design/appicon-src/compose_macos_icon.swift`（不重画记号，只摆层）。与 iOS 的差别只在**形状与留白**：iOS 是整幅纸铺满 1024² 由系统遮罩裁形，macOS 系统不遮罩，故画布上放 824×824 圆角矩形（四周 100pt 透明留白、圆角 185.4）。改图标先改设计稿再重跑脚本。
 - 启动屏分两层：系统层是 `UILaunchScreen → UIColorName = LaunchBackground`（颜色资源，纸底 `#F2F0EA`）；应用层 `iOS/LaunchSplashView.swift` 在同一纸底上把 `LaunchLogo` 淡入。`LaunchLogo` 由 `19:356` 导出后**只做取景不改图形**（裁到 alpha 包围盒、居中放进 1024 方画布，图形高度占 72%，对齐设计稿 86/120），保留 alpha。**不要退回整屏 PNG 启动图**：固定分辨率铺不满所有机型，边缘会露白。
 - App 显示名在 `Info.plist` 的 `CFBundleDisplayName`，改这一个字符串即可，不动工程名/bundle id。当前为 `观影`，与设计稿 `19:359` 应用名、`19:368` 朱砂印文一致。
 - 底部 tab bar 是 `App.swift` 里的 `MainTabBar`（独立 View，不是 App 内联）。历史坑仍记着：`colorScheme` 若写在 `App`/Scene 层读到的是初始值（实测深色外观下仍判成 light）——但 2026-11-14 单轨化后 `MainTabBar` 已不读 `colorScheme`，别再把它加回来（见「纸本单轨视觉」第 1 条）。

@@ -4,7 +4,7 @@
 
 本项目实现了一个智能化的视频下载工具，旨在解决复杂场景下的 HLS (m3u8) 视频下载问题。它不仅支持直接的 m3u8 链接下载，还能自动解析网页中的视频地址，并具备处理加密流、伪装后缀、多级播放列表、fMP4 初始化段、TS 流重封装等高级功能。
 
-项目采用模块化设计，支持 CLI（命令行）和 GUI（图形界面）双模式运行。下载核心功能跨 macOS、Linux 及 Windows 平台；AI 视频增强功能目前仅提供 Mac 可执行文件，仅支持 macOS。
+项目采用模块化设计，支持 CLI（命令行）、GUI（Streamlit）、Mac 原生 App 与 iOS App 四种形态。下载核心功能跨 macOS、Linux 及 Windows 平台；AI 视频增强功能目前仅提供 Mac 可执行文件，仅支持 macOS。
 
 ## 2. 核心功能
 
@@ -35,9 +35,11 @@
     - 单个任务失败不影响队列中其他任务，结束时输出成功/失败汇总。
     - 同名文件自动加 `(1)`、`(2)` 后缀，避免静默覆盖。
     - 多任务日志带 `[2/5]` 序号前缀，输出不会互相穿插。
-6.  **双模式运行**:
+6.  **多形态运行**:
     - **CLI**: 纯命令行模式，适合脚本调用。
     - **GUI**: 基于 Streamlit 的图形界面，操作更直观。
+    - **Mac App**: SwiftUI + WKWebView 原生壳，下载与数据层走 `SwiftDownloadCore`。
+    - **iOS App**: WKWebView 嗅探、原生剧集页、本地 HLS 离线播放。
 7.  **AI 视频增强**:
     - 使用 Real-ESRGAN 进行超分辨率处理。
     - 通过 Vulkan 接口支持 GPU 加速（仅 macOS）。
@@ -51,9 +53,11 @@ smart-downloader/
 ├── main.py                # CLI 统一入口文件
 ├── streamlit_app.py       # GUI 入口文件
 ├── enhance_video.py       # AI 视频增强工具
-├── mac_app/               # Mac 桌面 App (pywebview 内嵌浏览器)
-│   ├── main.py            # App 入口 (创建窗口、注入嗅探脚本)
-│   ├── api.py             # JS <-> Python 桥接层 (导航/下载/进度)
+├── mac_app/               # Mac 桌面 App（SwiftUI + WKWebView；旧 pywebview 入口待退役）
+│   ├── main.py            # 旧 pywebview 入口（待 F 段退役）
+│   ├── api.py             # 旧 JS <-> Python 桥接层（待 F 段退役；新壳用 WKScriptMessageHandler 兼容层）
+│   ├── SmartDownloaderMac/  # 默认交付入口：SwiftUI 顶栏 + WKWebView + 原生下载/已下载面板
+│   ├── build_swift_app.sh # 原生版构建脚本（Debug，打开 App）
 │   ├── index.html         # App 首页 (地址输入与使用引导)
 │   ├── sniffer.js         # 注入页面的 m3u8 嗅探脚本 + 悬浮下载工具栏
 │   ├── setup.py           # py2app 打包配置
@@ -65,6 +69,7 @@ smart-downloader/
 │   ├── extractor.py       # 网页解析逻辑 (WebExtractor 类)
 │   ├── decrypter.py       # 解密逻辑 (Decrypter 类)
 │   └── utils.py           # 通用工具 (路径处理、文件清理)
+├── SwiftDownloadCore/     # 跨平台 Swift 核心（Mac App 在用：下载 / SQLite / 站点接口）
 ├── tools/                 # 工具目录
 │   └── realesrgan/        # Real-ESRGAN 增强工具
 │       ├── realesrgan-ncnn-vulkan  # Mac 可执行文件
@@ -247,32 +252,24 @@ streamlit run streamlit_app.py
   - 友好的错误提示与排查建议。
   - 自动识别用户主目录，安全保存文件。
 
-#### 方式二：Mac 桌面 App（内嵌浏览器，一键下载）- **推荐**
+#### 方式二：Mac 桌面 App（原生 Swift，内嵌浏览器，一键下载）- **推荐**
 
-App 内置浏览器，直接访问视频网页，自动嗅探 m3u8 后点击悬浮工具栏的「下载视频」即可，无需复制链接。
-
-```bash
-# 安装依赖
-pip install -r mac_app/requirements.txt
-
-# 开发模式运行
-python3 mac_app/main.py
-```
-
-打包为独立 .app（可双击分发，无需安装 Python）：
+App 内置 SwiftUI 顶栏 + WKWebView，直接访问视频网页，自动嗅探 m3u8 后点击右下角悬浮工具栏的「下载视频」即可，无需复制链接。下载、数据层与站点接口全部走 `SwiftDownloadCore`，不再依赖系统 Python。
 
 ```bash
-cd mac_app && ./build_app.sh
-# 产物: mac_app/dist/Smart Downloader.app
+# 需要 Xcode + XcodeGen（brew install xcodegen）
+cd mac_app && bash build_swift_app.sh
+# 产物: mac_app/build/SwiftDD/Build/Products/Debug/Smart Downloader.app
 ```
 
-> 说明: 构建脚本在 py2app 之后会自动补齐 conda 环境的动态库（libssl/libffi 等），py2app 不会自动打包它们。
+> 可选：下载完成后导出单文件 MP4 需要本机 ffmpeg（可用 `SD_FFMPEG` 指定）；未安装时保留本地 HLS 产物。
+> 旧 `python3 mac_app/main.py` / `build_app.sh`（pywebview 版）仍保留回退，待 F 段退役。
 
 - **工作原理**:
-  - pywebview (WKWebView) 内嵌浏览器，用户在 App 内正常访问视频网页
+  - WKWebView 内嵌浏览器；页面加载前注入广告清理、年龄门与弹窗拦截脚本
   - 每个页面自动注入嗅探脚本：Hook XHR/fetch 捕获播放器请求的 m3u8（含签名参数）、扫描 video/source 标签
-  - 嗅探到视频后，悬浮工具栏的下载按钮激活，点击调用 Python 侧 M3U8Downloader 下载
-  - 复用下载核心的全部能力（AES-128 解密、多级列表、fMP4、TS 重封装）
+  - 嗅探到视频后，右下角纸本浮层的下载按钮激活；点击走 `SwiftDownloadCore` 队列（全局 4 集并行、同 URL 去重）
+  - 下载核心覆盖 AES-128 解密、多级列表、fMP4、TS 重封装；SQLite 缓存与站点接口与 iOS 同 schema/协议
 
 #### 方式三：命令行 (CLI)
 

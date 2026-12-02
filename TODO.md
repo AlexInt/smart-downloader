@@ -21,16 +21,16 @@
 - [x] B1 把 iOS `Downloads/Downloader.swift` 抽成跨平台 Swift 核心（`SwiftDownloadCore`，4 单测 + Apple 测试流端到端 PASS；Mac App 已接入，iOS 暂不切换）
 - [x] B2 macOS 输出 MP4 适配器（`SDMP4Exporter`，ffmpeg 无损重封装；下载完成后自动导出单文件 MP4，失败保留 HLS；冒烟 181 片 → 58MB MP4 PASS）
 - [x] B3 下载队列：多任务入队、全局 4 集并行（切片预算 12 已在引擎）+ 同 URL 去重（`SDDownloadQueue`，6 单测含 4 集上限/去重验证）
-- [x] B4 取消 / 重试 / 失败原因（引擎取消语义对齐 iOS；浮层「取消/重试」按钮经 pywebview 桥接线；失败原因带主机名 + 已取消不缀错误信息）
+- [x] B4 取消 / 重试 / 失败原因（引擎取消语义对齐 iOS；原生浮层经 `WKScriptMessageHandler` 兼容桥接线，旧 `pywebview.api.*` 仍可用；失败原因带主机名 + 已取消不缀错误信息）
 - [x] B5 已下载列表（`SDLibrary` 扫描/同集去重/删除 3 单测；Mac 原生「已下载」面板：两级剧/集结构、散装、单文件、纸本视觉）
-- [x] B6 保留期清理（`SDStaleCleaner` 3 单测；启动自动清超期集，UserDefaults 配置天数默认 15，0=关闭；Mac 暂无行为数据按未播处理，C1 落库后接入播放守卫）
+- [x] B6 保留期清理（`SDStaleCleaner` 3 单测；启动自动清超期集，UserDefaults 配置天数默认 15，0=关闭；C1 落地后播放守卫改读 SQLite 行为数据，解析不到身份的散装资源仍按未播保守处理）
 - [x] B7 状态非阻断：进度 / 完成 / 失败只在界面内显示（B4 已含：原生顶栏 + 浮层按钮态，无任何 JS alert）
 
 ## C. 剧集页与数据层（约 1 周）
 
-- [ ] C1 SQLite 缓存（剧 / 集 / 收藏 / 进度，与 iOS 同 schema）
-- [ ] C2 站点 API：登录 token、AES 解密、取全剧集直链（复用 `video_auto.py` 的口径）
-- [ ] C3 原生剧集详情页：海报 / 简介 / 标签 / 选集格 / 下载全部
+- [x] C1 SQLite 缓存（剧 / 集 / 收藏 / 进度，与 iOS 同 schema；SwiftDownloadCore 落地，9 项相关单测 PASS）
+- [x] C2 站点 API：登录 token、AES 解密、取全剧集直链（复用 `video_auto.py` 的口径；`SDDramaSession` + 5 单测，详情整包落库）
+- [x] C3 原生剧集详情页：海报 / 简介 / 标签 / 选集格 / 下载全部（缓存优先 + 后台刷新；共享下载队列；Debug 构建与 10 项相关单测 PASS；URL KVO + 同文档导航 + JS history 钩子已补强 SPA 检测，真实站点待验）
 - [ ] C4 「查看全部」13 集以后直点下载；批量全选 / 下载所选
 - [ ] C5 收藏 / 更新提示（红边 + 角标）
 - [ ] C6 浏览页剧集 URL 路由到原生剧集页（含 SPA pushState，即 iOS 的 A4 方案）
