@@ -31,6 +31,11 @@ final class PlayerFullscreenControlsView: UIView {
     private let playback: DramaPlayerViewModel
     private var cancellables = Set<AnyCancellable>()
 
+    /// 「更多」浮层打开期间暂时压掉右栏（锁定/音量）。浮层卡片右缘必然压过锁定钮
+    /// （卡片 trailing≈752，锁定钮 727…772.7，被切成两半，见 presentMoreMenu 的日志），
+    /// 而浮层自带全屏遮罩，这两个按钮本来也点不到——干脆随浮层一起淡出，关掉再淡回。
+    private var sideColumnSuppressed = false
+
     // MARK: 顶栏
     private let backButton = UIButton(type: .custom)
     private let backGlyph = PlayerFullscreenControlsView.makeBackGlyph()
@@ -117,6 +122,10 @@ final class PlayerFullscreenControlsView: UIView {
     private var progress: CGFloat = 0
     /// 布局对账日志只打一次
     private var didLogLayout = false
+    #if DEBUG
+    /// `-playerDumpTree` 全量 frame 转储只做一次（布局可能被打多次）
+    private var didDumpAllFrames = false
+    #endif
     /// 可见性状态翻转才打日志（降噪）
     private var lastLoggedVisible: Bool?
     /// 边缘滑入/滑出只在可见性切换时打一次输入值与目标方向，避免每次 layout 刷屏
@@ -569,6 +578,17 @@ final class PlayerFullscreenControlsView: UIView {
         updateVisibility(animated: true)
     }
 
+    /// 「更多」浮层打开/关闭时压掉或恢复右栏（锁定 + 音量）。
+    /// 浮层卡片右缘压进锁定钮一半，遮罩又让两个按钮点不到，故开浮层即让位。
+    func setSideColumnSuppressed(_ suppressed: Bool) {
+        guard suppressed != sideColumnSuppressed else { return }
+        sideColumnSuppressed = suppressed
+        print("PLAYER_DBG [Fullscreen] sideColumn suppress=\(suppressed) "
+              + "lock=(\(lockButton.frame.midX),\(lockButton.frame.midY)) "
+              + "volume=(\(volumeButton.frame.midX),\(volumeButton.frame.midY))")
+        updateVisibility(animated: true)
+    }
+
     /// 锁定解锁状态（画布 22:31 锁图标：锁定后用实心锁+朱砂底提示，解开则回到半透明底）
     func updateLockAppearance(locked: Bool) {
         lockGlyph.isLocked = locked
@@ -606,13 +626,18 @@ final class PlayerFullscreenControlsView: UIView {
             self.titleLabel.alpha = topAlpha
             self.moreButton.alpha = topAlpha
             self.playPauseButton.alpha = locked || !visible ? 0 : 1
-            self.volumeButton.alpha = locked ? 0 : 1
+            // 「更多」浮层打开期间右栏让位（见 sideColumnSuppressed 注释）。
+            let suppress = self.sideColumnSuppressed
+            self.volumeButton.alpha = suppress || locked ? 0 : 1
             // 锁定态呼出层只有解锁钮。
-            self.lockButton.alpha = locked ? (visible ? 1 : 0) : 1
+            self.lockButton.alpha = suppress ? 0 : (locked ? (visible ? 1 : 0) : 1)
             self.topScrimView.alpha = locked ? 0 : 1
             self.bottomScrimView.alpha = locked ? 0 : 1
-            // 未锁定且控制栏收起时留细进度线；锁定态仍严格只留解锁钮。
-            self.miniProgressTrack.alpha = !locked && !visible ? 1 : 0
+            // 2026-12-02 修正：细进度线原先「未锁定 + 收起」就留，探针实测收起后底部
+            // 仍有一条 2pt 亮线（43-hiddenSettled：local y 439.6，min 通道抬升≈167），
+            // 正是用户 11-22 实报的「收起后残留白条」。改为只在清屏模式保留——
+            // 清屏是用户主动要的「只剩画面」，那时它才是唯一进度指示；普通收起应全清。
+            self.miniProgressTrack.alpha = !locked && !visible && self.playback.isCleanScreen ? 1 : 0
             self.applyChromeMotion(visible: visible, geometry: self.currentGeometry())
         }
         if animated {
@@ -632,11 +657,20 @@ final class PlayerFullscreenControlsView: UIView {
                 self.debugDumpVisibleTree(reason: "hidden")
             }
         }
+        // `-playerDumpTree`：显隐切换各打一次全量 frame（可见态也能测，静止 unattached 视图不参与）
+        if ProcessInfo.processInfo.arguments.contains("-playerDumpTree") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                guard let self, self.isChromeVisible == visible else { return }
+                self.debugDumpAllFrames(reason: visible ? "visShown" : "visHidden")
+            }
+        }
         #endif
         // 对账行（2026-11-22）：收起后仍看到残留时，一眼分清是 alpha 没落还是位移不够
         print("PLAYER_DBG [Fullscreen] visApply visible=\(visible) "
               + "play=\(playPauseButton.alpha) bar=\(barPlayButton.alpha) "
               + "track=\(progressTrack.alpha) mini=\(miniProgressTrack.alpha) "
+              + "lock=\(lockButton.alpha) vol=\(volumeButton.alpha) "
+              + "cleanScreen=\(playback.isCleanScreen) suppressSide=\(sideColumnSuppressed) "
               + "trackFrame=\(progressTrack.frame) miniFrame=\(miniProgressTrack.frame)")
     }
 
@@ -910,7 +944,56 @@ final class PlayerFullscreenControlsView: UIView {
                   + "s=\(String(format: "%.3f", s)) track=\(layoutRects[ObjectIdentifier(progressTrack)] ?? .zero) "
                   + "insets=\(localInsets)")
         }
+        #if DEBUG
+        // 启动参数 `-playerDumpTree`：布局落定后把每个控件打一遍（本地坐标 + 窗口坐标），
+        // 用来把「截图里看到的像素」和「代码里的设计坐标」对上，别再靠肉眼估位置。
+        if !didDumpAllFrames, bounds.width > 0, bounds.height > 0,
+           ProcessInfo.processInfo.arguments.contains("-playerDumpTree") {
+            didDumpAllFrames = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                self?.debugDumpAllFrames(reason: "afterLayout")
+            }
+        }
+        #endif
     }
+
+    #if DEBUG
+    /// 全量转储（含 alpha=0 / hidden 的视图）：本地 frame、屏幕 frame（旋转+位移后）、alpha。
+    /// 屏幕 frame 是关键 —— 容器自转 90°，本地坐标读者得自己换算，容易算错方向。
+    func debugDumpAllFrames(reason: String) {
+        guard let window else {
+            print("PLAYER_DBG [Fullscreen] allFrames SKIP reason=noWindow src=\(reason)")
+            return
+        }
+        func r(_ rect: CGRect) -> String {
+            String(format: "(%.1f,%.1f,%.1f,%.1f)", rect.minX, rect.minY, rect.width, rect.height)
+        }
+        print("PLAYER_DBG [Fullscreen] allFrames begin src=\(reason) controlsBounds=\(r(bounds)) "
+              + "insets=\(localInsets) window=\(r(window.bounds)) chome=\(isChromeVisible)")
+        for (name, view) in orderedDumpTargets() {
+            let screenFrame = view.convert(view.bounds, to: window)
+            print("PLAYER_DBG [Fullscreen] allFrames \(name) "
+                  + "\(String(describing: type(of: view))) "
+                  + "local=\(r(view.frame)) screen=\(r(screenFrame)) "
+                  + "alpha=\(String(format: "%.2f", view.alpha)) hidden=\(view.isHidden) "
+                  + "transform=\(view.transform == .identity ? "I" : "\(view.transform)")")
+        }
+        print("PLAYER_DBG [Fullscreen] allFrames end src=\(reason)")
+    }
+
+    /// 转储顺序：按视觉分组，日志好读；名字一起打，免得对着行号数（2026-12-02）
+    private func orderedDumpTargets() -> [(String, UIView)] {
+        [("topScrim", topScrimView), ("back", backButton), ("title", titleLabel),
+         ("more", moreButton), ("brightness", brightnessButton), ("playPause", playPauseButton),
+         ("lock", lockButton), ("volume", volumeButton), ("botScrim", bottomScrimView),
+         ("barPlay", barPlayButton), ("curTime", currentTimeLabel), ("track", progressTrack),
+         ("dot", progressDot), ("mini", miniProgressTrack), ("totalTime", totalTimeLabel),
+         ("like", likeButton), ("save", saveButton), ("rate", rateButton),
+         ("quality", qualityButton), ("episode", episodeButton), ("subtitle", subtitleLabel),
+         ("bubble", previewBubble), ("thumb", previewThumb), ("adjustPill", adjustPill),
+         ("ffPill", fastForwardPill)]
+    }
+    #endif
 
     // MARK: 布局辅助
 
