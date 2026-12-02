@@ -8,6 +8,7 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-12-02 | [2026-12-02-landscape-chrome-flash](sessions/2026-12-02-landscape-chrome-flash.md) | 横屏拖动控件闪现：根因定位与偶发残影取证 | done |
 | 2026-12-02 | [landscape-player-fixes](sessions/2026-12-02-landscape-player-fixes.md) | 横屏播放器三处缺陷：收起残留细线 / 更多浮层压锁定钮 / 亮度音量随帧率加倍 | done |
 | 2026-12-01 | [mac-drama-detail-c3](sessions/2026-12-01-mac-drama-detail-c3.md) | Mac 原生剧集页 C3 | done |
 
