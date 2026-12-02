@@ -54,6 +54,11 @@ C2（站点接口）、C3（原生剧集详情页）已完成；Mac 真机整条
   控件已显示时拖动改为延后 5s 收起（`holdAutoHideIfVisible`）。探针 `test11_PanDoesNotFlashChrome`
   收起态横扫全程无控件出现，`test12_RapidToggleDuringPan` 五轮连续「点显隐 → 立刻拖动」日志里
   `hidden leftover` 只剩窗口容器级噪声，底栏像素带 110→114 帧为纯画面、115/116 才出现进度条与文案。
+  **2026-12-02 真机（iPhone 17，Leslie_iPhone17）复核通过**：用户自测「没啥问题」；拉回的
+  `Documents/player-dbg.log` 里 `holdAutoHide SKIP reason=chromeHidden` 42 次（收起态滑动一律不唤出）、
+  `rearm 5s` 24 次（已显示态只延后收起）、19 次 `scrub state=… → chrome 保持原状`，
+  104 张收起态抓帧 `ANOMALY=0`、`videoFrame degenerate=0`，收起时屏幕可见物只有清屏细进度线
+  `mini(6.1,101.3,2.0x671.3)`、拖动预览气泡与 2x 提示胶囊（三者都是设计内）。
 
 **已完成代码、待真机验证**（按影响面排序）：
 
@@ -83,9 +88,9 @@ C2（站点接口）、C3（原生剧集详情页）已完成；Mac 真机整条
    `docs/agents/conventions-player.md` 末节）：收起态 `hidden leftover` 一行审计、0.4s
    `hiddenWatch` 变化巡检、`DebugFrameRing` 每 0.5s 抓一帧（视频层不进图，只剩 UI 墨迹）并带
    「中心两条竖线」判据；另有视频层被挤成细条的 `videoFrame degenerate` 日志。
-   **下一步**：用户真机复现一次（普通 Xcode 运行即可，DEBUG 默认落 `Documents/player-dbg.log` +
-   `Documents/frame-ring/`），按日志里的 `items=[…]` 与 `anomaly_*.jpg` 判是哪个控件残留，
-   或由 `videoFrame degenerate` 判「视频层缩条」。当前最可能的候选是 `playPauseButton`（暂停双竖条正好在屏幕正中）。
+   **2026-12-02 真机一轮（约 50s 横屏 + 多次滑动）未出现**，104 帧抓帧无命中。取证通道保留在 Debug 构建里
+   （`-noFrameRing` / `-noDbgLog` 可关，Release 不编译）；用户下次遇到时拉一次日志即可定案。
+   若真出现，最可能的候选仍是 `playPauseButton`（暂停双竖条正好在屏幕正中）。
 3. **浏览页「有时原生有时 web」**（A4）：已实测站点走 `history.pushState`，方案见
    `docs/agents/conventions-browser-downloads.md` 与本轮记忆；**未开工，需真机验**。
 4. **手势残余边界**（可接受）：带外慢速横拖仍可能起 2x——慢拖与「长按+慢漂移」不可区分。
