@@ -15,7 +15,9 @@
 //
 //  取帧：`xcrun devicectl device info files …` 之外，Documents/frame-ring/ 下
 //  ring_00.jpg … ring_11.jpg 即为最近 12 帧（时间戳见日志 `[CHECK] frameRing save`）。
-//  关闭：启动参数 -noFrameRing。仅 DEBUG 编译，Release 里这个类型不存在。
+//  **默认关闭**（2026-12-02 用户要求：「不喜欢 App 在后台一直截图」）：只有显式带
+//  `-frameRing` 启动才抓帧，`-frameRingProbe` 也会顺带开启；`-noFrameRing` 强制关。
+//  仅 DEBUG 编译，Release 里这个类型不存在。
 
 #if DEBUG
 import UIKit
@@ -35,6 +37,8 @@ enum DebugFrameRing {
     private static var dirReady = false
     private static var lastAnomaly = ""
     private static var started = false
+    /// 「默认关」只解释一次：start 在 layoutSubviews 里被频繁调用，不去重会刷日志
+    private static var loggedDefaultOff = false
     /// 命中时附加的现场上下文（由播放控件层注入：chrome 显隐/scrub/覆盖层 alpha）
     static var context: () -> String = { "" }
     /// 命中时附加的视频层几何（由全屏容器层注入：视频矩形/容器尺寸/旋转角）。
@@ -47,11 +51,30 @@ enum DebugFrameRing {
         return docs.appendingPathComponent(dirName, isDirectory: true)
     }
 
-    /// 进全屏时调用（`didMoveToWindow`）。同一时刻只跑一个定时器。
+    /// 进全屏时调用（`layoutSubviews` 几何就绪后）。同一时刻只跑一个定时器。
+    ///
+    /// **默认关闭**（2026-12-02 用户要求：不接受 App 在后台一直截图）——
+    /// 只在显式带 `-frameRing`（或 `-frameRingProbe`）时抓帧；`-noFrameRing` 优先级最高。
     static func start(host: String) {
         guard !started else { return }
-        guard !ProcessInfo.processInfo.arguments.contains("-noFrameRing") else {
+        let args = ProcessInfo.processInfo.arguments
+        let probe = args.contains("-frameRingProbe")
+        if args.contains("-noFrameRing") {
             print("PLAYER_DBG [CHECK] frameRing SKIP reason=disabledByFlag")
+            return
+        }
+        guard probe || args.contains("-frameRing") else {
+            if !loggedDefaultOff {
+                loggedDefaultOff = true
+                print("PLAYER_DBG [CHECK] frameRing SKIP reason=defaultOff (需要抓帧请带 -frameRing)")
+                // 老版本默认开会留下 Documents/frame-ring/ 里的帧，默认关之后顺手清掉，
+                // 不让用户的沙盒里躺着排障残留（只做一次）。
+                if let dir = directoryURL, FileManager.default.fileExists(atPath: dir.path) {
+                    let n = (try? FileManager.default.contentsOfDirectory(atPath: dir.path).count) ?? 0
+                    try? FileManager.default.removeItem(at: dir)
+                    print("PLAYER_DBG [CHECK] frameRing cleanup staleFrames=\(n) dir=\(dir.lastPathComponent)")
+                }
+            }
             return
         }
         started = true
@@ -64,7 +87,7 @@ enum DebugFrameRing {
         print("PLAYER_DBG [CHECK] frameRing start host=\(host) interval=\(interval) capacity=\(capacity)")
         // -frameRingProbe：进全屏 2s 后强制打一条现场行（验证上下文闭包接得对不对，
         // 不用等真的出异常才看得到）
-        if ProcessInfo.processInfo.arguments.contains("-frameRingProbe") {
+        if probe {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
                 print("PLAYER_DBG [CHECK] frameRing probe ctx=[\(context())] video=[\(videoContext())]")
                 capture()

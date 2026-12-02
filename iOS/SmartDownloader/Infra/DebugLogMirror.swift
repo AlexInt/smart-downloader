@@ -39,6 +39,13 @@ enum DebugLogMirror {
         guard let docs = FileManager.default.urls(for: .documentDirectory,
                                                  in: .userDomainMask).first else { return }
         let url = docs.appendingPathComponent(fileName)
+        // 体积上限：跨启动一直追加会无限涨（用户手机上不该留个只会变大的文件）。
+        // 超过 4MB 就重开一份（不做轮转：排障只看最近一次会话）。
+        if let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int,
+           size > 4 * 1024 * 1024 {
+            try? FileManager.default.removeItem(at: url)
+            NSLog("PLAYER_DBG [Entry] dbgLog rotated (前一份超过 4MB)")
+        }
         // O_APPEND 追加（不能先 createFile：它对已存在的路径会截断，
         // 一次会话里反复冷启动时前面几轮日志就没了 —— 实测只留下最后一轮）
         let fd = open(url.path, O_WRONLY | O_APPEND | O_CREAT, 0o644)

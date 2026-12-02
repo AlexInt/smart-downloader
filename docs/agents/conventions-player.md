@@ -142,5 +142,5 @@
   - `Infra/DebugLogMirror.swift`：DEBUG 默认把 `print` 镜像到 `Documents/player-dbg.log`（`-noDbgLog` 关），真机不用挂 Xcode 也能事后取证；
   - `[CHECK] hidden leftover …`：收起态 0.45s 后一行列出「此刻屏幕上还看得见哪些控件」（名字 + 屏幕坐标 + 父链乘算的实测 alpha，含 `presentation()` 值）；
   - `hiddenWatch`：收起期间 0.4s 巡检，**只在结果变化时**打一行，适合挂机复现偶发残影；
-  - `Infra/DebugFrameRing.swift`：进全屏每 0.5s `window.layer.render(in:)` 抓一帧（AVPlayerLayer 内容不进图，只剩 UI 墨迹），环形 12 张 `Documents/frame-ring/ring_NN.jpg`；中心「两条竖线 + 其余空」判据命中时另存 `anomaly_<ts>.jpg` 并附 chrome/scrub/视频层几何。`-frameRingProbe` 进全屏 2s 强制打一条上下文行，用来验证接线；`-noFrameRing` 关；
+  - `Infra/DebugFrameRing.swift`：进全屏每 0.5s `window.layer.render(in:)` 抓一帧（AVPlayerLayer 内容不进图，只剩 UI 墨迹），环形 12 张 `Documents/frame-ring/ring_NN.jpg`；中心「两条竖线 + 其余空」判据命中时另存 `anomaly_<ts>.jpg` 并附 chrome/scrub/视频层几何。**默认关闭**（2026-12-02 用户要求「不喜欢 App 在后台一直截图」）：只有带 `-frameRing` 才抓帧，`-frameRingProbe` 顺带开启并打一条上下文行，`-noFrameRing` 强制关；关闭时会把老版本留下的 `frame-ring/` 目录清掉一次（用户沙盒里不留排障残留）。`player-dbg.log` 超过 4MB 自动重开，不无限增长；
   - `[Container] videoFrame degenerate`：视频层被挤成细条时打（`< 40pt`），对应「画面只剩两条竖线」的另一种成因。

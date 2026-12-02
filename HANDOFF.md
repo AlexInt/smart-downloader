@@ -89,7 +89,8 @@ C2（站点接口）、C3（原生剧集详情页）已完成；Mac 真机整条
    `hiddenWatch` 变化巡检、`DebugFrameRing` 每 0.5s 抓一帧（视频层不进图，只剩 UI 墨迹）并带
    「中心两条竖线」判据；另有视频层被挤成细条的 `videoFrame degenerate` 日志。
    **2026-12-02 真机一轮（约 50s 横屏 + 多次滑动）未出现**，104 帧抓帧无命中。取证通道保留在 Debug 构建里
-   （`-noFrameRing` / `-noDbgLog` 可关，Release 不编译）；用户下次遇到时拉一次日志即可定案。
+   但**抓帧默认关闭**（用户 2026-12-02 明确「不喜欢 App 在后台一直截图」）：需要复现时用
+   `-frameRing` 启动才抓帧；`player-dbg.log` 仍默认写（超过 4MB 自动重开），`-noDbgLog` 可关。
    若真出现，最可能的候选仍是 `playPauseButton`（暂停双竖条正好在屏幕正中）。
 3. **浏览页「有时原生有时 web」**（A4）：已实测站点走 `history.pushState`，方案见
    `docs/agents/conventions-browser-downloads.md` 与本轮记忆；**未开工，需真机验**。
