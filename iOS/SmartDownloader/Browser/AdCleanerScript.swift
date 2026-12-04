@@ -237,6 +237,140 @@ enum AdCleanerScript {
         return false;
       }
 
+      // ---- 年龄门保护（2026-12-04）----
+      // 站点常把年龄门画成「通用弹窗组件 + 广告味类名」：野果短剧的弹窗正文容器就叫
+      // `.popup-ad`，正好命中下面的删除词表。这类层会被两条路同时误伤——CSS 词表把它
+      // `visibility:hidden`、MutationObserver 把它整块删掉——用户看到的就是「一层半透明
+      // 背板压着页面，正文和『已满18岁』按钮都没了」；年龄门脚本因为按钮不可见也不会点
+      //（约定 #18：年龄门是合法弹窗，只能点、不能删）。所以命中词表之前先判一次「像不像
+      // 年龄门」，像就整层放过，并把被我们藏掉的可见性还回去。
+      //
+      // 判据与 AgeGateScript 同源（年龄词 + 正向确认按钮 + 是浮层），但这里刻意**不看
+      // 可见性**：要看穿我们自己加的 visibility:hidden，用 textContent 而不是 innerText。
+      var GATE_AGE_RE = /周岁|十八|成年|年龄|未成年人|adult|age\s*(verification|gate|check)/i;
+      var GATE_NEG_RE = /未满|未成年|不满18|成年后见|好可惜|离开|退出|不同意|暂不|不进入|取消|返回/;
+
+      function gateAgeText(text) {
+        if (!text) return false;
+        if (GATE_AGE_RE.test(text)) return true;
+        return /(^|[^0-9])1[8８]([^0-9]|$)/.test(text);
+      }
+
+      // 与 AgeGateScript.positiveScore 同一张表：3 = 明确成年确认，2 = 进入/继续，1 = 泛同意
+      function gatePositiveScore(text) {
+        var t = String(text || '').replace(/\s+/g, '');
+        if (!t || t.length > 24 || GATE_NEG_RE.test(t)) return 0;
+        if (/(已满|已年满|我满|我已满|满)\s*(18|十八)\s*(岁|周岁)?/.test(t)) return 3;
+        if (/已成年|我成年|成年了|年满18|18岁以上|确认成年/.test(t)) return 3;
+        if (/继续观看|继续访问|继续浏览|进入网站|同意并继续|确定进入|进入本站|^进入/.test(t)) return 2;
+        if (/^(同意|确定|确认|我知道了|知道了|我已了解|我已知悉|我同意)/.test(t)) return 1;
+        return 0;
+      }
+
+      function gateOverlayish(el) {
+        try {
+          var r = el.getBoundingClientRect();
+          var vw = window.innerWidth || 1, vh = window.innerHeight || 1;
+          var role = (el.getAttribute && el.getAttribute('role')) || '';
+          if (role === 'dialog' || role === 'alertdialog') return true;
+          if (r.width < vw * 0.9 || r.height < vh * 0.8) return false;
+          var n = el;
+          for (var i = 0; n && n.nodeType === 1 && i < 8; i++) {
+            var cs = getComputedStyle(n);
+            if (cs.position === 'fixed' || cs.position === 'absolute') return true;
+            if (n === document.body) break;
+            n = n.parentElement;
+          }
+        } catch (e) {}
+        return false;
+      }
+
+      // 从任意节点往上找它所在的浮层（年龄门正文容器本身不是浮层，祖先才是）
+      function gateLayerOf(el) {
+        var n = el;
+        for (var i = 0; n && n.nodeType === 1 && i < 8; i++) {
+          if (gateOverlayish(n)) return n;
+          if (n === document.body) break;
+          n = n.parentElement;
+        }
+        return null;
+      }
+
+      function isAgeGateLayer(layer) {
+        try {
+          var text = layer.textContent || '';
+          if (text.length > 4000 || !gateAgeText(text)) return false;
+          var nodes = layer.querySelectorAll(
+            'button,[role="button"],a,[onclick],input[type="button"],input[type="submit"]');
+          for (var i = 0; i < nodes.length && i < 60; i++) {
+            var label = '';
+            try { label = nodes[i].innerText || nodes[i].value || nodes[i].textContent || ''; } catch (e) {}
+            if (gatePositiveScore(label) > 0) return true;
+          }
+        } catch (e) {}
+        return false;
+      }
+
+      // 把这一层里被我们（词表）藏掉的节点还原成可见，并打上 data-dwgate 记号
+      function protectAgeGate(layer) {
+        var fixed = 0;
+        try {
+          layer.setAttribute('data-dwgate', '1');
+          if (layer.getAttribute('data-dwhidden') === '1') {
+            restoreLayer(layer, 'ageGate(还原可见)');
+            fixed++;
+          }
+          // 浮层自己就命中词表（类名带 popup-ad 的弹窗根节点）：CSS 生效的是
+          // visibility:hidden !important，只有 inline !important 能盖过
+          try {
+            var lcs = getComputedStyle(layer);
+            if (lcs.visibility === 'hidden') {
+              layer.style.setProperty('visibility', 'visible', 'important');
+              fixed++;
+            }
+            if (lcs.pointerEvents === 'none') {
+              layer.style.setProperty('pointer-events', 'auto', 'important');
+              fixed++;
+            }
+          } catch (e) {}
+          var all = layer.querySelectorAll('*');
+          for (var i = 0; i < all.length && i < 600; i++) {
+            var n = all[i];
+            var matched = false;
+            for (var j = 0; j < SELECTORS.length; j++) {
+              try { if (n.matches(SELECTORS[j])) { matched = true; break; } } catch (e) {}
+            }
+            if (!matched) continue;
+            n.setAttribute('data-dwgate', '1');
+            var cs = null;
+            try { cs = getComputedStyle(n); } catch (e) { continue; }
+            if (cs.visibility === 'hidden') {
+              n.style.setProperty('visibility', 'visible', 'important');
+              fixed++;
+            }
+            if (cs.pointerEvents === 'none') {
+              n.style.setProperty('pointer-events', 'auto', 'important');
+              fixed++;
+            }
+          }
+        } catch (e) {}
+        sayRaw('ageGateKept', sig(layer) + ' 年龄门命中广告词表，不删不藏' +
+               (fixed ? '，已还原可见性 ' + fixed + ' 处' : ''));
+        return true;
+      }
+
+      // 命中词表前的总闸：返回 true = 已按年龄门放过，调用方必须放弃本次处理
+      function keptAsAgeGate(el) {
+        try {
+          if (el.getAttribute && el.getAttribute('data-dwgate') === '1') return true;
+          var layer = gateLayerOf(el);
+          if (!layer) return false;
+          if (layer.getAttribute('data-dwgate') === '1') return true;
+          if (!isAgeGateLayer(layer)) return false;
+          return protectAgeGate(layer);
+        } catch (e) { return false; }
+      }
+
       // 删掉广告节点后，它的祖先里可能有一块全屏 fixed 背板（站点把暗色底画在
       // 背板而不是弹窗上）——内容一空要立刻复查，否则会留下一层遮罩盖住页面。
       function checkEnclosingLayers(from) {
@@ -256,6 +390,9 @@ enum AdCleanerScript {
           var m = false;
           try { m = el.matches(sel); } catch (e) {}
           if (!m) continue;
+          // 只在**确实命中词表**时才做年龄门判定：全量扫描里每个新增节点都量 rect
+          // 会强制布局，视频站一屏几百个节点顶不住
+          if (keptAsAgeGate(el)) return true;
           try {
             if (el.querySelector('video')) return true; // 播放器容器，放过
             var parent = el.parentNode;
@@ -308,12 +445,18 @@ enum AdCleanerScript {
           if (cs.position !== 'fixed') return;
           if (cs.display === 'none') return;
           var hiddenByUs = f.getAttribute('data-dwhidden') === '1';
-          // 站点自己藏起来的层不管；但「被我们藏起来」的层必须继续往下走，
-          // 否则永远走不到 restore / 删除分支（年龄确认弹窗就是这么消失的）
-          if (cs.visibility === 'hidden' && !hiddenByUs) return;
           var r = f.getBoundingClientRect();
           var vw = window.innerWidth, vh = window.innerHeight;
           if (r.width < vw * 0.9 || r.height < vh * 0.85) return;
+          // 年龄门整层（含被我们 CSS 词表藏掉的正文）：一律放过，并把可见性还回去。
+          // 不能只靠下面的 hasRealContent——正文被词表藏起来后它永远判「空层」，
+          // 于是隐藏 → 2s 后删，用户只剩一张半透明背板（2026-12-04 合成页实证）。
+          // 这一步必须放在「站点自己藏的就 return」之前：弹窗根节点本身命中词表时，
+          // 它在我们眼里正是 visibility:hidden，那个 return 会让保护逻辑永远走不到。
+          if (keptAsAgeGate(f)) return;
+          // 站点自己藏起来的层不管；但「被我们藏起来」的层必须继续往下走，
+          // 否则永远走不到 restore / 删除分支（年龄确认弹窗就是这么消失的）
+          if (cs.visibility === 'hidden' && !hiddenByUs) return;
 
           var seen = parseInt(f.getAttribute('data-dwseen') || '0', 10);
           var real;
@@ -372,6 +515,7 @@ enum AdCleanerScript {
             try {
               if (!el || !el.parentNode) continue;
               if (el.querySelector('video')) continue;
+              if (keptAsAgeGate(el)) continue;
               var parent = el.parentNode;
               parent.removeChild(el);
               say('removed', el, SELECTORS[i]);

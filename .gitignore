@@ -52,6 +52,7 @@ iOS/smoke/playtest
 iOS/smoke/fetchtest
 iOS/smoke/videocli
 iOS/smoke/dumpdrama
+iOS/smoke/ageprobe
 iOS/smoke/out/
 iOS/smoke_screenshot*.png
 

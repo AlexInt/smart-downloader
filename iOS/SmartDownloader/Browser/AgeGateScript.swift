@@ -179,6 +179,44 @@ enum AgeGateScript {
         return best ? { el: best, score: bestScore } : null;
       }
 
+      // 广告清理的 CSS 词表会给「广告味类名」加 visibility:hidden !important，而站点
+      // 常把年龄门正文放进这种容器（野果短剧的弹窗正文容器就叫 .popup-ad）。那样按钮在
+      // 我们眼里是不可见的：findConfirmButton 找不到 → 永远不会点，用户只看到背板。
+      // 判据一旦成立，就先把这一层里被藏掉的可见性还回去（只动 visibility /
+      // pointer-events，不碰 display —— 站点自己 display:none 的内容保持原样）。
+      function unhideLayer(root) {
+        var fixed = 0;
+        try {
+          if (root) {
+            var rs = getComputedStyle(root);
+            if (rs.visibility === 'hidden') {
+              root.style.setProperty('visibility', 'visible', 'important');
+              fixed++;
+            }
+            if (rs.pointerEvents === 'none') {
+              root.style.setProperty('pointer-events', 'auto', 'important');
+              fixed++;
+            }
+          }
+          var all = root ? root.querySelectorAll('*') : [];
+          for (var i = 0; i < all.length && i < 600; i++) {
+            var n = all[i];
+            var cs = null;
+            try { cs = getComputedStyle(n); } catch (e) { continue; }
+            if (cs.visibility === 'hidden') {
+              n.style.setProperty('visibility', 'visible', 'important');
+              fixed++;
+            }
+            if (cs.pointerEvents === 'none') {
+              n.style.setProperty('pointer-events', 'auto', 'important');
+              fixed++;
+            }
+          }
+        } catch (e) {}
+        if (fixed) say('unhide count=' + fixed + ' ' + sig(root));
+        return fixed;
+      }
+
       // 判据失败的原因只在「变了」时打一条：每秒轮询若每次都打，日志会被刷满，
       // 但完全不记又没法判断「为什么不点」。
       var lastScan = '';
@@ -187,13 +225,23 @@ enum AgeGateScript {
         var notes = [];
         for (var i = 0; i < list.length; i++) {
           var el = list[i];
-          if (!isShown(el)) continue;
           var info = overlayInfo(el);
           if (!info) continue;
           var text = '';
           try { text = el.innerText || el.textContent || ''; } catch (e) {}
           if (!hasAgeWords(text)) continue;
+          // 被我们自己的 CSS 藏起来的层：先还原可见性再判/点（只看 inline 能盖过
+          // stylesheet 的 !important，所以用 important 还回去）
+          if (!isShown(el)) {
+            unhideLayer(el);
+            if (!isShown(el)) continue;
+          }
           var btn = findConfirmButton(el);
+          if (!btn) {
+            // 按钮本身被藏掉的情形：还原后再找一次
+            unhideLayer(el);
+            btn = findConfirmButton(el);
+          }
           if (!btn) {
             notes.push('ageLayerNoButton' + sig(el));
             continue;
@@ -244,12 +292,12 @@ enum AgeGateScript {
 
       function attempt() {
         if (state.busy) return;
-        if (state.gave) return;
         if (state.doneAt && Date.now() - state.doneAt < 5000) return;
         var gate = findGate();
         if (!gate) return;
         var now = Date.now();
         if (gate.overlay === state.lastOverlay) {
+          if (state.gave) return;
           if (state.tries >= 4) {
             state.gave = true;
             say('gaveUp tries=' + state.tries + ' ' + sig(gate.overlay));
@@ -257,13 +305,19 @@ enum AgeGateScript {
           }
           if (now - state.lastAt < 700) return;   // 节流：点完先等复核，别连点
         } else {
+          // 换了节点 = 站点重渲染了弹窗（冷加载水合时常见）：旧节点上的 gaveUp 不该
+          // 把新弹窗也锁死，重新给 4 次机会
           state.lastOverlay = gate.overlay;
           state.tries = 0;
+          state.gave = false;
           pointerMode = false;
         }
         if (now - state.lastAt < 700) return;
         state.lastAt = now;
         state.tries++;
+        // 弹窗是「居中 + 可滚动」：正文比可视区高时，按钮可能落在滚动区外。
+        // 先把按钮滚进视野再点（后续坐标派发也才对准真按钮）
+        try { gate.button.scrollIntoView({ block: 'center', inline: 'center' }); } catch (e) {}
         var how = fire(gate.button);
         say('clicked #' + state.tries + ' score=' + gate.score + ' via=' + how +
             ' overlay' + sig(gate.overlay) + ' role=' + gate.role +

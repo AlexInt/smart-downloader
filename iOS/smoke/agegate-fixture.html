@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="zh-CN" class="age-lock">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>年龄门合成页</title>
+<style>
+  html, body { margin: 0; }
+  html.age-lock, html.age-lock body { overflow: hidden !important; }
+  body { background: #111; color: #f5f5f5; font: 16px -apple-system, "PingFang SC", sans-serif; }
+  main { padding: 20px; }
+  .gate { position: fixed; inset: 0; z-index: 1000; display: flex; flex-direction: column;
+          align-items: center; justify-content: center; overflow-y: auto; background: rgba(0,0,0,.72); }
+  .gate .box { width: 100%; max-width: 680px; display: flex; flex-direction: column;
+               align-items: center; padding: 20px 0 40px; }
+  .gate p { text-align: center; margin: 24px 16px; }
+  .gate button { margin-top: 16px; padding: 14px 32px; font-size: 17px; border: 0;
+                 border-radius: 999px; }
+  #ok { background: #e2463c; color: #fff; }
+  #no { background: transparent; color: #9aa; font-size: 14px; padding: 6px; }
+</style>
+</head>
+<body>
+<main>
+  <h3>年龄门合成页（popup-ad 类名冲突用例）</h3>
+  <p>本页正文里故意放一个「继续观看」按钮：年龄门脚本只能点浮层里的确认按钮，
+     点到这个页面级按钮就是误判（html.class 会变成 wrong-click）。</p>
+  <p>无关数字 1180 / 2018 / 118 不应命中年龄词。</p>
+  <button id="pagebtn">继续观看</button>
+  <p>（?noga=1 时不渲染年龄门浮层：本页按钮必须保持没被点，html 上不出现 wrongclick）</p>
+</main>
+
+<!-- 复刻站点的结构：三层浮层（role=dialog 全屏 fixed），正文包在 popup-ad 容器里。
+     站点的弹窗组件就用这个类名，而 popup-ad 在 AdCleanerScript 的删除词表里。 -->
+<div id="gate" class="gate" role="dialog" aria-modal="true" aria-label="弹窗">
+  <div class="popup-ad box">
+    <img src="data:image/svg+xml;utf8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='264' height='60'%3E%3Crect width='264' height='60' fill='%23222'/%3E%3Ctext x='12' y='38' fill='%23eee' font-size='20'%3E野果短剧%3C/text%3E%3C/svg%3E" alt="野果短剧">
+    <p>本站内容仅适合年满18周岁的用户观看，请确认您的年龄后继续。</p>
+    <button id="ok">已满18岁 继续观看</button>
+    <button id="no">好可惜 成年后见</button>
+  </div>
+</div>
+
+<script>
+  function pass() {
+    document.documentElement.classList.add('age-ok');
+    document.documentElement.style.overflowY = 'auto';
+    var g = document.getElementById('gate');
+    if (g) g.remove();
+  }
+  document.getElementById('pagebtn').addEventListener('click', function () {
+    document.documentElement.classList.add('wrongclick');
+  });
+  if (location.search.indexOf('noga') >= 0) {
+    document.addEventListener('DOMContentLoaded', function () {
+      var g = document.getElementById('gate');
+      if (g) g.remove();
+    });
+  }
+  document.getElementById('ok').addEventListener('click', pass);
+  document.getElementById('no').addEventListener('click', function () {
+    document.documentElement.className = 'age-rejected';
+  });
+</script>
+</body>
+</html>
