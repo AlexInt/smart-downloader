@@ -3,6 +3,10 @@ import SwiftDownloadCore
 
 @main
 struct SmartDownloaderMacApp: App {
+    init() {
+        MacDebugLogMirror.start()
+    }
+
     @State private var address = ""
     @State private var command: BrowserCommand?
     @State private var canGoBack = false

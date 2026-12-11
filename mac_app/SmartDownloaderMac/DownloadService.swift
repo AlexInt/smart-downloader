@@ -132,32 +132,47 @@ final class DownloadService {
         publish(payload, finished: snapshot.state.isFinished)
         switch snapshot.state {
         case .done:
-            lock.lock(); let title = titles[id] ?? "download"; lock.unlock()
+            lock.lock()
+            let title = titles[id] ?? "download"
+            let epTask = episodeTasks[id]   // handleEpisode 已清，这里从终态快照前取
+            lock.unlock()
+            // handleEpisode 里 episodeTasks[id] 已被移除；重新取一次（lock 已放）。
+            // 直接传 episode 任务（含 site/dramaID/episodeID），导出完成后回写最终路径。
+            let episodeForExport: EpisodeTask? = epTask ?? lastFinishedEpisode(id: id)
             exportMP4(playlist: snapshot.outputURL, title: title,
-                      current: snapshot.current, total: snapshot.total, episode: isEpisodeTask)
+                      current: snapshot.current, total: snapshot.total, episode: episodeForExport)
         default:
             break
         }
     }
 
+    /// done 时 handleEpisode 已把 episodeTasks[id] 移除——导出回写需要任务身份，
+    /// 在移除前留一份（handleEpisode 与 handle 同一次回调内先后执行，顺序固定）。
+    private var finishedEpisodeTasks: [String: EpisodeTask] = [:]
+    private func lastFinishedEpisode(id: String) -> EpisodeTask? {
+        lock.lock(); defer { lock.unlock() }
+        return finishedEpisodeTasks.removeValue(forKey: id)
+    }
+
     private func handleEpisode(id: String, snapshot: SDTaskSnapshot) {
         lock.lock()
         let episode = episodeTasks[id]
-        if snapshot.state.isFinished { episodeTasks[id] = nil }
+        if snapshot.state.isFinished {
+            episodeTasks[id] = nil
+            if let episode { finishedEpisodeTasks[id] = episode }
+        }
         lock.unlock()
         guard let episode else { return }
         if case .done = snapshot.state, let playlist = snapshot.outputURL {
-            // review M2（2026-12-11）：markDownloaded 必须记「还活着的路径」。
-            // HLS 目录在 MP4 导出成功后会被删（MP4-only 布局），存它的路径 →
-            // revealEpisode NSWorkspace.open 打开一个不存在的目录，静默扑空。
-            // 终态优先 MP4 单文件；无 MP4（导出失败等）才回退集目录。
+            // done 时先记 HLS 目录（此刻 MP4 还没导出）；exportMP4 成功后会
+            // 用 markDownloaded 回写最终 MP4 路径（见 exportMP4 注释）。
+            // 这里记 HLS 目录保证「导出失败」时 reveal 仍能打开 HLS 产物。
             let folder = playlist.deletingLastPathComponent()
-            let mp4 = SDEpisodeIndex.playableSingleFile(folder, fileManager: .default)
-            let recordPath = (mp4 ?? folder).path
+            let recordPath = folder.path
             SDDramaCache.markDownloaded(site: episode.site, dramaID: episode.dramaID,
                                         episodeID: episode.episodeID, folder: recordPath)
             print("MAC_DBG [Drama] done ep=\(episode.sort) id=\(episode.episodeID) "
-                  + "folder=\(recordPath)\(mp4 == nil ? "（HLS 目录，导出未成功）" : "")")
+                  + "folder(暂记 HLS)=\(recordPath)（导出成功后会回写 MP4 路径）")
         }
         if case .failed(let message) = snapshot.state {
             print("MAC_DBG [Drama] FAIL ep=\(episode.sort) id=\(episode.episodeID) error=\(message)")
@@ -171,8 +186,11 @@ final class DownloadService {
     /// （2026-12-11 用户拍板：Mac App 无内置播放器，TS 切片是纯占位垃圾，
     /// 与 CLI 行为对齐——产物就是单文件 MP4）。
     /// 失败仅记日志，保留 HLS 产物与成功态。
-    /// episode = 剧集选集任务：导出完成不再回发全局 done（否则顶栏会再钉一次「下载完成」）。
-    private func exportMP4(playlist: URL?, title: String, current: Int, total: Int, episode: Bool = false) {
+    /// episode = 剧集选集任务：导出完成不回发全局 done，但**回写最终路径**
+    /// （done 时先记了 HLS 目录，导出成功后目录已删，缓存必须改指 MP4——
+    /// 否则「点已下载的集打开」扑空，2026-12-11 用户实报「下到哪里了找不到」）。
+    private func exportMP4(playlist: URL?, title: String, current: Int, total: Int,
+                           episode: EpisodeTask? = nil) {
         guard let playlist else { return }
         DispatchQueue.global(qos: .utility).async {
             do {
@@ -189,7 +207,18 @@ final class DownloadService {
                 } catch {
                     print("MAC_DBG [Download] HLS 清理失败（保留切片）: \(error.localizedDescription)")
                 }
-                if !episode {
+                if let episode {
+                    // 最终路径回写：缓存/VM 里的 folder 从 HLS 目录改指 MP4 文件
+                    SDDramaCache.markDownloaded(site: episode.site, dramaID: episode.dramaID,
+                                                episodeID: episode.episodeID, folder: mp4.path)
+                    print("MAC_DBG [Drama] export done ep=\(episode.sort) folder 回写=\(mp4.path)")
+                    DispatchQueue.main.async {
+                        self.onEpisodeStatus?(EpisodeStatus(
+                            episode: episode,
+                            snapshot: SDTaskSnapshot(state: .done(output: ""), current: current,
+                                                     total: total, outputURL: mp4)))
+                    }
+                } else {
                     self.publish(["state": "done", "current": current, "total": total,
                                   "message": "", "output": mp4.path], finished: true)
                 }
