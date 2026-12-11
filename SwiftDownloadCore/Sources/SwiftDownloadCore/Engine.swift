@@ -158,7 +158,28 @@ public final class SDDownloadEngine: @unchecked Sendable {
             emit(.saving, onStatus: onStatus)
             let isTS = Self.isTSStream(tempDir: tempDir, hasInit: initData != nil)
             let root = Self.downloadsDir()
-            let parentDir = task.seriesName.map { Self.seriesDirectory(for: $0, in: root) } ?? root
+            // Mac 平铺布局（2026-12-11 用户两次拍板）：
+            // ① 每集不再套「第NN集」子目录，集内容直接躺剧目录下；
+            // ② 目录与 MP4 文件名带剧名 + SXX 季号：
+            //    「有五个姐姐的我 第二季」→ 目录「有五个姐姐的我_S02」/
+            //    HLS 中间态「有五个姐姐的我_S02/有五个姐姐的我_s02ep10/」
+            //    → 导出后「有五个姐姐的我_S02/有五个姐姐的我s02ep10.mp4」。
+            // 剧名里的「第N季」折算成 SNN；无季号默认 S01。
+            let season = Self.seasonNumber(fromSeriesName: task.seriesName)
+            let seasonTag = String(format: "S%02d", season)
+            let parentDir: URL
+            let folderBase: String
+            let mp4Base: String
+            if let seriesName = task.seriesName, let sort = task.episodeSort {
+                let stem = Self.sanitizeTitle(seriesName) ?? "download"
+                parentDir = root.appendingPathComponent("\(stem)_\(seasonTag)", isDirectory: true)
+                folderBase = "\(stem)_s\(season)ep\(sort)"
+                mp4Base = "\(stem)_s\(season)ep\(sort)"
+            } else {
+                parentDir = root
+                folderBase = task.title
+                mp4Base = task.title
+            }
             try FileManager.default.createDirectory(at: parentDir, withIntermediateDirectories: true)
             if task.seriesName != nil, let sort = task.episodeSort {
                 let siblings = (try? FileManager.default.contentsOfDirectory(
@@ -168,9 +189,8 @@ public final class SDDownloadEngine: @unchecked Sendable {
                     try? FileManager.default.removeItem(at: sibling)
                 }
             }
-            let folder = parentDir.appendingPathComponent(Self.uniqueFolderName(base: task.title, in: parentDir),
+            let folder = parentDir.appendingPathComponent(Self.uniqueFolderName(base: folderBase, in: parentDir),
                                                           isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let ext = isTS ? "ts" : "m4s"
             for index in 0..<playlist.segments.count {
                 let source = tempDir.appendingPathComponent(Self.tempSegName(index))
@@ -233,12 +253,53 @@ public final class SDDownloadEngine: @unchecked Sendable {
         return lines.joined(separator: "\n") + "\n"
     }
 
-    /// 从「第NN集」目录名解析集号（与 iOS DownloadManager.episodeSort 同口径）
+    /// 剧名里的季号：「第二季」「第2季」「Season 2」「S2」→ 2；无季号 → 1。
+    public static func seasonNumber(fromSeriesName name: String?) -> Int {
+        guard let name, !name.isEmpty else { return 1 }
+        let patterns = [#"(?:^|\s)(?:S|Season\s*)(\d+)(?:$|\s)"#,
+                        #"第\s*(\d+)\s*季"#,
+                        #"第\s*([一二三四五六七八九十]+)\s*季"#]
+        for pattern in patterns {
+            guard let range = name.range(of: pattern, options: .regularExpression) else { continue }
+            let token = String(name[range])
+            if let digits = token.filter({ $0.isNumber }).isEmpty ? nil : token.filter({ $0.isNumber }),
+               let n = Int(digits), n > 0 {
+                return n
+            }
+            // 中文数字
+            let cnMap = ["一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10]
+            for (cn, value) in cnMap where token.contains(cn) {
+                return value
+            }
+        }
+        return 1
+    }
+
+    /// 从目录/文件名解析集号：两种口径——
+    /// 「第NN集[ (n) ]」（两级 HLS 布局，非锚定以兼容「第01集(1)」去重，与 iOS 同规）
+    /// 「epNN[.mp4]」（Mac 平铺 MP4 布局，须锚定结尾避免误伤含 "ep" 的普通词；
+    /// 匹配前剥掉扩展名，否则 `\d\s*$` 被 ".mp4" 挡住）。
+    /// **这是全库唯一的「名字 → 集号」入口**：调用方不要再自己 format/parse。
     public static func episodeSort(fromFolderName name: String) -> Int? {
-        let pattern = #"第\s*(\d+)\s*集"#
-        guard let range = name.range(of: pattern, options: .regularExpression) else { return nil }
-        let digits = name[range].filter { $0.isNumber }
-        return Int(digits)
+        let stem = (name as NSString).deletingPathExtension
+        for text in [stem, name] {
+            // epNN 须锚定结尾（含 sNNepNN 变体，如「剧名_s02ep10」），
+            // 避免误伤含 ep 的普通词；第NN集保持非锚定（兼容「第01集(1)」去重后缀）。
+            // 注意 sNNepNN 只取 ep 后的数字（s02 是季号，不能混进集号）。
+            for pattern in [#"(?:^|_)s\d+ep\s*(\d+)\s*$"#, #"(?:^|\s)ep\s*(\d+)\s*$"#, #"第\s*(\d+)\s*集"#] {
+                guard let range = text.range(of: pattern, options: .regularExpression) else { continue }
+                let matched = text[range]
+                let digits: String
+                if matched.range(of: #"ep"#, options: .regularExpression) != nil {
+                    // 取最后一个 ep 之后的部分，剥掉季号前缀
+                    digits = matched.split(separator: "e").last.map(String.init)?.filter { $0.isNumber } ?? ""
+                } else {
+                    digits = matched.filter { $0.isNumber }
+                }
+                if let sort = Int(digits) { return sort }
+            }
+        }
+        return nil
     }
 
     public static func cleanTitle(_ raw: String) -> String {

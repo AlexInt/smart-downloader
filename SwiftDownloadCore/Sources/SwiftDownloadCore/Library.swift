@@ -31,14 +31,23 @@ public struct SDEpisodeIndex: Sendable {
         let subs = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
         var grouped: [Int: [URL]] = [:]
         var unparsed: [URL] = []
-        for folder in subs {
-            guard fm.fileExists(atPath: folder.appendingPathComponent("playlist.m3u8").path)
-                  || playableSingleFile(folder, fileManager: fm) != nil else { continue }
-            guard let sort = SDDownloadEngine.episodeSort(fromFolderName: folder.lastPathComponent) else {
-                unparsed.append(folder)
-                continue
+        for item in subs {
+            let isDirectory = (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+            if isDirectory {
+                // 「第NN集」两级布局（存量）或 epNN 导出中间态（切片未清时残留）
+                guard fm.fileExists(atPath: item.appendingPathComponent("playlist.m3u8").path)
+                      || playableSingleFile(item, fileManager: fm) != nil else { continue }
+                guard let sort = SDDownloadEngine.episodeSort(fromFolderName: item.lastPathComponent) else {
+                    unparsed.append(item)
+                    continue
+                }
+                grouped[sort, default: []].append(item)
+            } else if let sort = SDDownloadEngine.episodeSort(fromFolderName: item.lastPathComponent),
+                      ["mp4", "m4v", "mov"].contains(item.pathExtension.lowercased()) {
+                // 平铺 MP4 终态（2026-12-11 用户两次拍板）：
+                // 「epNN.mp4」或「剧名_sNepNN.mp4」直接躺剧目录，导出成功后集目录已删
+                grouped[sort, default: []].append(item)
             }
-            grouped[sort, default: []].append(folder)
         }
 
         var bySort: [Int: Entry] = [:]
@@ -57,9 +66,11 @@ public struct SDEpisodeIndex: Sendable {
                               unparsed: unparsed, seriesDirectory: dir)
     }
 
-    /// 无「(1)」后缀的目录优先，其次创建时间最新（与 iOS preferredEpisodeFolder 同规则）
+    /// 同集多份时的优先规则：终态 epNN.mp4 最优先 → 无「(1)」后缀目录 → 创建时间最新（与 iOS 同规则）。
     public static func preferredEpisodeFolder(_ urls: [URL], sort: Int) -> URL? {
         guard urls.count > 1 else { return urls.first }
+        let epFlat = String(format: "ep%d.mp4", sort)
+        if let exact = urls.first(where: { $0.lastPathComponent == epFlat }) { return exact }
         let base = String(format: "第%02d集", sort)
         if let exact = urls.first(where: { $0.lastPathComponent == base }) { return exact }
         func stamp(_ url: URL) -> Date {
@@ -118,10 +129,18 @@ public enum SDLibrary {
                 let kept = index.bySort.values.map(\.folderURL)
                     .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) + index.unparsed
                 for ep in kept {
-                    // 优先 MP4 单文件（导出后 HLS 已删）；无 MP4 才回退 playlist.m3u8
-                    if let mp4 = playableSingleFile(ep, fileManager: fm) {
-                        items.append(makeSingleFile(mp4, series: entry.lastPathComponent,
+                    let isDir = (try? ep.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
+                    if !isDir {
+                        // epNN.mp4 平铺终态（2026-12-11 用户拍板）：条目就是 MP4 本身，无集目录
+                        items.append(makeSingleFile(ep, series: entry.lastPathComponent,
                                                     sort: SDDownloadEngine.episodeSort(fromFolderName: ep.lastPathComponent)))
+                        continue
+                    }
+                    // 集目录：优先 MP4 单文件（导出后 HLS 已删）；无 MP4 才回退 playlist.m3u8
+                    if let mp4 = SDEpisodeIndex.playableSingleFile(ep, fileManager: fm) {
+                        items.append(makeSingleFile(mp4, series: entry.lastPathComponent,
+                                                    sort: SDDownloadEngine.episodeSort(fromFolderName: mp4.lastPathComponent)
+                                                                        ?? SDDownloadEngine.episodeSort(fromFolderName: ep.lastPathComponent)))
                     } else {
                         let epPlaylist = ep.appendingPathComponent("playlist.m3u8")
                         items.append(makeItem(title: ep.lastPathComponent, playlist: epPlaylist,

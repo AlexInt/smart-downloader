@@ -158,7 +158,10 @@ final class DownloadService {
         guard let playlist else { return }
         DispatchQueue.global(qos: .utility).async {
             do {
-                let mp4 = try SDMP4Exporter.export(playlist: playlist, preferredName: title)
+                // MP4 文件名与 HLS 目录同名（目录名已含 剧名_s季ep集，Engine 落盘时定好）——
+                // 只换扩展名；title 兜底（散装嗅探任务没有 seriesName）。
+                let base = playlist.deletingLastPathComponent().lastPathComponent
+                let mp4 = try SDMP4Exporter.export(playlist: playlist, preferredName: base.isEmpty ? title : base)
                 print("MAC_DBG [Download] MP4 导出完成 \(mp4.path)")
                 // 导出成功 → 删除 HLS 目录（playlist.m3u8 + 切片），只留 MP4。
                 let hlsDir = playlist.deletingLastPathComponent()
