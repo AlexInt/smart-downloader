@@ -25,6 +25,8 @@ struct BrowserView: View {
     /// 旧的已下载浮层面板被下载页取代，不再两套并排）。
     var onShowDownloads: () -> Void = {}
     var onOpenDrama: (SDDramaTarget) -> Void = { _ in }
+    /// 剧集链接被路由拦截 → 推原生剧集页（架构评审 ④：一个路由策略）
+    var onRouteDrama: (SDDramaTarget) -> Void = { _ in }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -132,7 +134,8 @@ struct BrowserView: View {
                 canGoBack: $canGoBack,
                 canGoForward: $canGoForward,
                 statusText: $statusText,
-                downloads: downloads
+                downloads: downloads,
+                onRouteDrama: onRouteDrama
             )
             .background(PaperColor.paperCanvas)
         }

@@ -15,6 +15,9 @@ struct BrowserWebView: NSViewRepresentable {
     @Binding var canGoForward: Bool
     @Binding var statusText: String
     var downloads: DownloadService
+    /// 剧集链接路由 → 推原生剧集页（架构评审 ④：一个路由策略）。
+    /// 默认不拦（设置里开了「Web 剧集页」就放行）。
+    var onRouteDrama: (SDDramaTarget) -> Void = { _ in }
 
     func makeCoordinator() -> Coordinator { Coordinator(downloads: downloads) }
 
@@ -243,6 +246,22 @@ struct BrowserWebView: NSViewRepresentable {
                 + "document.dispatchEvent(new Event('sd-downloaded-sorts'));")
         }
 
+        /// 路由去重：同一部剧只推一次原生页（iOS 同口径 lastAutoDramaKey）
+        private var lastRoutedDramaKey: String = ""
+
+        /// 剧集链接 → 推原生剧集页（架构评审 ④）。
+        /// 两条入口共用：① decidePolicy（整页导航）② browserURL 上报（SPA pushState）。
+        func routeToDrama(_ target: SDDramaTarget) {
+            let key = "\(target.site)#\(target.dramaID)"
+            guard lastRoutedDramaKey != key else {
+                print("MAC_DBG [Route] 剧集 \(key) 已推过，跳过（去重）")
+                return
+            }
+            lastRoutedDramaKey = key
+            print("MAC_DBG [Route] 推原生剧集页 \(key)")
+            parent?.onRouteDrama(target)
+        }
+
         /// 磁盘扫描逻辑已下沉 SwiftDownloadCore（SDEpisodeIndex.downloadedSorts）——
         /// 浮层按钮与选集格/已下载面板共用同一事实源。
 
@@ -285,6 +304,19 @@ struct BrowserWebView: NSViewRepresentable {
                 }
                 return
             }
+            // 剧集链接 → 原生剧集页（架构评审 ④「浏览页路由一个策略」，与 iOS 同口径：
+            // 默认拦下并推原生页；设置里开「Web 剧集页」则放行走网页）。
+            if navigationAction.targetFrame?.isMainFrame != false,
+               let url = navigationAction.request.url,
+               let target = SDDramaTarget.parse(url.absoluteString),
+               !MacDramaRoutePreferences.useWebDramaPage {
+                print("MAC_DBG [Route] 拦截剧集链接 \(target.dramaID) → 推原生剧集页")
+                decisionHandler(.cancel)
+                DispatchQueue.main.async { [weak self] in
+                    self?.parent?.onRouteDrama(target)
+                }
+                return
+            }
             decisionHandler(.allow)
         }
 
@@ -292,6 +324,14 @@ struct BrowserWebView: NSViewRepresentable {
                                    didReceive message: WKScriptMessage) {
             if message.name == "browserURL" {
                 syncAddress(message.body as? String, source: "js")
+                // 剧集链接路由（架构评审 ④）：站点是 Vue SPA，点进剧集页走
+                // history.pushState，没有 decidePolicy 回调——URL 上报通道才是
+                // SPA 路由的真实触发点。与原生导航拦截共用同一个判定与去重。
+                if let raw = message.body as? String,
+                   let target = SDDramaTarget.parse(raw),
+                   !MacDramaRoutePreferences.useWebDramaPage {
+                    routeToDrama(target)
+                }
                 // URL 驱动的已下载判定（2026-12-11 用户拍板「你不能检测 url 吗」）：
                 // page 脚本每次 URL 变化都走这条通道（pushState/replaceState/hash
                 // 全覆盖，比 WKNavigation 回调可靠），原生收到即推最新已下载集号表。

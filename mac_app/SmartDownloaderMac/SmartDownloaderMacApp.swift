@@ -54,7 +54,8 @@ struct SmartDownloaderMacApp: App {
                 statusText: $statusText,
                 downloads: downloads,
                 onShowDownloads: { sidebarSelection = .downloads },
-                onOpenDrama: { target in dramaTarget = DramaTargetBox(target: target) }
+                onOpenDrama: { target in dramaTarget = DramaTargetBox(target: target) },
+                onRouteDrama: { target in dramaTarget = DramaTargetBox(target: target) }
             )
         case .downloads:
             MacDownloadsView(service: downloads)
