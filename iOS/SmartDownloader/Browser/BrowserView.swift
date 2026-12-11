@@ -549,6 +549,10 @@ struct WebViewContainer: UIViewRepresentable {
             guard let coordinator else { return }
             let current = view.url?.absoluteString ?? ""
             print("BROWSER: url -> \(current)")
+            // 导航失败/重建瞬间 webView.url 会变 nil（KVO 报空串）：不回写地址栏，
+            // 否则用户输入的网址被 App 自己抹掉（真机实证：-1005 失败后输入框变空）。
+            // 失败目标的回填在 didFailProvisionalNavigation 里做。
+            guard !current.isEmpty else { return }
             // URL 变成剧集页（SPA pushState 或提交）：回调宿主决策（推原生页/回退列表）
             if let target = DramaTarget.parse(current) {
                 coordinator.parent.onDramaURLDetected(target, !view.isLoading)
@@ -844,6 +848,12 @@ struct WebViewContainer: UIViewRepresentable {
             if code == NSURLErrorCancelled {
                 print("BROWSER: 导航取消(-999) 忽略 url=\(lastMainURL?.absoluteString ?? "?")")
                 return
+            }
+            // 导航失败瞬间 KVO 会把 webView.url 报成 nil（地址栏不回写空串，见 KVO 处），
+            // 这里把失败目标写回地址栏：用户改下重试 / 直接按「前往」都行，不用重新输入。
+            if let url = lastMainURL, !url.absoluteString.isEmpty {
+                parent.address = url.absoluteString
+                print("BROWSER: 地址栏回填失败目标 url=\(url.absoluteString)")
             }
             // TLS 被掐/网络抖动时自动重试（WAF 拦截有时是间歇性的）。
             // 代际令牌：新主帧导航（policy / didCommit）会 cancelPendingRetry，
