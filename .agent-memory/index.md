@@ -8,6 +8,7 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-12-11 | [2026-12-11-mac-sidebar-playercore](sessions/2026-12-11-2026-12-11-mac-sidebar-playercore.md) | Mac 侧边栏/下载修复 + PlayerCore 独立包 | done |
 | 2026-12-11 | [browser-1005-addressbar](sessions/2026-12-11-browser-1005-addressbar.md) | 浏览页 -1005 与地址栏清空修复（Shadowrocket 全局路由定案） | done |
 | 2026-12-11 | [browser-999-fix](sessions/2026-12-11-browser-999-fix.md) | iOS 浏览页初始加载 -999 刷屏修复 | done |
 | 2026-12-04 | [agegate-adclass-collision](sessions/2026-12-04-agegate-adclass-collision.md) | 浏览页年龄门被广告词表误删（iOS 首次进站只剩半透明背板） | partial |
