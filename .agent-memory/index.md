@@ -8,6 +8,7 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-12-11 | [mac-settings-ios-parity](sessions/2026-12-11-mac-settings-ios-parity.md) | Mac 设置页补齐对齐 iOS（外观/启动/快捷站点/恢复默认） | done |
 | 2026-12-11 | [2026-12-11-mac-sidebar-playercore](sessions/2026-12-11-2026-12-11-mac-sidebar-playercore.md) | Mac 侧边栏/下载修复 + PlayerCore 独立包 | done |
 | 2026-12-11 | [browser-1005-addressbar](sessions/2026-12-11-browser-1005-addressbar.md) | 浏览页 -1005 与地址栏清空修复（Shadowrocket 全局路由定案） | done |
 | 2026-12-11 | [browser-999-fix](sessions/2026-12-11-browser-999-fix.md) | iOS 浏览页初始加载 -999 刷屏修复 | done |
