@@ -89,18 +89,18 @@ struct DramaDetailView: View {
                     .resizable()
                     .scaledToFill()
                     .scaleEffect(1.18)                 // 放大一点，模糊后四边不留软边
-                    .blur(radius: 24, opaque: true)    // 只模糊，不再压一层整体黑
+                    .blur(radius: 24, opaque: true)
+                    .overlay(Color.black.opacity(0.30)) // 整体压黑 30%（用户指定，原 0.55 太黑）
             } else {
                 LinearGradient(colors: [DramaDark.pageTop, DramaDark.pageBottom],
                                startPoint: .top, endPoint: .bottom)
             }
-            // 只在底部加重：上半部分留给封面本身（网页版就是这个观感），
-            // 下半部分压暗保证简介/选集文字可读。
+            // 底部再叠一层渐变：整体 30% 之外，下半页需要更暗才压得住文字。
             LinearGradient(stops: [
-                .init(color: Color.black.opacity(0.06), location: 0.0),
-                .init(color: Color.black.opacity(0.18), location: 0.38),
-                .init(color: Color.black.opacity(0.62), location: 0.72),
-                .init(color: Color.black.opacity(0.86), location: 1.0)
+                .init(color: Color.black.opacity(0.0), location: 0.0),
+                .init(color: Color.black.opacity(0.06), location: 0.45),
+                .init(color: Color.black.opacity(0.34), location: 0.78),
+                .init(color: Color.black.opacity(0.58), location: 1.0)
             ], startPoint: .top, endPoint: .bottom)
         }
         .clipped()
