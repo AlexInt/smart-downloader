@@ -35,6 +35,14 @@ C2（站点接口）、C3（原生剧集详情页）已完成；Mac 真机整条
 Mac App 侧连续修复并用户验证：MP4 导出后先移出 HLS 目录再清理（此前 MP4 被自删）、下载完成路径回写、顶栏/浮层/选集格三处状态同源、剧集播放页浮层下载带剧集上下文落 `剧名/S02/剧名_s02epNN.mp4`。
 Mac 新功能：magpie 式侧边栏（可收起、下载/我的/设置页、我的页设置入口）、剧集页左右布局 + 收藏、浏览页剧集链接路由策略（整页导航 + SPA pushState 双入口）、调试日志镜像 `~/Library/Application Support/SmartDownloader/mac-dbg.log`。
 
+**2026-12-11 Mac 设置页补齐（对齐 iOS，用户「与 iOS 比设置里的内容缺的太多」）**：
+设置页六组齐 = 显示·外观（写入即下发 `NSApp.appearance`）/ 启动进入·启动时打开（下次启动生效，App 根读初值）/
+浏览·打开 Web 剧集页开关 / 浏览页快捷站点（增删改 + 默认加载单选，浏览页地址栏下方同源显示快捷条）/
+下载管理·未播放视频保留期 / 关于（版本、下载目录、日志位置、恢复默认带确认弹窗，全量回默认）。
+新增三个 Service：`MacAppearanceStore` / `MacLaunchTab` / `MacQuickLinkStore`（UserDefaults 读写，View 不碰）。
+`xcodebuild` **BUILD SUCCEEDED**；**视觉与交互待用户开 App 点验**（未截图自验）。
+iOS 的「播放器 · 全屏手势调节音量」Mac 无原生播放器，不设（不编造 iOS 专属项）。
+
 **2026-12-11 PlayerCore 独立包**（分支 feat/player-package）：`PlayerCore/` SPM 包已接入 iOS 工程，
 零数据依赖的播放判据下沉完成 6 类（手势阈值 / 倍速记账 PlaybackRatePolicy / 片尾 PlaybackEndPolicy /
 seek 锁 SeekPolicy / 姿态 OrientationPolicy / 手势几何 PlayerGesturePolicy），22 个纯单测全过，

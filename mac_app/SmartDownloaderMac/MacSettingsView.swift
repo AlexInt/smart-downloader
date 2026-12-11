@@ -3,9 +3,14 @@ import SwiftDownloadCore
 
 // MARK: - Mac「设置」页（2026-12-11 用户拍板侧边栏时点「设置」没反应 → 补页面）
 //
-// 与 iOS 设置页同口径，但只落 Mac 真正有的能力（不编造 iOS 专属项）：
+// 与 iOS 设置页逐组对齐（2026-12-11 用户「与 iOS 比设置里的内容缺的太多」），只落 Mac
+// 真正有的能力（不编造 iOS 专属项——iOS 的「播放器 · 全屏手势调节音量」Mac 无原生播放器，不设）：
+//   显示：外观（MacAppearanceStore，写入即下发 NSApp.appearance）
+//   启动进入：启动时打开哪页（MacLaunchTab，下次启动生效）
+//   浏览：打开 Web 剧集页开关（MacDramaRoutePreferences）
+//   浏览页快捷站点：增删改 + 默认加载单选（MacQuickLinkStore）
 //   下载管理：未播放视频保留期（DownloadPreferences.retentionDays）
-//   关于：版本、下载目录、日志位置、恢复默认
+//   关于：版本、下载目录、日志位置、恢复默认（全量回默认，先确认）
 // 纸本视觉与其它页同一套 token。
 
 struct MacSettingsView: View {
@@ -14,8 +19,40 @@ struct MacSettingsView: View {
     /// 「打开 Web 剧集页」：关 = 点剧集链接推原生剧集页（默认），开 = 留在网页里
     /// （与 iOS 设置页同口径，架构评审 ④「浏览页路由一个策略」的开关侧）
     @State private var useWebDramaPage = MacDramaRoutePreferences.useWebDramaPage
+    @State private var showsAppearancePicker = false
+    @State private var showsLaunchPicker = false
+    @State private var appearanceMode = MacAppearanceStore().mode
+    @State private var launchTab = MacLaunchTab.current
+    /// 浏览页快捷站点
+    @State private var quickLinks: [MacQuickLink] = MacQuickLinkStore().load()
+    @State private var defaultLinkID: UUID? = MacQuickLinkStore().resolvedDefaultID(in: MacQuickLinkStore().load())
+    @State private var editingLink: MacQuickLink?
+    @State private var editingName = ""
+    @State private var editingURL = ""
+    @State private var showsLinkEditor = false
+    /// 恢复默认会把外观/启动页/路由开关/保留期/快捷站点一起回默认值，先确认
+    @State private var showsRestoreConfirm = false
 
     private static let retentionOptions = [0, 7, 15, 30, 90]
+
+    private var appearanceModeLabel: String { appearanceMode.rawValue }
+    private var launchTabLabel: String { launchTab.title }
+
+    private func saveQuickLinks() {
+        let store = MacQuickLinkStore()
+        store.save(quickLinks)
+        // 保存后若默认条目被删，清掉
+        if let id = store.defaultID, !quickLinks.contains(where: { $0.id == id }) {
+            store.defaultID = nil
+        }
+    }
+
+    private func beginEdit(_ link: MacQuickLink?) {
+        editingLink = link
+        editingName = link?.name ?? ""
+        editingURL = link?.url ?? ""
+        showsLinkEditor = true
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -23,12 +60,45 @@ struct MacSettingsView: View {
             Rectangle().fill(PaperColor.paperHairline).frame(height: 0.5)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    group("显示") {
+                        row("外观", value: appearanceModeLabel) {
+                            showsAppearancePicker = true
+                        }
+                        footnote("跟随系统，或强制浅色 / 深色。纸本 token 浅深成对，自动切换。")
+                    }
+
+                    group("启动进入") {
+                        row("启动时打开", value: launchTabLabel) {
+                            showsLaunchPicker = true
+                        }
+                        footnote("下次启动生效，当前会话不自动跳页。")
+                    }
+
                     group("浏览") {
                         toggleRow("打开 Web 剧集页", isOn: $useWebDramaPage) {
                             MacDramaRoutePreferences.useWebDramaPage = useWebDramaPage
                             print("MAC_DBG [Settings] useWebDramaPage=\(useWebDramaPage)")
                         }
                         footnote("默认关闭：浏览页点到剧集会推入原生剧集页（可下载选集）。开启后剧集链接留在网页里打开。")
+                    }
+
+                    group("浏览页快捷站点") {
+                        if quickLinks.isEmpty {
+                            Text("还没有站点，点下面添加。")
+                                .font(PaperFont.cn(11))
+                                .foregroundStyle(PaperColor.paperInkSub)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        ForEach(quickLinks) { link in
+                            quickLinkRow(link)
+                        }
+                        Button { beginEdit(nil) } label: {
+                            Text("+ 添加站点")
+                                .font(PaperFont.cn(13))
+                                .foregroundStyle(PaperColor.paperIcon)
+                        }
+                        .buttonStyle(.plain)
+                        footnote("标签显示在网址栏下方，网址是点它要访问的地址；圆圈单选「默认加载」，再点一次取消默认。")
                     }
 
                     group("下载管理") {
@@ -43,7 +113,7 @@ struct MacSettingsView: View {
                         infoRow("下载目录", value: SDDownloadEngine.downloadsDir().path)
                         infoRow("调试日志", value: MacDebugLogMirror.fileURL?.path ?? "未开启（Release）")
                         Button {
-                            restoreDefaults()
+                            showsRestoreConfirm = true
                         } label: {
                             Text("恢复默认")
                                 .font(PaperFont.cn(12))
@@ -58,11 +128,42 @@ struct MacSettingsView: View {
             }
         }
         .background(PaperColor.paper)
-        .onAppear { retentionDays = DownloadPreferences.retentionDays }
+        .onAppear { refreshFromStores() }
+        .confirmationDialog("恢复默认设置？", isPresented: $showsRestoreConfirm, titleVisibility: .visible) {
+            Button("恢复默认", role: .destructive) { performRestoreDefaults() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("外观、启动进入、剧集页开关、视频保留期限与快捷站点都会回到默认状态。")
+        }
         .paperModal(isPresented: $showsRetentionPicker) {
             retentionPicker
                 .frame(width: 300, height: 320)
         }
+        .paperModal(isPresented: $showsAppearancePicker) {
+            appearancePicker
+                .frame(width: 300, height: 260)
+        }
+        .paperModal(isPresented: $showsLaunchPicker) {
+            launchPicker
+                .frame(width: 300, height: 300)
+        }
+        .paperModal(isPresented: $showsLinkEditor) {
+            linkEditor
+                // 编辑已有站点多一行「删除该站点」，比新增高 50pt
+                .frame(width: 360, height: editingLink == nil ? 250 : 300)
+        }
+    }
+
+    /// 进页时从各 Service 现读一遍（侧边栏切走再切回会重建视图，@State 初值可能来自旧存储）
+    private func refreshFromStores() {
+        retentionDays = DownloadPreferences.retentionDays
+        appearanceMode = MacAppearanceStore().mode
+        launchTab = MacLaunchTab.current
+        useWebDramaPage = MacDramaRoutePreferences.useWebDramaPage
+        let store = MacQuickLinkStore()
+        quickLinks = store.load()
+        defaultLinkID = store.resolvedDefaultID(in: quickLinks)
+        print("MAC_DBG [Settings] onAppear retention=\(retentionDays) appearance=\(appearanceMode.rawValue) launch=\(launchTab.title) links=\(quickLinks.count)")
     }
 
     // MARK: - 头部
@@ -169,25 +270,281 @@ struct MacSettingsView: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
+    // MARK: - 快捷站点行（与 iOS quickLinkRow 同口径）
+
+    /// 单行：标签 + 默认标记 …… 网址 + 默认单选圆圈。
+    /// 两个 Button 平级放 HStack 里（不嵌套）——整行进编辑器、圆圈改默认。
+    private func quickLinkRow(_ link: MacQuickLink) -> some View {
+        HStack(spacing: 8) {
+            Button { beginEdit(link) } label: {
+                HStack(spacing: 8) {
+                    Text(link.name)
+                        .font(PaperFont.cn(13))
+                        .foregroundStyle(PaperColor.paperInk)
+                        .lineLimit(1)
+                    if isDefault(link) {
+                        Text("默认")
+                            .font(PaperFont.cn(9, .medium))
+                            .foregroundStyle(PaperColor.paperCinnabar)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(PaperColor.paperCinnabar.opacity(0.16), in: Capsule())
+                    }
+                    Spacer(minLength: 8)
+                    Text(link.url)
+                        .font(PaperFont.cn(11))
+                        .foregroundStyle(PaperColor.paperInkSub)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                .frame(height: 30)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+
+            Button { toggleDefault(link) } label: {
+                defaultDot(isOn: isDefault(link))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(isDefault(link) ? "取消默认加载" : "设为默认加载")
+        }
+    }
+
+    /// 默认单选圆圈（iOS DefaultDot 同语义，缩到行高 30 内）
+    private func defaultDot(isOn: Bool) -> some View {
+        ZStack {
+            Circle()
+                .stroke(isOn ? PaperColor.paperCinnabar : PaperColor.paperLineIdle, lineWidth: 1.2)
+            if isOn {
+                Circle().fill(PaperColor.paperCinnabar).frame(width: 8, height: 8)
+            }
+        }
+        .frame(width: 14, height: 14)
+    }
+
+    private func isDefault(_ link: MacQuickLink) -> Bool { defaultLinkID == link.id }
+
+    /// 单选：点别的覆盖，点已默认的 = 显式取消（回落恢复上次访问页）
+    private func toggleDefault(_ link: MacQuickLink) {
+        let next: UUID? = defaultLinkID == link.id ? nil : link.id
+        defaultLinkID = next
+        MacQuickLinkStore().defaultID = next
+        print("MAC_DBG [Settings] defaultQuickLink=\(next?.uuidString ?? "nil")")
+    }
+
+    /// 列表变化后重算生效默认（与 iOS refreshEffectiveDefault 同规则）
+    private func refreshEffectiveDefault() {
+        let store = MacQuickLinkStore()
+        if store.hasConfiguredDefault,
+           let id = store.defaultID,
+           !quickLinks.contains(where: { $0.id == id }) {
+            store.defaultID = nil
+        }
+        defaultLinkID = store.resolvedDefaultID(in: quickLinks)
+    }
+
+    // MARK: - 外观 / 启动选择浮层
+
+    private var appearancePicker: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            pickerHeader("外观") { showsAppearancePicker = false }
+            Rectangle().fill(PaperColor.paperHairline).frame(height: 0.5)
+            VStack(spacing: 0) {
+                ForEach(MacAppearanceMode.allCases) { mode in
+                    Button { selectAppearance(mode) } label: {
+                        HStack {
+                            Text(mode.rawValue)
+                                .font(PaperFont.cn(13))
+                                .foregroundStyle(PaperColor.paperInk)
+                            Spacer()
+                            if mode == appearanceMode {
+                                PaperCheckShape()
+                                    .stroke(PaperColor.paperCinnabar, lineWidth: 1.4)
+                                    .frame(width: 12, height: 12)
+                            }
+                        }
+                        .padding(.horizontal, 18)
+                        .frame(height: 34)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 6)
+            Spacer(minLength: 0)
+        }
+        .background(PaperColor.paper)
+    }
+
+    private func selectAppearance(_ mode: MacAppearanceMode) {
+        appearanceMode = mode
+        let store = MacAppearanceStore()
+        store.mode = mode
+        store.apply()                       // 写入即全局生效（与 iOS 外观同规，唯一入口 NSApp.appearance）
+        showsAppearancePicker = false
+    }
+
+    private var launchPicker: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            pickerHeader("启动进入") { showsLaunchPicker = false }
+            Rectangle().fill(PaperColor.paperHairline).frame(height: 0.5)
+            VStack(spacing: 0) {
+                ForEach(MacLaunchTab.allCases) { tab in
+                    Button { selectLaunchTab(tab) } label: {
+                        HStack {
+                            Text(tab.title)
+                                .font(PaperFont.cn(13))
+                                .foregroundStyle(PaperColor.paperInk)
+                            Spacer()
+                            if tab == launchTab {
+                                PaperCheckShape()
+                                    .stroke(PaperColor.paperCinnabar, lineWidth: 1.4)
+                                    .frame(width: 12, height: 12)
+                            }
+                        }
+                        .padding(.horizontal, 18)
+                        .frame(height: 34)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.vertical, 6)
+            Spacer(minLength: 0)
+        }
+        .background(PaperColor.paper)
+    }
+
+    private func selectLaunchTab(_ tab: MacLaunchTab) {
+        launchTab = tab
+        MacLaunchTab.current = tab
+        print("MAC_DBG [Settings] launchTab=\(tab.title)（下次启动生效，当前会话不跳页）")
+        showsLaunchPicker = false
+    }
+
+    // MARK: - 站点编辑器（新增 / 修改共用）
+
+    private var linkEditor: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 0) {
+                Button("取消") { showsLinkEditor = false }
+                    .font(PaperFont.cn(13))
+                    .foregroundStyle(PaperColor.paperIcon)
+                Spacer(minLength: 8)
+                Text(editingLink == nil ? "添加站点" : "编辑站点")
+                    .font(PaperFont.serif(15))
+                    .foregroundStyle(PaperColor.paperInk)
+                Spacer(minLength: 8)
+                Button("完成") { commitLink() }
+                    .font(PaperFont.cn(13, .medium))
+                    .foregroundStyle(canCommitLink ? PaperColor.paperCinnabar : PaperColor.paperLineIdle)
+                    .disabled(!canCommitLink)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 18)
+            .frame(height: 44)
+
+            Rectangle().fill(PaperColor.paperHairline).frame(height: 0.5)
+
+            VStack(alignment: .leading, spacing: 20) {
+                editorField("标签", placeholder: "例如 苹果", text: $editingName)
+                editorField("网址", placeholder: "例如 https://example.com", text: $editingURL)
+            }
+            .padding(.horizontal, 18)
+            .padding(.top, 20)
+
+            if editingLink != nil {
+                Button("删除该站点") { deleteEditingLink() }
+                    .font(PaperFont.cn(13))
+                    .foregroundStyle(PaperColor.paperCinnabar)
+                    .padding(.top, 18)
+                    .padding(.leading, 18)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .background(PaperColor.paper)
+    }
+
+    /// 纸本输入位：小号组标字 + 无边框输入 + 一条细线（与 iOS 站点编辑器同款）
+    private func editorField(_ label: String, placeholder: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(label)
+                .font(PaperFont.cn(11))
+                .foregroundStyle(PaperColor.paperInkSub)
+            TextField(placeholder, text: text)
+                .textFieldStyle(.plain)
+                .font(PaperFont.cn(14))
+                .foregroundStyle(PaperColor.paperInk)
+                .autocorrectionDisabled()
+            Rectangle().fill(PaperColor.paperHairline).frame(height: 0.5)
+        }
+    }
+
+    private var canCommitLink: Bool {
+        !editingName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !Self.normalizedURL(editingURL).isEmpty
+    }
+
+    /// 完成编辑：清洗输入后写回列表并落盘（与 iOS commitDraft 同规则）
+    private func commitLink() {
+        let name = editingName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let url = Self.normalizedURL(editingURL)
+        guard !name.isEmpty, !url.isEmpty else { return }
+        if let editingLink, let index = quickLinks.firstIndex(where: { $0.id == editingLink.id }) {
+            quickLinks[index].name = name
+            quickLinks[index].url = url
+        } else {
+            quickLinks.append(MacQuickLink(name: name, url: url))
+        }
+        saveQuickLinks()
+        refreshEffectiveDefault()
+        print("MAC_DBG [Settings] commitLink name=\(name) url=\(url) total=\(quickLinks.count)")
+        showsLinkEditor = false
+    }
+
+    private func deleteEditingLink() {
+        guard let editingLink else { return }
+        quickLinks.removeAll { $0.id == editingLink.id }
+        saveQuickLinks()
+        refreshEffectiveDefault()
+        print("MAC_DBG [Settings] deleteLink \(editingLink.name) total=\(quickLinks.count)")
+        showsLinkEditor = false
+    }
+
+    /// 补全协议：与 iOS SettingsViewModel.normalizedURL 同规则，存下来的是可直接加载的完整地址
+    private static func normalizedURL(_ raw: String) -> String {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return "" }
+        return text.lowercased().hasPrefix("http") ? text : "https://" + text
+    }
+
+    // MARK: - 浮层通用头（标题左 / 关闭叉右）
+
+    private func pickerHeader(_ title: String, onClose: @escaping () -> Void) -> some View {
+        HStack {
+            Text(title)
+                .font(PaperFont.serif(15))
+                .foregroundStyle(PaperColor.paperInk)
+            Spacer()
+            Button(action: onClose) {
+                PaperCloseShape()
+                    .stroke(PaperColor.paperIcon, lineWidth: 1.4)
+                    .frame(width: 13, height: 13)
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+        }
+        .padding(.horizontal, 18)
+        .frame(height: 44)
+    }
+
     // MARK: - 保留期选择
 
     private var retentionPicker: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
-                Text("未播放视频保留期")
-                    .font(PaperFont.serif(15))
-                    .foregroundStyle(PaperColor.paperInk)
-                Spacer()
-                Button { showsRetentionPicker = false } label: {
-                    PaperCloseShape()
-                        .stroke(PaperColor.paperIcon, lineWidth: 1.4)
-                        .frame(width: 13, height: 13)
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
-            }
-            .padding(.horizontal, 18)
-            .frame(height: 44)
+            pickerHeader("未播放视频保留期") { showsRetentionPicker = false }
 
             Rectangle().fill(PaperColor.paperHairline).frame(height: 0.5)
 
@@ -238,9 +595,29 @@ struct MacSettingsView: View {
         return "\(version) (\(build))"
     }
 
-    private func restoreDefaults() {
+    /// 恢复出厂：设置页所有可见项一起回默认值（与 iOS restoreDefaults 同口径，
+    /// 只重置一部分会让「恢复默认」名不副实）。默认：外观=跟随系统、启动=浏览、
+    /// 剧集页=原生、保留期=15 天、快捷站点=内置列表。
+    private func performRestoreDefaults() {
+        let appearanceStore = MacAppearanceStore()
+        appearanceStore.mode = .system
+        appearanceStore.apply()
+        appearanceMode = .system
+
+        MacLaunchTab.current = .browse
+        launchTab = .browse
+
+        MacDramaRoutePreferences.useWebDramaPage = false
+        useWebDramaPage = false
+
+        let linkStore = MacQuickLinkStore()
+        linkStore.resetDefaults()
+        quickLinks = MacQuickLinkStore.defaultLinks
+        refreshEffectiveDefault()
+
         DownloadPreferences.retentionDays = 15
         retentionDays = 15
-        print("MAC_DBG [Settings] restoreDefaults")
+
+        print("MAC_DBG [Settings] restoreDefaults → appearance=跟随系统 launch=浏览 webDrama=false retention=15 links=\(quickLinks.count)")
     }
 }

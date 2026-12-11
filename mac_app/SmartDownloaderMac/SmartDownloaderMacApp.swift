@@ -5,6 +5,8 @@ import SwiftDownloadCore
 struct SmartDownloaderMacApp: App {
     init() {
         MacDebugLogMirror.start()
+        // 外观偏好在根部下发一次（NSApp.appearance 是唯一开关；设置页改完走同一入口再下发）
+        MacAppearanceStore().apply()
     }
 
     @State private var address = ""
@@ -16,7 +18,8 @@ struct SmartDownloaderMacApp: App {
     @State private var downloads = DownloadService()
     @State private var dramaTarget: DramaTargetBox?
     /// 侧边栏当前页（2026-12-11 用户拍板「像 magpie 一样增加侧边栏」）
-    @State private var sidebarSelection: MacSidebarItem.Kind = .browse
+    /// 初值 = 设置页「启动时打开」（MacLaunchTab，Service 存 UserDefaults）
+    @State private var sidebarSelection: MacSidebarItem.Kind = MacLaunchTab.current.sidebarKind
     /// 侧边栏收起态（只留图标）
     @State private var sidebarCollapsed = false
 
@@ -37,6 +40,7 @@ struct SmartDownloaderMacApp: App {
             .onAppear {
                 SDDramaDatabase.ensureMigrated(dbURL: SDDramaDatabase.dbURL())
                 DownloadPreferences.cleanOnLaunch()
+                MacAppearanceStore().apply()   // init 里 NSApp 可能还没建好，首帧再兜一次
             }
         }
         .defaultSize(width: 1180, height: 760)
