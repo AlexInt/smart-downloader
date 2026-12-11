@@ -179,7 +179,8 @@ public final class SDDownloadEngine: @unchecked Sendable {
                 parentDir = root.appendingPathComponent("\(stem)/\(seasonTag)", isDirectory: true)
                 // sNN 两位零填充（S%02d 同源）：episodeSort 的 s\d+ep 口径按任意位数字解析，
                 // s2ep10 与 s02ep10 等价；文件名统一零填充避免「同一集两种名字」
-                folderBase = "\(stem)_\(seasonTag.lowercased())ep\(sort)"
+                // sNN/epNN 全两位零填充（2026-12-11 用户拍板 s02ep09；排序才不会 ep9<ep10 乱序）：
+                folderBase = "\(stem)_\(seasonTag.lowercased())ep\(String(format: "%02d", sort))"
                 mp4Base = folderBase
             } else {
                 parentDir = root
