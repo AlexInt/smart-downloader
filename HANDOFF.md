@@ -4,12 +4,15 @@
 > 本文只回答「现在是什么状态、还剩什么、哪些没验」。过程与取舍在 `.agent-memory/sessions/`，
 > 逐条历史在 `docs/handoff/archive-2026-11*.md`，实现细节在代码注释——**本文不写变更日志**。
 
-最后更新：2026-11-23 · 架构评审 10 项完成 8 项（见 §7）· 全屏收起后残留白条待复现定位
+最后更新：2026-12-11 · iOS 浏览页初始加载 -999 刷屏已修（真机复跑 -999 报错 122→0 条）· 2026-12-04 浏览页年龄门「只剩半透明背板」定位到广告词表误删年龄门正文（已修，合成页 + 真实站点 Mac 复跑通过，iOS 真机待验）· 2026-12-02 横屏（全屏）UI + 手势四项缺陷已定位并修 · 「偶发两条竖线」仍未复现，已埋取证通道 · Mac App A/B/C1/C2/C3 完成，真实站点待验 · iOS 架构评审 10 项完成 8 项（见 §7）
 
 ## 1. 一句话现状
 
 iOS App 主线可用：浏览嗅探 → 原生剧集页 → 选集下载 → 本地 HLS 离线播放 → 下载管理/我的。
 近期在做「结构收敛」而不是新功能：合并重复规则、补冒烟、把播放器与下载账本的接缝收口。
+
+Mac App 已切原生 Swift 壳 + WKWebView + `SwiftDownloadCore`：A/B（下载域）、C1（SQLite 数据层）、
+C2（站点接口）、C3（原生剧集详情页）已完成；Mac 真机整条下载链路与真实站点联网均未验。
 
 ## 2. 去哪查
 
@@ -17,6 +20,7 @@ iOS App 主线可用：浏览嗅探 → 原生剧集页 → 选集下载 → 本
 | --- | --- |
 | 功能有哪些 / 怎么用 | `AGENTS.md`「项目概述」+ 源码；逐条历史 `docs/handoff/archive-2026-11*.md` |
 | 规则、铁律、踩过的坑 | `AGENTS.md` + `docs/agents/conventions-*.md` |
+| Mac/iOS 功能对齐状态 | `TODO.md`（唯一打勾清单）；`SwiftDownloadCore/README.md`（核心能力地图） |
 | 这次为什么这么做 / 踩了什么 | `.agent-memory/index.md` → 最近 3 篇 `sessions/` |
 | 已验证 / 未测 / 待办 / 已知问题 | **本文**（唯一状态来源） |
 | 播放器架构地图 | `docs/agents/conventions-player.md` 顶部 |
@@ -24,10 +28,50 @@ iOS App 主线可用：浏览嗅探 → 原生剧集页 → 选集下载 → 本
 
 ## 3. 已验证 / 未测
 
+**2026-12-11 真机验证**（iPhone 17，Leslie_iPhone17）：浏览页初始加载 `-999` 刷屏已修。根因是站点真实失败（WAF 按 TLS 指纹掐连接，-1005/-1200/-1001）触发自动重试 `webView.load`，覆盖在飞导航产生 -999；站点 self-redirect 又和 -999 交替自持。修复在 `BrowserView.swift`：两个 didFail 遇 `NSURLErrorCancelled` 直接忽略；重试用代际令牌 + 新主帧导航（policy/didCommit）取消挂起重试；重试计数按地址累计（上限 2）不因 didCommit 清零。Debug 装真机复跑：旧版 `加载失败 code=-999` 122 条，新版 **0 条**，剩余 7 次 -999 全部按「导航取消」忽略，日志稳定不再刷屏；起始页真实失败码 -1000 正常爆出。站点 WAF 拦截本身仍未解（网络问题，App 侧改不了，下载有 WebKit 兜底通道）。
+
 **已真机验证**（用户逐点确认）：手势 A/B 档回归、全屏旋转与锁定、选集面板集号、收藏更新提示、
 深浅模式、下拉刷新三态、三机型布局快照（`iOS/smoke/snapshot3.sh`）。
 
+**2026-12-02 横屏缺陷修复（模拟器 XCUITest 探针 + 像素/日志双向取证，待用户真机确认手感）**：
+
+- **收起后残留细线**：根因是 `PlayerFullscreenControlsView` 里「未锁定 + 收起就留 2pt 细进度线」这条
+  咪咕式设计（`miniProgressTrack`）。探针 `43-hiddenSettled` 实测收起态底部 local y 439.6 仍有一条
+  2pt 亮线（min 通道比邻行抬高 ≈167）。改为**只在清屏模式（`isCleanScreen`）保留**，普通收起全清；
+  同一套像素扫描复测：`42-hiddenAgain`/`43-hiddenSettled` 已无强线（残留 lift≤15，属视频画面自身边缘）。
+- **「更多」浮层压住锁定钮**：卡片 `trailing≈752` 而锁定钮占 727…772.7，右下半张卡片把锁定钮劈成两半，
+  锁定钮上半的圆角与图标只剩 18pt。改为浮层打开期间右栏（锁定 + 音量）整列淡出（`setSideColumnSuppressed`，
+  浮层自带全屏遮罩、这两个按钮本就点不到），点空白/选中行/代码关掉三条路径都恢复（探针 `test09` 实证
+  `suppress=true → lock=0.0 vol=0.0` → 关后 `suppress=false` 且截图里锁定钮与喇叭完整回归）。
+- **亮度/音量「一滑就到底」**：原先每个 `.changed` 直接累加 `velocityY/8000`，总幅度 = Σvelocity/8000，
+  与每秒事件数成正比 → ProMotion 120Hz 机上一个手势调出 60Hz 的两倍（日志：单次 262pt 拖动 22 事件
+  Σ=-5706 → Δ71 个百分点）。改为按真实帧间隔折回 60Hz 基准（`rate=dt*60`，dt 上限 0.1s，`adjust` 日志
+  现带 `dt/rate/current/step`），60Hz 手感不变、120Hz 不再加倍。**模拟器 `UIScreen.brightness` 写入无效
+  （读回恒 50%），亮度实际生效幅度只能真机看日志确认。**
+
+- **滑动时控件「闪一下」**（2026-12-02 用户实报「每次滑动的时候操控界面的 UI 突然出现又消失」）：
+  日志链路实证 `seekPan began → scrubPreview → showScrubHud` 把 `isScrubbing` 置真，而
+  `isChromeVisible` 旧式子含 `|| playback.isScrubbing` → 每次横拖/纵拖都把整套 HUD 淡入 0.3s、
+  抬手 800ms 后再淡出 0.3s。已改为「拖动不呼出控件」，反馈只留拖动预览气泡 + 清屏细线；
+  控件已显示时拖动改为延后 5s 收起（`holdAutoHideIfVisible`）。探针 `test11_PanDoesNotFlashChrome`
+  收起态横扫全程无控件出现，`test12_RapidToggleDuringPan` 五轮连续「点显隐 → 立刻拖动」日志里
+  `hidden leftover` 只剩窗口容器级噪声，底栏像素带 110→114 帧为纯画面、115/116 才出现进度条与文案。
+  **2026-12-02 真机（iPhone 17，Leslie_iPhone17）复核通过**：用户自测「没啥问题」；拉回的
+  `Documents/player-dbg.log` 里 `holdAutoHide SKIP reason=chromeHidden` 42 次（收起态滑动一律不唤出）、
+  `rearm 5s` 24 次（已显示态只延后收起）、19 次 `scrub state=… → chrome 保持原状`，
+  104 张收起态抓帧 `ANOMALY=0`、`videoFrame degenerate=0`，收起时屏幕可见物只有清屏细进度线
+  `mini(6.1,101.3,2.0x671.3)`、拖动预览气泡与 2x 提示胶囊（三者都是设计内）。
+
 **已完成代码、待真机验证**（按影响面排序）：
+
+- **浏览页年龄门「只剩半透明背板」**（2026-12-04 用户实报 iOS 首次进站被透明层压住、看不到弹框）：
+  Mac 探针先排除「视口太矮把弹窗裁出屏幕」——真实站点在 402×569（App 网页区实际尺寸）下浮层
+  `scrollH=clientH=569`、确认按钮 399–447 全在可视区，402×874 与 375×560 结果一致。可复现的成因是
+  **广告词表命中年龄门正文容器**（站点弹窗正文类名 `.popup-ad`）：CSS 预隐藏 + 0.3s 内同步删除，
+  只剩 `rgba(0,0,0,.72)` 背板，年龄门脚本也因按钮不可见永不点击。已加双向保护（判定/还原/重渲染重置，
+  规则见 `docs/agents/conventions-browser-downloads.md` #18 末段）。验证：合成页 `iOS/smoke/agegate-fixture.html`
+  正反用例 + 真实站点 402×569 / 402×874 复跑全通过（`ageGateKept` → `clicked` → `age-ok`，站点
+  确认后广告层仍照常清掉）。**iOS 真机首次进站未验**（需重装清站点存储后看日志）。
 
 - 竖屏卡片换 UIKit 后的手感：点按暂停、长按 2x、点按钮不连带暂停、点选集/清屏/静音、拖动 seek
 - 拖动预览缩略图（竖屏 + 全屏气泡上方）
@@ -39,17 +83,34 @@ iOS App 主线可用：浏览嗅探 → 原生剧集页 → 选集下载 → 本
 - 全屏控件收起时长按：只出 2x 提示，不唤出整套控件
 - 剧集页「查看全部」13 集以后：点带下载图标的格子直接入队（批量仍用全选/下载所选）
 - 离开播放页倍速复位 1.0（换剧不继承上一部倍速）
-- macOS 原生 Swift 壳（`9b4c5a9`）：SwiftUI 顶栏 + WKWebView 替换 pywebview，下载仍桥接 Python 核心；Debug/Release 构建与 worker 端到端通过，真机界面/下载点击待验
+- macOS 原生 Swift 壳（`9b4c5a9`）+ 下载域 B2–B7：下载已全部走 `SwiftDownloadCore`（MP4 导出 / 4 集并发 / 取消重试 / 已下载面板 / 保留期清理），不再桥接 Python；Debug 构建与核心单测通过，**真机整条下载链路未验**
+- macOS 数据层 C1 + 站点接口 C2：SQLite schema 与 iOS 逐字一致，站点接口按 `video_auto.py` 同一协议（token 缓存 / AES 解密 / 每集重取新鲜直链）；离线单测全绿，**真实站点联网未验**
+- macOS 原生剧集详情页 C3：缓存优先显示、后台刷新详情、选集下载状态回写；嗅探下载与剧集下载共享同一个队列实例（全局 4 并发不变）。URL KVO、同文档导航与 JS history 钩子三路同步 SPA 地址。Debug 构建与 10 项相关单测通过，**真实站点详情/下载链路未验**
 - macOS UI 主题与 iOS 一致：纸底/墨字/朱砂、浅深双外观、共用 `PaperGlyphs` 线稿；19 个纸本 token 已逐值对齐
+- macOS App 图标已补齐（`mac_app/SmartDownloaderMac/Assets.xcassets/AppIcon.appiconset`，与 iOS 同一套设计稿图层合成，macOS 圆角形状 + 824 留白）；Debug 构建产物含 `AppIcon.icns`，**Finder/Dock 实际显示待用户确认**
 
 ## 4. 仍待确认的问题（真正开着的）
 
-1. **全屏收起后残留两条白条**（2026-11-22 用户实报，截图确认存在）：日志里 `play=0.0`、完整进度条已推到容器外，
-   只剩 2pt 细线；已加 `visTree` 探针对账实际可见视图。**等用户复现一次即可定位**（是否视频画面自带水印）。
-2. **浏览页「有时原生有时 web」**（A4）：已实测站点走 `history.pushState`，方案见
+1. ~~全屏收起后残留两条白条~~（2026-11-22 用户实报，**2026-12-02 定位并修复**）：残留物是 2pt 细进度线
+   （`miniProgressTrack`），设计本意「解锁态收起也留一条进度线」，但用户读作白条；已改为只在清屏模式保留。
+   探针复测见 §3。若用户在**清屏模式**下仍看到该线属预期，请反馈再议。
+2. **横屏偶发「屏幕中央两条竖线、其他 UI 全不见」**（2026-12-02 用户实报，**未复现**）：模拟器全套
+   探针（test01–test12，1140 张收起态抓帧）都没有出现。已埋三条取证通道（详见
+   `docs/agents/conventions-player.md` 末节）：收起态 `hidden leftover` 一行审计、0.4s
+   `hiddenWatch` 变化巡检、`DebugFrameRing` 每 0.5s 抓一帧（视频层不进图，只剩 UI 墨迹）并带
+   「中心两条竖线」判据；另有视频层被挤成细条的 `videoFrame degenerate` 日志。
+   **2026-12-02 真机一轮（约 50s 横屏 + 多次滑动）未出现**，104 帧抓帧无命中。取证通道保留在 Debug 构建里
+   但**抓帧默认关闭**（用户 2026-12-02 明确「不喜欢 App 在后台一直截图」）：需要复现时用
+   `-frameRing` 启动才抓帧；`player-dbg.log` 仍默认写（超过 4MB 自动重开），`-noDbgLog` 可关。
+   若真出现，最可能的候选仍是 `playPauseButton`（暂停双竖条正好在屏幕正中）。
+3. **浏览页「有时原生有时 web」**（A4）：已实测站点走 `history.pushState`，方案见
    `docs/agents/conventions-browser-downloads.md` 与本轮记忆；**未开工，需真机验**。
-3. **手势残余边界**（可接受）：带外慢速横拖仍可能起 2x——慢拖与「长按+慢漂移」不可区分。
-4. **架构评审剩余 2 项**：⑩ 播放器测试接缝、④ 浏览页路由（即第 2 条）；另有 3 个尾巴见 §7。
+4. **手势残余边界**（可接受）：带外慢速横拖仍可能起 2x——慢拖与「长按+慢漂移」不可区分。
+5. **架构评审剩余 2 项**：⑩ 播放器测试接缝、④ 浏览页路由（即第 3 条）；另有 3 个尾巴见 §7。
+6. **iOS 首次进站年龄门不显示**（2026-12-04 用户实报；Mac 已修一类成因、**iOS 真机待验**）：Mac 探针排除了
+   视口裁切；已修的成因是广告词表删掉年龄门正文（见 §3）。若重装后仍复现，抓 `BROWSER: ageGate scan/unhide/
+   clicked` 与 `adClean ageGateKept` 日志，确认是否还有「弹窗节点在 30s 观察窗之后才出现」或「站点按 UA
+   发了另一套 DOM」这类剩余差异（`AgeGateScript` 的 MutationObserver 会补扫，30s 定时器停掉不影响）。
 
 ## 5. 已确认决策（无需再议）
 
@@ -84,16 +145,24 @@ iOS App 主线可用：浏览嗅探 → 原生剧集页 → 选集下载 → 本
 | ⑦ | 卡片快照一个值 | ✅（`refreshKey`） |
 | ⑧ | 图标坐标一份 + 删死图元 | ✅（458 → 128 行；三处重复坐标仍待合并） |
 | ⑨ | 半屏/二级页零件统一 | 选 m3u8 ✅；设置页站点编辑框例外待定 |
-| ⑩ | 播放域可测接缝 | 未开工（倍速记账 / 片尾 / seek 锁 / 姿态） |
+| ⑩ | 播放域可测接缝 | 未开工（倍速记账 / 片尾 / seek 锁 / 姿态）；横屏这三项已用 XCUITest 探针工程 `iOS/smoke/out/ltest` 临时覆盖，可作为 ⑩ 的雏形 |
 
 顺序：⑩ → ④（④ 最后，需真机验）。
+
+**等用户配合的一件事**：横屏「偶发两条竖线」需要真机复现一次（2026-12-02 埋好取证通道，见 §4 第 2 条）；
+拿到 `player-dbg.log` 里的 `hidden leftover` / `hiddenWatch tick` / `frameRing ANOMALY` 行即可定案。
+另一件：**重装 App（清掉站点存储）后首次进站**，确认浏览页年龄门能完整显示并被自动放行
+（见 §4 第 6 条），日志过滤 `BROWSER: ageGate` / `BROWSER: adClean`。
+另一个悬着的是用户本机 Xcode 打包曾报 `actool … AppIcon … "thinned"` + `Command Ld failed`，待用户确认是否仍复现。
 
 ## 8. 不要回退的坑（一句一条，细节在 AGENTS）
 
 - 进度条贴播放器视图底边（770−4）；防误触靠**下移选集胶囊**，别再上移进度条。
 - 清屏按钮图标 = 外框 + 两枚相对/相向箭头；不要退回「变金表达状态」。
 - `CAGradientLayer` 径向渐变 `start/end` 必须两轴各差 0.5，否则整块实色。
-- 全屏控制层收起时保留 2pt 细线；`playPauseButton` 必须淡到 0（`visApply` 对账）。
+- 全屏控制层收起时**不要**再留 2pt 细线（只在清屏模式留，2026-12-02 用户实报白条后改）；`playPauseButton`
+  必须淡到 0（`visApply` 对账）。
+- 「更多」浮层打开必须让右栏（锁定/音量）淡出：卡片右缘必然压过锁定钮一半（`setSideColumnSuppressed`）。
 - 抽屉类按钮先 `keepVisible()` 再开抽屉，否则控制层会盖回抽屉上。
 - 删除路径必须回写下载镜像；磁盘是唯一真相。
 - 冒烟固定 `SMARTDOWNLOADER_DIR=iOS/smoke/out/...`（`/tmp` 是软链会假失败）。

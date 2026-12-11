@@ -31,6 +31,11 @@ final class PlayerFullscreenControlsView: UIView {
     private let playback: DramaPlayerViewModel
     private var cancellables = Set<AnyCancellable>()
 
+    /// 「更多」浮层打开期间暂时压掉右栏（锁定/音量）。浮层卡片右缘必然压过锁定钮
+    /// （卡片 trailing≈752，锁定钮 727…772.7，被切成两半，见 presentMoreMenu 的日志），
+    /// 而浮层自带全屏遮罩，这两个按钮本来也点不到——干脆随浮层一起淡出，关掉再淡回。
+    private var sideColumnSuppressed = false
+
     // MARK: 顶栏
     private let backButton = UIButton(type: .custom)
     private let backGlyph = PlayerFullscreenControlsView.makeBackGlyph()
@@ -111,12 +116,21 @@ final class PlayerFullscreenControlsView: UIView {
     /// 手动呼出态（点按/进入全屏置位，5s 后收起；咪咕默认边区控件约 5s）
     private var userVisible = false
     private var hideWork: DispatchWorkItem?
+    #if DEBUG
+    /// 收起态残留监视（DEBUG）：0.4s 一次，只在结果变化时打日志
+    private var hiddenWatchTimer: Timer?
+    private var hiddenWatchLast = ""
+    #endif
     /// 咪咕同型反馈：全屏左/右竖滑调节时，顶栏从全不透明降到 0.4。
     private var isAdjustmentGestureActive = false
     /// 当前播放进度（0…1），布局进度条与圆点用
     private var progress: CGFloat = 0
     /// 布局对账日志只打一次
     private var didLogLayout = false
+    #if DEBUG
+    /// `-playerDumpTree` 全量 frame 转储只做一次（布局可能被打多次）
+    private var didDumpAllFrames = false
+    #endif
     /// 可见性状态翻转才打日志（降噪）
     private var lastLoggedVisible: Bool?
     /// 边缘滑入/滑出只在可见性切换时打一次输入值与目标方向，避免每次 layout 刷屏
@@ -458,8 +472,17 @@ final class PlayerFullscreenControlsView: UIView {
                 print("PLAYER_DBG [Fullscreen] quality label → \(text)")
             }
             .store(in: &cancellables)
+        // 2026-12-02 修正：seek 拖动期间**不再**整套呼出控件。
+        // 用户实报「每次滑动的时候操控界面的 UI 突然出现又消失」——实证日志：
+        // seekPan began → playback.scrubPreview → showScrubHud 把 isScrubbing 置真 →
+        // 本视图 updateVisibility(visible=true)，0.3s 淡入；抬手后 800ms linger 结束
+        // 再 0.3s 淡出。一次短促横扫就是「闪一下」，故 isChromeVisible 不再吃 isScrubbing，
+        // seek 的反馈交给拖动预览气泡（时间 + 缩略图）与清屏下的细进度线。
         playback.$isScrubbing
-            .sink { [weak self] _ in self?.updateVisibility(animated: true) }
+            .removeDuplicates()
+            .sink { scrubbing in
+                print("PLAYER_DBG [Fullscreen] scrub state=\(scrubbing) → chrome 保持原状")
+            }
             .store(in: &cancellables)
         // 拖动预览（2026-11-16 手势 A 档）：目标进度驱动填充/圆点与气泡；
         // 松手后 fraction 复位为 nil，布局回落真实进度
@@ -548,6 +571,23 @@ final class PlayerFullscreenControlsView: UIView {
         showTransient()
     }
 
+    /// 手势开始：控件**已显示**时把 5s 收起计时往后推，避免手指还在屏幕上控件先淡出；
+    /// 收起态下什么都不做（拖动不该把控件呼出来，见 isChromeVisible 注释）。
+    func holdAutoHideIfVisible() {
+        guard isChromeVisible else {
+            print("PLAYER_DBG [Fullscreen] holdAutoHide SKIP reason=chromeHidden")
+            return
+        }
+        hideWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            self?.userVisible = false
+            self?.updateVisibility(animated: true)
+        }
+        hideWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5, execute: work)
+        print("PLAYER_DBG [Fullscreen] holdAutoHide rearm 5s (chrome 可见态拖动)")
+    }
+
     /// 锁定态下手动收起呼出层（抽屉打开时用：抽屉自带关闭，不需要解锁钮叠在上面）
     func hideTransient() {
         userVisible = false
@@ -569,6 +609,17 @@ final class PlayerFullscreenControlsView: UIView {
         updateVisibility(animated: true)
     }
 
+    /// 「更多」浮层打开/关闭时压掉或恢复右栏（锁定 + 音量）。
+    /// 浮层卡片右缘压进锁定钮一半，遮罩又让两个按钮点不到，故开浮层即让位。
+    func setSideColumnSuppressed(_ suppressed: Bool) {
+        guard suppressed != sideColumnSuppressed else { return }
+        sideColumnSuppressed = suppressed
+        print("PLAYER_DBG [Fullscreen] sideColumn suppress=\(suppressed) "
+              + "lock=(\(lockButton.frame.midX),\(lockButton.frame.midY)) "
+              + "volume=(\(volumeButton.frame.midX),\(volumeButton.frame.midY))")
+        updateVisibility(animated: true)
+    }
+
     /// 锁定解锁状态（画布 22:31 锁图标：锁定后用实心锁+朱砂底提示，解开则回到半透明底）
     func updateLockAppearance(locked: Bool) {
         lockGlyph.isLocked = locked
@@ -578,8 +629,10 @@ final class PlayerFullscreenControlsView: UIView {
     /// 容器点按用它在「边缘控件呼出 / 收起」之间切换；播放状态由播放按钮单独控制。
     /// 与 `updateVisibility` 共用同一口径，别各写一份判断。
     var isChromeVisible: Bool {
-        let locked = playback.isFullscreenLocked
-        return locked ? userVisible : (userVisible || playback.isScrubbing)
+        // 2026-12-02 修正：横屏拖动（seek / 亮度 / 音量）一律不参与呼出。
+        // 原式 `userVisible || playback.isScrubbing` 让每次滑动都淡入整套控件、
+        // 抬手后再淡出（用户实报的「UI 突然出现又消失」）。
+        return userVisible
     }
 
     private func updateVisibility(animated: Bool) {
@@ -606,13 +659,18 @@ final class PlayerFullscreenControlsView: UIView {
             self.titleLabel.alpha = topAlpha
             self.moreButton.alpha = topAlpha
             self.playPauseButton.alpha = locked || !visible ? 0 : 1
-            self.volumeButton.alpha = locked ? 0 : 1
+            // 「更多」浮层打开期间右栏让位（见 sideColumnSuppressed 注释）。
+            let suppress = self.sideColumnSuppressed
+            self.volumeButton.alpha = suppress || locked ? 0 : 1
             // 锁定态呼出层只有解锁钮。
-            self.lockButton.alpha = locked ? (visible ? 1 : 0) : 1
+            self.lockButton.alpha = suppress ? 0 : (locked ? (visible ? 1 : 0) : 1)
             self.topScrimView.alpha = locked ? 0 : 1
             self.bottomScrimView.alpha = locked ? 0 : 1
-            // 未锁定且控制栏收起时留细进度线；锁定态仍严格只留解锁钮。
-            self.miniProgressTrack.alpha = !locked && !visible ? 1 : 0
+            // 2026-12-02 修正：细进度线原先「未锁定 + 收起」就留，探针实测收起后底部
+            // 仍有一条 2pt 亮线（43-hiddenSettled：local y 439.6，min 通道抬升≈167），
+            // 正是用户 11-22 实报的「收起后残留白条」。改为只在清屏模式保留——
+            // 清屏是用户主动要的「只剩画面」，那时它才是唯一进度指示；普通收起应全清。
+            self.miniProgressTrack.alpha = !locked && !visible && self.playback.isCleanScreen ? 1 : 0
             self.applyChromeMotion(visible: visible, geometry: self.currentGeometry())
         }
         if animated {
@@ -630,6 +688,17 @@ final class PlayerFullscreenControlsView: UIView {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
                 guard let self, !self.isChromeVisible else { return }
                 self.debugDumpVisibleTree(reason: "hidden")
+                self.debugDumpLeftovers(reason: "hidden")
+                self.startHiddenWatch()
+            }
+        } else {
+            stopHiddenWatch(reason: "chromeShown")
+        }
+        // `-playerDumpTree`：显隐切换各打一次全量 frame（可见态也能测，静止 unattached 视图不参与）
+        if ProcessInfo.processInfo.arguments.contains("-playerDumpTree") {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in
+                guard let self, self.isChromeVisible == visible else { return }
+                self.debugDumpAllFrames(reason: visible ? "visShown" : "visHidden")
             }
         }
         #endif
@@ -637,6 +706,8 @@ final class PlayerFullscreenControlsView: UIView {
         print("PLAYER_DBG [Fullscreen] visApply visible=\(visible) "
               + "play=\(playPauseButton.alpha) bar=\(barPlayButton.alpha) "
               + "track=\(progressTrack.alpha) mini=\(miniProgressTrack.alpha) "
+              + "lock=\(lockButton.alpha) vol=\(volumeButton.alpha) "
+              + "cleanScreen=\(playback.isCleanScreen) suppressSide=\(sideColumnSuppressed) "
               + "trackFrame=\(progressTrack.frame) miniFrame=\(miniProgressTrack.frame)")
     }
 
@@ -736,8 +807,31 @@ final class PlayerFullscreenControlsView: UIView {
 
     // MARK: 布局（横屏本地坐标，Auto Layout constraints）
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        #if DEBUG
+        // 用户实报的偶发画面异常只能靠「事后翻帧」定位：离屏即停
+        // （抓帧在 layoutSubviews 里按几何启停，见下；-noFrameRing 可关）。
+        if window == nil { DebugFrameRing.stop(reason: "detached") }
+        #endif
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
+        #if DEBUG
+        // 抓帧启停放在布局期：didMoveToWindow 时本层 bounds 还是 .zero（几何没算），
+        // 用 bounds 判横屏会永远不成立。start 内部幂等，重复调用无副作用。
+        if window != nil, bounds.width > bounds.height, bounds.height > 100 {
+            DebugFrameRing.start(host: "PlayerFullscreenControlsView")
+            DebugFrameRing.context = { [weak self] in
+                guard let self else { return "gone" }
+                return "chrome=\(self.isChromeVisible) scrub=\(self.playback.isScrubbing) "
+                    + "clean=\(self.playback.isCleanScreen) play=\(self.playPauseButton.alpha) "
+                    + "pill=\(String(format: "%.2f", self.adjustPill.alpha)) "
+                    + "bubble=\(!self.previewBubble.isHidden)"
+            }
+        }
+        #endif
         let w = bounds.width
         // 容器足迹=视频整幅矩形，横屏时两侧溢出屏幕被裁；本地 y 的中央 screenShort 段才是
         // 屏幕可见区。几何换算与抽屉共用 FullscreenLayoutGeometry，避免两处漂移
@@ -910,7 +1004,169 @@ final class PlayerFullscreenControlsView: UIView {
                   + "s=\(String(format: "%.3f", s)) track=\(layoutRects[ObjectIdentifier(progressTrack)] ?? .zero) "
                   + "insets=\(localInsets)")
         }
+        #if DEBUG
+        // 启动参数 `-playerDumpTree`：布局落定后把每个控件打一遍（本地坐标 + 窗口坐标），
+        // 用来把「截图里看到的像素」和「代码里的设计坐标」对上，别再靠肉眼估位置。
+        if !didDumpAllFrames, bounds.width > 0, bounds.height > 0,
+           ProcessInfo.processInfo.arguments.contains("-playerDumpTree") {
+            didDumpAllFrames = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                self?.debugDumpAllFrames(reason: "afterLayout")
+            }
+        }
+        #endif
     }
+
+    #if DEBUG
+    /// 全量转储（含 alpha=0 / hidden 的视图）：本地 frame、屏幕 frame（旋转+位移后）、alpha。
+    /// 屏幕 frame 是关键 —— 容器自转 90°，本地坐标读者得自己换算，容易算错方向。
+    func debugDumpAllFrames(reason: String) {
+        guard let window else {
+            print("PLAYER_DBG [Fullscreen] allFrames SKIP reason=noWindow src=\(reason)")
+            return
+        }
+        func r(_ rect: CGRect) -> String {
+            String(format: "(%.1f,%.1f,%.1f,%.1f)", rect.minX, rect.minY, rect.width, rect.height)
+        }
+        print("PLAYER_DBG [Fullscreen] allFrames begin src=\(reason) controlsBounds=\(r(bounds)) "
+              + "insets=\(localInsets) window=\(r(window.bounds)) chome=\(isChromeVisible)")
+        for (name, view) in orderedDumpTargets() {
+            let screenFrame = view.convert(view.bounds, to: window)
+            print("PLAYER_DBG [Fullscreen] allFrames \(name) "
+                  + "\(String(describing: type(of: view))) "
+                  + "local=\(r(view.frame)) screen=\(r(screenFrame)) "
+                  + "alpha=\(String(format: "%.2f", view.alpha)) hidden=\(view.isHidden) "
+                  + "transform=\(view.transform == .identity ? "I" : "\(view.transform)")")
+        }
+        print("PLAYER_DBG [Fullscreen] allFrames end src=\(reason)")
+    }
+
+    /// 收起态「屏幕中央还剩什么」的紧凑一行审计（2026-12-02 用户实报：
+    /// 偶尔画面中央出现两条竖线、其余 UI 都不见了）。
+    /// 只列**落在窗口可见区内**且 alpha>0.01 的控件，带名字与屏幕坐标，
+    /// 一眼能分清残影属于哪个控件（例如 playPause 的暂停双竖条）。
+    private func debugDumpLeftovers(reason: String) {
+        let items = debugVisibleNow()
+        let itemText = items.joined(separator: " ")
+        print("PLAYER_DBG [CHECK] hidden leftover src=\(reason) chrome=\(isChromeVisible) "
+              + "cleanScreen=\(playback.isCleanScreen) play=\(playPauseButton.alpha) "
+              + "glyphPlaying=\(playPauseGlyph.isPlaying) count=\(items.count) "
+              + "items=[\(itemText)]")
+    }
+
+    /// 「此刻屏幕上还看得见哪些控件」。与 debugDumpVisibleTree 的区别：
+    /// 只查本层（控件层）的直接子视图 + 窗口顶层容器，一行打完；
+    /// 且按 **layer.presentation().opacity** 判可见 —— 模型 alpha 已置 0、
+    /// 但动画被打断/被替换时屏幕上可能还留着旧内容，那是「偶尔残留」的典型成因。
+    private func debugVisibleNow() -> [String] {
+        guard let window else { return ["NO_WINDOW"] }
+        let win = window.bounds
+        let names = Dictionary(uniqueKeysWithValues: orderedDumpTargets().map {
+            (ObjectIdentifier($0.1), $0.0)
+        })
+        func describe(_ view: UIView, label: String) -> String? {
+            guard let shown = effectivePresentationOpacity(view), shown > 0.01 else { return nil }
+            let r = view.convert(view.bounds, to: window)
+            guard r.width > 1, r.height > 1, r.intersects(win) else { return nil }
+            let rectText = String(format: "(%.1f,%.1f,%.1fx%.1f)op%.2f",
+                                  r.minX, r.minY, r.width, r.height, shown)
+            return label + rectText
+        }
+        var out: [String] = []
+        for sub in subviews {
+            let label = names[ObjectIdentifier(sub)] ?? "?<\(type(of: sub))>"
+            if let text = describe(sub, label: label) { out.append(text) }
+        }
+        // 窗口顶层只报「意外」视图：容器与转场层恒在，报进来只是噪声
+        // （自身祖先链上的都不算，避免把视频/播放容器当成残留）。
+        for sub in window.subviews {
+            let className = String(describing: type(of: sub))
+            if className == "UITransitionView" || className == "FullscreenPlayerView" { continue }
+            if selfIsInside(sub) { continue }
+            if let text = describe(sub, label: "win.\(className)") { out.append(text) }
+        }
+        return out
+    }
+
+    /// 沿祖先链累乘 presentation opacity（并尊重 isHidden）：
+    /// 父视图动画中/被藏起来时，子视图自身 alpha=1 也不代表看得见。
+    /// self 是否在这个视图的子树里（用来跳过「自己的祖先/容器」）
+    private func selfIsInside(_ view: UIView) -> Bool {
+        var cursor: UIView? = self
+        while let cur = cursor {
+            if cur === view { return true }
+            cursor = cur.superview
+        }
+        return false
+    }
+
+    private func effectivePresentationOpacity(_ view: UIView) -> CGFloat? {
+        var opacity: CGFloat = 1
+        var cursor: UIView? = view
+        while let cur = cursor {
+            if cur.isHidden { return nil }
+            let shown = cur.layer.presentation().map { CGFloat($0.opacity) } ?? cur.alpha
+            opacity *= shown
+            if opacity <= 0.01 { return nil }
+            if cur === self { break }
+            cursor = cur.superview
+        }
+        return opacity
+    }
+
+    // MARK: 收起态残留监视（DEBUG）
+
+    /// 用户实报（2026-12-02）「偶尔屏幕中间出现两条竖线、其他 UI 都消失」，
+    /// 触发时机随机（很可能紧跟一次手势打断的显隐动画），点探针抓不到。
+    /// 改为收起期间后台定时扫，只在可见集合**变化**时打一行，稳态不刷屏。
+    private func startHiddenWatch() {
+        guard hiddenWatchTimer == nil else { return }
+        hiddenWatchLast = ""
+        let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
+            self?.tickHiddenWatch()
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        hiddenWatchTimer = timer
+        print("PLAYER_DBG [CHECK] hiddenWatch start interval=0.4")
+    }
+
+    private func stopHiddenWatch(reason: String) {
+        guard let timer = hiddenWatchTimer else { return }
+        timer.invalidate()
+        hiddenWatchTimer = nil
+        print("PLAYER_DBG [CHECK] hiddenWatch stop reason=\(reason) "
+              + "lastNonEmpty=\(hiddenWatchLast.isEmpty ? "none" : hiddenWatchLast)")
+        hiddenWatchLast = ""
+    }
+
+    private func tickHiddenWatch() {
+        guard window != nil else { stopHiddenWatch(reason: "detached"); return }
+        guard !isChromeVisible else { stopHiddenWatch(reason: "chromeVisible"); return }
+        let items = debugVisibleNow()
+        let text = items.joined(separator: " ")
+        guard text != hiddenWatchLast else { return }
+        hiddenWatchLast = text
+        var surface = "none"
+        if let container = superview {
+            let r = container.convert(container.bounds, to: window)
+            surface = String(format: "container(%.1f,%.1f,%.1fx%.1f)",
+                             r.minX, r.minY, r.width, r.height)
+        }
+        print("PLAYER_DBG [CHECK] hiddenWatch tick count=\(items.count) \(surface) items=[\(text)]")
+    }
+
+    /// 转储顺序：按视觉分组，日志好读；名字一起打，免得对着行号数（2026-12-02）
+    private func orderedDumpTargets() -> [(String, UIView)] {        [("topScrim", topScrimView), ("back", backButton), ("title", titleLabel),
+         ("more", moreButton), ("brightness", brightnessButton), ("playPause", playPauseButton),
+         ("lock", lockButton), ("volume", volumeButton), ("botScrim", bottomScrimView),
+         ("barPlay", barPlayButton), ("curTime", currentTimeLabel), ("track", progressTrack),
+         ("dot", progressDot), ("mini", miniProgressTrack), ("totalTime", totalTimeLabel),
+         ("like", likeButton), ("save", saveButton), ("rate", rateButton),
+         ("quality", qualityButton), ("episode", episodeButton), ("subtitle", subtitleLabel),
+         ("bubble", previewBubble), ("thumb", previewThumb), ("adjustPill", adjustPill),
+         ("ffPill", fastForwardPill)]
+    }
+    #endif
 
     // MARK: 布局辅助
 

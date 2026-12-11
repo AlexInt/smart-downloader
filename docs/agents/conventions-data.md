@@ -17,3 +17,11 @@
 11. **App 用 ZStack 保活容器而非系统 TabView**：浏览页（WKWebView）常驻底层可见、其余 tab（下载页 / 设置页）各自以不透明背景盖上去，切 tab 只改可见性——因为 SwiftUI TabView 会藏起非活跃 tab，WKWebView 离屏被 WebKit 挂起/回收图层，切回唤醒阻塞主线程 300ms–1s（真机日志实证）。tab 条目与顺序只在 `Shared/MainTab.swift` 一处定义（新增 tab 改那里），底部 bar 是自定义 `safeAreaInset`，剧集详情 push 时经 `BrowserView` 的 `detailActive` 绑定隐藏。勿改回用 TabView 装 WKWebView。
 
 15. **给「Text + SF Symbol」算固定宽度时，符号宽度必须实测**（`NSImage(systemSymbolName:).withSymbolConfiguration(.init(pointSize:))`，12pt 的 `chevron.up` 是 **14×8**，按 12 估就差 2pt）。宽度少 1–2pt 时 SwiftUI 不会报错，而是把中文**压成竖排**（「收起」→ 收在上、起在下，真机实证）。所有这类自定义容器一律加 `.lineLimit(1)` + `.fixedSize(horizontal: true, vertical: false)`，让宽度只由内容决定，容器宽度仅用于落位。
+
+## Mac / SwiftDownloadCore 对应实现（C1）
+
+上面的规则以 iOS 为主语；Mac 侧同一口径落在 `SwiftDownloadCore/`，别再另起一套 schema：
+
+- **单一迁移入口**：`SDDramaDatabase.open()/ensureMigrated()` 是 Mac 侧建表与 `user_version` 迁移的唯一入口，schema v4 与 iOS `Drama/DramaDatabase.swift` 对齐；改表先改 iOS 与核心两侧，不能让任一 Service 私开连接建表。
+- **Service 映射**：`SDDramaCache`（剧与集缓存、详情整包、下载镜像对账）、`SDEpisodeActions`（`episode_actions` / `local_actions` 行为数据）、`SDDramaFavorites`（`drama_favorites` 剧级收藏）、`SDDramaUpdate`（`drama_update_state` 更新红点）。宿主只通过 Service 读写，UI/视图层不直接碰 `UserDefaults.standard` / `FileManager` 的库文件。
+- **身份与保留期**：`SDEpisodeActions.identity(...)` 是 Mac 侧身份解析入口；`SDStaleCleaner` 的播放守卫读同一份 SQLite 行为数据（`positionTotal > 0` 即保留），解析不到服务端 id 的散装资源才按未播保守处理。别把「Mac 暂无行为数据」的旧缺口写回去。

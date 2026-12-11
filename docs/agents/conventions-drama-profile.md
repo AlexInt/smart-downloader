@@ -34,6 +34,15 @@
    - **收割写封面 = 每个 id 本次收割写一次，且是覆盖写**（`storeImageData(overwrite: true)` + 收割器 `storedCoverIDs` 节流）：poll 有 5 轮不能轮轮重写，但 ↻ 刷新必须能纠正旧错图。覆盖后文件 URL 没变，`AsyncImage` 不会自己重读——`applyCover` 比对 `DramaCoverCache.modifiedAt` 发现有改写就 `coverReloadToken += 1` 重建，否则用户看不到纠正结果。
    - 排障证据：`harvest round … cover=pick 1200x1600 shown:… score:… top:… blob:… big:… excl:…` / `harvest recCovers stored=N/M byTitle=X byID=Y dropped=Z cards=N` / `cover cache STORED id=… via=harvest` / `cover cache cleanup legacy v1 files=N`。**这些别删**。
 
+## Mac / SwiftDownloadCore 对应实现（C2）
+
+站点接口与详情落库在 Mac 侧由 `SwiftDownloadCore/DramaAPI.swift` 的 `SDDramaSession` 承担；实现时对齐 iOS 同口径，不要另造协议：
+
+- **常量源唯一**：站点 URL、登录/AES 常量运行时从随包 `video_auto.py` 解析（Mac App Resources 已包含），Swift 代码里不硬编码站点；改常量只改仓库根那一份。
+- **响应层级**：站点响应是两层 `data`——外层信封的 `data` 里还有解密后的 `data` 才是剧集数据；少剥一层会报「接口响应缺少字段」。
+- **详情整包落库**：`fetchInfo()` 成功写入 C1 缓存，`saveDetail()` 保留原始 JSON 到 `api_detail` 并提升常用列、逐集元数据与推荐；只挑字段会让站点新增字段永久丢失。
+- **错误证据**：接口失败保留 HTTP 状态 / errcode / 响应片段等证据，别退化成系统那句「格式不正确」；token 失效目前按固定文案判定，真实站点 errcode 待联网确认后再收口。
+
 ## 剧集详情页是可滚动画布（原 HANDOFF 4.8，已并入本文，勿轻易推翻）
 
 8. **剧集详情页是可滚动画布，不是固定 840**：设计稿 `.screen` 本来 `overflow-y:auto`，推荐/档案在首屏之外。缩放改按屏宽（`geo.size.width / 390`），`scaleEffect(anchor: .topLeading)` 后必须再给一层缩放后尺寸的 frame，否则 ScrollView contentSize 不对。**底部 CTA 已移除**；主屏 12 格直点（`tapEpisodeDirect`），「查看全部」是内联展开（`showAllEpisodesInline`），展开的 13+ 集走多选语义（`tapEpisode`）+ 底部工具条，两条点击路径按 `multiSelect` 分流、别合并。展开时 `pageLayout` 的 recoY 必须按 `contentBottomDesignY = 720 + extraEpisodeRows*56` 下推，否则推荐区会压住额外集。勿改回固定高度 / sheet / CTA。

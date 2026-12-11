@@ -1,0 +1,123 @@
+import Foundation
+
+// MARK: - 多任务下载队列（B3）
+//
+// 与 iOS SeriesDownloadCoordinator 同口径：全 App 同时下载的**集数**上限 4，
+// 多个入口共用名额；每集内部仍 6 并发切片，全局切片预算 12（见 SDDownloadEngine.globalSliceBudget）。
+// 与 iOS 不同点：Mac 暂无站点 API（C2 未做），入队即带直链，不需要「取新鲜直链」回调。
+//
+// 线程约定：所有可变状态只在 lock 内读写；engine.run 与回调都在锁外调用，避免死锁。
+// 状态回写走闭包（任意线程），宿主自行切主线程。
+
+public final class SDDownloadQueue: @unchecked Sendable {
+    /// 全 App 同时下载的集数上限（不是每个入口各算一份）
+    public static let maxConcurrentTasks = 4
+
+    private struct QueuedItem {
+        let id: String
+        let task: SDDownloadTask
+    }
+
+    private let engine: SDDownloadEngine
+    private let lock = NSLock()
+    private var pending: [QueuedItem] = []
+    private var runningCount = 0
+    private var snapshots: [String: SDTaskSnapshot] = [:]
+    private var activeURLs: Set<String> = []   // 排队 + 飞行中的 url，用于去重；终态移除
+    private var runningURLs: [String: String] = [:]   // id -> url（飞行中，终态从 activeURLs 移除）
+    private var statusHandler: ((String, SDTaskSnapshot) -> Void)?
+
+    public init(fetcher: any SDFetching) {
+        self.engine = SDDownloadEngine(fetcher: fetcher)
+    }
+
+    /// 注册状态回调（id = 任务 id）。任意线程回调，宿主切主线程。
+    public func onStatus(_ handler: @escaping (String, SDTaskSnapshot) -> Void) {
+        lock.lock(); statusHandler = handler; lock.unlock()
+    }
+
+    /// 入队一批任务（按传入顺序排队），返回各任务 id。已在飞行/排队的同 url 任务会被跳过。
+    @discardableResult
+    public func enqueue(_ tasks: [SDDownloadTask]) -> [String] {
+        lock.lock()
+        let existing = activeURLs
+        var ids: [String] = []
+        for task in tasks where !existing.contains(task.url) {
+            let id = UUID().uuidString
+            pending.append(QueuedItem(id: id, task: task))
+            snapshots[id] = SDTaskSnapshot(state: .waiting)
+            activeURLs.insert(task.url)
+            ids.append(id)
+        }
+        lock.unlock()
+        pump()
+        return ids
+    }
+
+    public func status(id: String) -> SDTaskSnapshot? {
+        lock.lock(); defer { lock.unlock() }
+        return snapshots[id]
+    }
+
+    /// 最近一次有状态变化的任务（供单任务 UI 显示；完整列表由 B5 承担）
+    public func latestSnapshot() -> SDTaskSnapshot? {
+        lock.lock(); defer { lock.unlock() }
+        return snapshots.values.first { if case .waiting = $0.state { return false } else { return true } }
+    }
+
+    public func cancel(id: String) {
+        engine.setCancelled(id, true)
+    }
+
+    public func runningTotal() -> Int {
+        lock.lock(); defer { lock.unlock() }
+        return runningCount
+    }
+
+    /// 从队列取任务填满并行名额。挑任务和启动分开：启动必须在锁外，避免持锁跑管线。
+    private func pump() {
+        lock.lock()
+        var toStart: [QueuedItem] = []
+        while runningCount < Self.maxConcurrentTasks, !pending.isEmpty {
+            let item = pending.removeFirst()
+            toStart.append(item)
+            runningCount += 1
+        }
+        lock.unlock()
+
+        for item in toStart {
+            lock.lock(); runningURLs[item.id] = item.task.url; lock.unlock()
+            engine.setCancelled(item.id, false)
+            engine.run(task: item.task, taskID: item.id,
+                       onStatus: { [weak self] snap in self?.handle(item.id, snap) },
+                       completion: { [weak self] in self?.finishOne(item.id) })
+            print("MAC_DBG [Queue] start id=\(item.id) title=\(item.task.title) global=\(runningTotal())/\(Self.maxConcurrentTasks)")
+        }
+    }
+
+    private func handle(_ id: String, _ snap: SDTaskSnapshot) {
+        lock.lock()
+        snapshots[id] = snap
+        if snap.state.isFinished {
+            // 终态：从去重表移除（与 iOS「已结束任务可重试」同口径）
+            if let url = runningURLs.removeValue(forKey: id) {
+                activeURLs.remove(url)
+            }
+            if let item = pending.first(where: { $0.id == id }) {
+                activeURLs.remove(item.task.url)
+            }
+        }
+        let handler = statusHandler
+        lock.unlock()
+        handler?(id, snap)
+    }
+
+    private func finishOne(_ id: String) {
+        lock.lock()
+        runningCount = max(0, runningCount - 1)
+        let hasPending = !pending.isEmpty
+        lock.unlock()
+        print("MAC_DBG [Queue] finish id=\(id) global=\(runningCount)/\(Self.maxConcurrentTasks)")
+        if hasPending { pump() }
+    }
+}

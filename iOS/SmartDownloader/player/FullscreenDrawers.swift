@@ -94,7 +94,22 @@ class FullscreenDrawerPanel: UIView {
         size.width *= scaleX
         size.height *= scaleY
         layoutContent(size: size)
+        #if DEBUG
+        // 面板尺寸对账（2026-12-02）：只在与上次不同时打，滑入动画不会刷屏。
+        // 面板位置错位时先看这里 —— bounds 不对说明是 frame 被改写，bounds 对就说明是呈现层没跟上。
+        if lastLoggedBounds != bounds {
+            lastLoggedBounds = bounds
+            print("PLAYER_DBG [CHECK] drawerPanel \(String(describing: type(of: self))) "
+                  + "bounds=\(bounds) frame=\(frame) "
+                  + "scaleX=\(String(format: "%.4f", scaleX)) "
+                  + "scaleY=\(String(format: "%.4f", scaleY))")
+        }
+        #endif
     }
+
+    #if DEBUG
+    private var lastLoggedBounds: CGRect = .null
+    #endif
 
     /// 子类按画布坐标排布：入参为已缩放的面板尺寸
     func layoutContent(size: CGSize) {}

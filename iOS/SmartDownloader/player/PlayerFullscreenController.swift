@@ -35,6 +35,14 @@ final class FullscreenPlayerView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         let target = videoLayoutRect ?? bounds
+        // 偶发「画面只剩两条竖线」的兜底取证：视频层被挤成细条时容器几何必然异常，
+        // 这里在写入前先记一笔（正常全屏 target==bounds，不会刷屏）。
+        if let videoLayer, videoLayer.frame != target, target.width < 40 || target.height < 40 || bounds.width < 40 {
+            print("PLAYER_DBG [Container] videoFrame degenerate target=\((target.minX, target.minY, target.width, target.height)) "
+                  + "bounds=\((bounds.minX, bounds.minY, bounds.width, bounds.height)) "
+                  + "override=\(videoLayoutRect.map { "(\($0.minX),\($0.minY),\($0.width),\($0.height))" } ?? "nil") "
+                  + "cur=\((videoLayer.frame.minX, videoLayer.frame.minY, videoLayer.frame.width, videoLayer.frame.height))")
+        }
         // 裸 CALayer 写 frame 禁隐式动作（同 PlayerSurfaceUIView.withoutLayerActions 说明）
         if let videoLayer, videoLayer.frame != target {
             PlayerSurfaceUIView.withoutLayerActions {
@@ -52,6 +60,9 @@ final class FullscreenPlayerView: UIView {
     /// 裸 CALayer 的 frame 写入被禁了隐式动作，故动画要显式补 position/bounds/cornerRadius 三条。
     func setVideoRect(_ rect: CGRect?, cornerRadius: CGFloat, animated: Bool) {
         let old = videoLayer?.frame
+        print("PLAYER_DBG [Container] setVideoRect from=\(old.map { "(\($0.minX),\($0.minY),\($0.width),\($0.height))" } ?? "nil") "
+              + "to=\(rect.map { "(\($0.minX),\($0.minY),\($0.width),\($0.height))" } ?? "bounds") "
+              + "radius=\(String(format: "%.1f", cornerRadius)) animated=\(animated)")
         videoLayoutRect = rect
         videoCornerRadius = cornerRadius
         let new = rect ?? bounds
@@ -109,6 +120,9 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
     private var panAxisLocked: PanAxis?
     /// 竖滑沿用咪咕语义：按触摸起点决定左亮度 / 右音量，整次手势不换边。
     private var panStartPoint: CGPoint?
+    /// 亮度/音量增量上一次结算的时刻（CACurrentMediaTime）。用真实帧间隔折算，
+    /// 见 handleSeekPan 纵向分支的注释（2026-12-02 事件频率修正）。
+    private var lastAdjustTimestamp: CFTimeInterval = 0
     private var panVerticalSideLeft: Bool?
     enum PanAxis: String { case horizontal, vertical }
     /// 当前打开的右侧抽屉（画布 22:72 倍速 / 22:73 选集，同时只允许一个）
@@ -368,6 +382,23 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
             controls.bottomAnchor.constraint(equalTo: container.bottomAnchor),
         ])
         self.controls = controls
+        #if DEBUG
+        // 偶发画面异常的现场取证：把视频层几何一起挂上，命中帧的日志里能直接看出
+        // 「视频层被挤成细条」还是「UI 层残留」（见 Infra/DebugFrameRing.swift）。
+        DebugFrameRing.videoContext = { [weak self] in
+            guard let self, let container = self.container else { return "noContainer" }
+            let boundsText = String(format: "%.1fx%.1f", container.bounds.width, container.bounds.height)
+            let angle = String(format: "%.3f", atan2(container.transform.b, container.transform.a))
+            guard let layer = container.videoLayer else { return "container=\(boundsText) rot=\(angle) video=nil" }
+            let f = layer.frame
+            let frameText = String(format: "(%.1f,%.1f,%.1fx%.1f)", f.minX, f.minY, f.width, f.height)
+            let layoutText = container.videoLayoutRect.map {
+                String(format: "(%.1f,%.1f,%.1fx%.1f)", $0.minX, $0.minY, $0.width, $0.height)
+            } ?? "nil"
+            return "container=\(boundsText) rot=\(angle) alpha=\(String(format: "%.2f", container.alpha)) "
+                + "video=\(frameText) rect=\(layoutText)"
+        }
+        #endif
         installGestures(on: container)
         // 音量桥挂进窗口树（2026-11-16 手势 A 档：竖滑右半调音量靠 MPVolumeView；
         // 随容器销毁，下次进全屏重新挂）
@@ -651,18 +682,32 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
         let target = panel.center
         container.addSubview(panel)
         drawerPanel = panel
+        print("PLAYER_DBG [CHECK] drawer install \(String(describing: type(of: panel))) "
+              + "frame=\(frame) bounds=\(panel.bounds) targetCenter=\(target) "
+              + "containerBounds=\(container.bounds) open=\(String(describing: openDrawer))")
         // 从右侧屏外滑入：起手中心右移一个面板宽
         let offscreen = CGPoint(x: target.x + frame.width, y: target.y)
-        if let layer = panel.layer as CALayer? {
-            panel.center = offscreen
-            let pos = CABasicAnimation(keyPath: "position.x")
-            pos.fromValue = offscreen.x
-            pos.toValue = target.x
-            pos.duration = 0.26
-            pos.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-            layer.add(pos, forKey: "drawer.slideIn")
-        }
+        let layer = panel.layer
+        panel.center = offscreen
+        let pos = CABasicAnimation(keyPath: "position.x")
+        pos.fromValue = offscreen.x
+        pos.toValue = target.x
+        pos.duration = 0.26
+        pos.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+        layer.add(pos, forKey: "drawer.slideIn")
         panel.center = target
+        // 落定对账（2026-12-02）：抽屉只靠截图量位置会误判 —— 模型值已经是对的、
+        // 呈现值卡在中途时，眼睛看到的是「面板偏右 + 左边一条压暗画面」。两套值都打出来。
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak panel, weak container] in
+            guard let panel, let container else { return }
+            let pres = panel.layer.presentation()
+            print("PLAYER_DBG [CHECK] drawer settle model=\(panel.frame) center=\(panel.center) "
+                  + "presentation=\(String(describing: pres?.frame)) "
+                  + "presCenter=\(String(describing: pres?.position)) "
+                  + "animKeys=\(panel.layer.animationKeys() ?? []) bounds=\(panel.bounds) "
+                  + "containerBounds=\(container.bounds) "
+                  + "z=\(container.subviews.firstIndex(of: panel) ?? -1)/\(container.subviews.count)")
+        }
     }
 
     /// 收起抽屉：面板飞出 + 视频矩形复原 + 压暗/黑底淡出
@@ -714,7 +759,10 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
     // MARK: 更多菜单 / 下一集 / 提示
 
     private func presentMoreMenu(from source: UIView) {
-        guard let controls else { return }
+        guard let controls else {
+            print("PLAYER_DBG [Fullscreen] more menu SKIP reason=noControls")
+            return
+        }
         dismissMoreMenu(animated: false)
         let items: [AnchoredMenuItem] = [
             AnchoredMenuItem(id: "next", title: "下一集", icon: "forward.end") { [weak self] in
@@ -741,17 +789,27 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
                                       // 清屏行图标与竖屏清屏按钮同源（同一枚 OverlayCleanScreenGlyph）
                                       iconOverrides: ["clean": playerMoreMenuCleanIcon(
                                           isClean: playback.isCleanScreen)],
-                                      onDismiss: { [weak self] in self?.moreMenuView = nil })
+                                      onDismiss: { [weak self] in
+                                          guard let self else { return }
+                                          self.moreMenuView = nil
+                                          // 浮层无论怎么关（点空白/选中行/代码关），右栏都要回来
+                                          self.controls?.setSideColumnSuppressed(false)
+                                      })
         controls.addSubview(menu)
         menu.install(in: controls)
         moreMenuView = menu
         controls.keepVisible()
-        print("PLAYER_DBG [Fullscreen] more menu open items=\(items.count)")
+        // 浮层自带全屏遮罩 + 卡片右缘压进锁定钮一半（卡片 trailing≈752 vs 锁定钮 727…772.7）：
+        // 打开期间把右栏一起淡掉，避免「按钮被卡片劈成两半」的破图（2026-12-02 探针实证）。
+        controls.setSideColumnSuppressed(true)
+        print("PLAYER_DBG [Fullscreen] more menu open items=\(items.count) "
+              + "source=\(type(of: source)) frame=\(source.convert(source.bounds, to: controls))")
     }
 
     private func dismissMoreMenu(animated: Bool) {
         guard let menu = moreMenuView else { return }
         moreMenuView = nil
+        controls?.setSideColumnSuppressed(false)
         menu.dismiss(animated: animated)
         print("PLAYER_DBG [Fullscreen] more menu dismiss animated=\(animated)")
     }
@@ -893,7 +951,34 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
         return true
     }
 
+    /// 手势落点诊断：打「点在容器本地坐标的哪里」+「该点 hitTest 命中谁」。
+    /// 全屏容器自转 90°，用户说的「左边/下面」和本地坐标不是一回事，
+    /// 没有这两个数字就只能靠猜 —— 注入点击/真机复现时是第一判据。
+    private func logTouchTarget(name: String, view: UIView?, point: CGPoint?) {
+        guard let view, let point else {
+            print("PLAYER_DBG [CHECK] fullscreen \(name) at=nil")
+            return
+        }
+        let bounds = view.bounds
+        print("PLAYER_DBG [CHECK] fullscreen \(name) at=(\(Int(point.x)),\(Int(point.y))) "
+              + "bounds=(\(Int(bounds.width))x\(Int(bounds.height))) "
+              + "chome=\(controls?.isChromeVisible == true) hit=\(hitChain(from: view, at: point))")
+    }
+
+    /// 命中链从叶子往上，直到容器为止（`UIButton<GroupView<container`）
+    private func hitChain(from view: UIView, at point: CGPoint) -> String {
+        guard var node: UIView = view.hitTest(point, with: nil) else { return "nil" }
+        var chain: [String] = []
+        while node !== view && chain.count < 6 {
+            chain.append(String(describing: type(of: node)))
+            guard let parent = node.superview else { break }
+            node = parent
+        }
+        return chain.isEmpty ? "container(blank)" : chain.joined(separator: "<")
+    }
+
     @objc private func handleTap(_ tap: UITapGestureRecognizer) {
+        logTouchTarget(name: "TAP", view: tap.view, point: tap.view.map { tap.location(in: $0) })
         // 抽屉打开时点播放区（或面板空白处）= 收起抽屉，不动播放状态
         // （2026-11-15 用户要求：全屏选集面板弹出后点播放区也要能关掉）
         if let open = openDrawer {
@@ -923,6 +1008,8 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
     @objc private func handleLongPress(_ long: UILongPressGestureRecognizer) {
         switch long.state {
         case .began:
+            logTouchTarget(name: "LONGPRESS", view: long.view,
+                           point: long.view.map { long.location(in: $0) })
             guard playback.canBeginFastForward() else {
                 print("PLAYER_DBG [CHECK] fullscreen LONGPRESS SKIP reason=seeking")
                 longPressOwnedTouch = false
@@ -949,6 +1036,7 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
         switch pan.state {
         case .began:
             scrubBaseFraction = playback.progress
+            lastAdjustTimestamp = CACurrentMediaTime()
             panStartPoint = pan.location(in: view)
             panVerticalSideLeft = nil
             seekChangedRejectLogged = false
@@ -957,7 +1045,11 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
             controls?.setAdjustmentGestureActive(false)
             panAxisLocked = nil            // 每次手势重新锁轴（首个 ≥6pt 主导方向定轴）
             playback.beginSeekGesture()
-            print("PLAYER_DBG [CHECK] fullscreen seekPan began scrubBase=\(String(format: "%.2f", scrubBaseFraction ?? 0))")
+            // 控件已显示时把手势期间的 5s 收起计时往后推（收起态不动，见 isChromeVisible）
+            controls?.holdAutoHideIfVisible()
+            print("PLAYER_DBG [CHECK] fullscreen seekPan began scrubBase=\(String(format: "%.2f", scrubBaseFraction ?? 0)) "
+                  + "at=(\(Int(panStartPoint?.x ?? 0)),\(Int(panStartPoint?.y ?? 0))) "
+                  + "hit=\(hitChain(from: view, at: panStartPoint ?? .zero))")
         case .changed:
             let t = pan.translation(in: view)
             // 轴锁定：横向候选 6pt 即可锁（保留既有 seek 灵敏度）；纵向候选还要满足
@@ -997,9 +1089,18 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
                 }
                 let window = view.window
                 let velocityY = pan.velocity(in: view).y
+                // 2026-12-02 修正「一滑就到底 / 快慢不一致」：原先每个 .changed 事件都
+                // 直接累加 velocityY/8000，总幅度 = Σvelocity/8000，正比于每秒事件数——
+                // ProMotion 120Hz 机上一个手势调出 60Hz 的两倍，慢滑也会瞬间到底
+                // （探针日志实证：单次 262pt 拖动 22 个事件 Σ=-5706 → Δ71 个百分点）。
+                // 改为按真实帧间隔折算回 60Hz 基准：60Hz 手感与改前完全一致，120Hz 不再加倍。
+                let now = CACurrentMediaTime()
+                let dt = lastAdjustTimestamp > 0 ? min(max(now - lastAdjustTimestamp, 0), 0.1) : 1.0 / 60.0
+                lastAdjustTimestamp = now
+                let rateFactor = CGFloat(dt) * 60
                 if sideLeft {
                     let current = PlayerBrightnessVolume.shared.brightness(in: window)
-                    let target = min(max(current - velocityY / 8_000, 0), 1)
+                    let target = min(max(current - velocityY * rateFactor / 8_000, 0), 1)
                     PlayerBrightnessVolume.shared.setBrightness(target, in: window)
                     controls?.showAdjustFeedback("亮度 \(Int(target * 100))%")
                 } else {
@@ -1020,20 +1121,26 @@ final class PlayerFullscreenController: NSObject, UIGestureRecognizerDelegate {
                         return
                     }
                     let current = CGFloat(PlayerBrightnessVolume.shared.volume)
-                    let target = min(max(current - velocityY / 10_000, 0), 1)
+                    let target = min(max(current - velocityY * rateFactor / 10_000, 0), 1)
                     PlayerBrightnessVolume.shared.setVolume(Float(target))
                     controls?.showAdjustFeedback("音量 \(Int(target * 100))%")
                 }
                 print("PLAYER_DBG [CHECK] fullscreen adjust side=\(sideLeft ? "brightness" : "volume") "
-                      + "velocityY=\(Int(velocityY))")
+                      + "velocityY=\(Int(velocityY)) dt=\(String(format: "%.3f", dt)) "
+                      + "rate=\(String(format: "%.2f", rateFactor)) "
+                      + "current=\(String(format: "%.2f", PlayerBrightnessVolume.shared.brightness(in: window))) "
+                      + "step=\(String(format: "%.3f", velocityY * rateFactor / (sideLeft ? 8_000 : 10_000)))")
             }
         case .ended, .cancelled, .failed:
             let wasEnded = pan.state == .ended
             scrubBaseFraction = nil
+            lastAdjustTimestamp = 0
             panAxisLocked = nil
             panStartPoint = nil
             panVerticalSideLeft = nil
             controls?.setAdjustmentGestureActive(false)
+            // 抬手后重新计时：控件若本来就显示，让它再留满 5s 而不是紧接着淡出
+            controls?.holdAutoHideIfVisible()
             // .ended 提交暂存目标（seek 落稳后 flush）；打断路径只丢弃不 seek
             if wasEnded {
                 playback.commitScrubThenEndGesture()

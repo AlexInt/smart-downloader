@@ -222,10 +222,36 @@
   }
   updateButton();
 
+  // 取消 / 重试：下载中显示「取消」，失败后显示「重试」（B4）。
+  var lastKnownURL = '';
+  var cancelBtn = makeBtn();
+  cancelBtn.className = nativeShell ? 'sd-paper-button' : '';
+  cancelBtn.style.display = 'none';
+  cancelBtn.onclick = function () {
+    if (cancelBtn.dataset.mode === 'cancel') {
+      pywebview.api.cancel_download();
+    } else if (cancelBtn.dataset.mode === 'retry' && lastKnownURL) {
+      pywebview.api.download(lastKnownURL, document.title || '');
+    }
+  };
+  function showCancel() {
+    cancelBtn.dataset.mode = 'cancel';
+    cancelBtn.textContent = '取消';
+    cancelBtn.style.display = '';
+  }
+  function showRetry() {
+    cancelBtn.dataset.mode = 'retry';
+    cancelBtn.textContent = '重试';
+    cancelBtn.style.display = '';
+  }
+  function hideAux() { cancelBtn.style.display = 'none'; }
+
   function startDownload() {
     var url = sel.value || (found.length ? found[found.length - 1].url : '');
     if (!url) return;
+    lastKnownURL = url;
     setBtn('开始下载...', '#0a84ff', '#fff', true);
+    showCancel();
     pywebview.api.download(url, document.title || '');
   }
   dlBtn.onclick = startDownload;
@@ -233,12 +259,14 @@
   if (nativeShell) {
     bar.appendChild(sel);
     bar.appendChild(dlBtn);
+    bar.appendChild(cancelBtn);
   } else {
     bar.appendChild(backBtn);
     bar.appendChild(fwdBtn);
     bar.appendChild(addr);
     bar.appendChild(sel);
     bar.appendChild(dlBtn);
+    bar.appendChild(cancelBtn);
   }
 
   if (document.body) {
@@ -263,13 +291,17 @@
       if (st.state === 'downloading') {
         var pct = st.total ? Math.round(st.current / st.total * 100) : 0;
         setBtn('下载中 ' + st.current + '/' + st.total + ' (' + pct + '%)', '#0a84ff', '#fff', true);
+        showCancel();
       } else if (st.state !== lastState) {
         if (st.state === 'done') {
           // 原生顶栏已经显示「下载完成」；不再弹 JS alert（与 iOS 一致，用户要求无弹窗）
+          hideAux();
           updateButton();
         } else if (st.state === 'error') {
-          // 错误详情显示在原生顶栏；这里只恢复按钮，不打断网页
-          updateButton();
+          // 错误详情显示在原生顶栏；浮层给「重试」入口（B4）
+          hideAux();
+          setBtn('下载视频', '#30d158', '#fff', false);
+          if (lastKnownURL) showRetry();
         }
       }
       lastState = st.state;

@@ -56,6 +56,10 @@ struct SmartDownloaderApp: App {
     private static func uptimeMs() -> Int { PERF.ms() }
 
     init() {
+        // 必须最先执行：之后所有 print 才会落到沙盒日志文件（-dbgLog，仅 Debug）
+        #if DEBUG
+        DebugLogMirror.startIfRequested()
+        #endif
         let managerInstance = DownloadManager()
         _manager = StateObject(wrappedValue: managerInstance)
         _downloadsVM = StateObject(wrappedValue: DownloadsViewModel(manager: managerInstance))
