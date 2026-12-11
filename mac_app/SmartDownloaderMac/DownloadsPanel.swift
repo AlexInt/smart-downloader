@@ -158,20 +158,14 @@ struct DownloadsPanel: View {
         .onTapGesture { reveal(item) }
     }
 
-    /// 在 Finder 中显示：HLS 目录显示 playlist.m3u8（强调产物本体），单文件显示文件本身。
+    /// 打开所在文件夹（Finder 窗口显示该集目录）。
+    /// 不用 activateFileViewerSelecting：选中 .m3u8 会被系统的默认播放器
+    /// （Apple Music 等）接管的关联拉起播放器（2026-12-11 用户实报），
+    /// 只开目录本身，不碰 m3u8。
     private func reveal(_ item: SDLibraryItem) {
-        let target = item.kind == .hlsFolder
-            ? item.url.appendingPathComponent("playlist.m3u8")
-            : item.url
-        let fm = FileManager.default
-        let exists = fm.fileExists(atPath: target.path)
-        if exists {
-            NSWorkspace.shared.activateFileViewerSelecting([target])
-            print("MAC_DBG [Library] reveal \(target.path)")
-        } else {
-            NSWorkspace.shared.open(item.url)
-            print("MAC_DBG [Library] reveal(fallback open dir) \(item.url.path)")
-        }
+        let dir = item.kind == .hlsFolder ? item.url : item.url.deletingLastPathComponent()
+        NSWorkspace.shared.open(dir)
+        print("MAC_DBG [Library] open dir \(dir.path)")
     }
 
     private func refresh() {
