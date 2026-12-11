@@ -60,7 +60,7 @@ struct SmartDownloaderMacApp: App {
         case .downloads:
             MacDownloadsView(service: downloads)
         case .profile:
-            MacProfileView()
+            MacProfileView(onOpenSettings: { sidebarSelection = .settings })
         case .settings:
             MacSettingsView()
         }

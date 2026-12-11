@@ -45,6 +45,8 @@ struct MacProfileView: View {
     @State private var raw: [Category: [Item]] = [:]
     @State private var loading = false
 
+    var onOpenSettings: () -> Void = {}
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
@@ -64,6 +66,16 @@ struct MacProfileView: View {
                     .font(PaperFont.serif(17))
                     .foregroundStyle(PaperColor.paperInk)
                 Spacer()
+                // 设置入口（与 iOS「我的」页右上角同位置）
+                Button(action: onOpenSettings) {
+                    PaperSidebarSettingsShape()
+                        .stroke(PaperColor.paperIcon, lineWidth: 1.2)
+                        .frame(width: 16, height: 16)
+                        .frame(width: 28, height: 28)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("设置")
             }
             HStack(spacing: 8) {
                 ForEach(Category.allCases, id: \.self) { item in
