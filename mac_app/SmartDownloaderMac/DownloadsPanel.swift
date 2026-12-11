@@ -7,6 +7,7 @@ struct DownloadsPanel: View {
     @State private var items: [SDLibraryItem] = []
     @State private var pendingDelete: SDLibraryItem?
     @State private var expandedSeries: Set<String> = []
+    var onClose: () -> Void = {}
 
     var body: some View {
         VStack(spacing: 0) {
@@ -15,6 +16,17 @@ struct DownloadsPanel: View {
                     .font(PaperFont.serif(16))
                     .foregroundStyle(PaperColor.paperInk)
                 Spacer()
+                Button {
+                    onClose()
+                } label: {
+                    PaperCloseShape()
+                        .stroke(PaperColor.paperIcon, style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                        .frame(width: 14, height: 14)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(.cancelAction)
+                .help("关闭 (Esc)")
                 Button {
                     refresh()
                 } label: {

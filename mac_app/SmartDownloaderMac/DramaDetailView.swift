@@ -4,9 +4,11 @@ import SwiftDownloadCore
 /// C3 Mac 原生剧集详情页：海报、简介、标签、选集格与下载入口。
 struct DramaDetailView: View {
     @StateObject private var viewModel: DramaDetailViewModel
+    var onClose: () -> Void = {}
 
-    init(target: SDDramaTarget, downloads: DownloadService) {
+    init(target: SDDramaTarget, downloads: DownloadService, onClose: @escaping () -> Void = {}) {
         _viewModel = StateObject(wrappedValue: DramaDetailViewModel(target: target, downloads: downloads))
+        self.onClose = onClose
     }
 
     var body: some View {
@@ -29,6 +31,17 @@ struct DramaDetailView: View {
                     .controlSize(.small)
             }
             Spacer()
+            Button {
+                onClose()
+            } label: {
+                PaperCloseShape()
+                    .stroke(PaperColor.paperIcon, style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+                    .frame(width: 15, height: 15)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .keyboardShortcut(.cancelAction)
+            .help("关闭 (Esc)")
             Button {
                 viewModel.load()
             } label: {
