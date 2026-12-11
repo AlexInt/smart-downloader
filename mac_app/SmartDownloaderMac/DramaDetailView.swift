@@ -79,24 +79,29 @@ struct DramaDetailView: View {
 
     // MARK: - 背景（封面模糊铺满整页）
 
-    /// 封面放大 + 强模糊 + 深色蒙层：既是封面也是整页背景（用户明确要求）
+    /// 封面放大 + 中强度模糊 + 只在底部压暗：整页背景要是「看得见封面的模糊图」，
+    /// 不是一块黑。之前 46pt 模糊 + 两层蒙层（0.55 + 渐变到 0.92）把图压没了
+    /// （用户 2026-12-11 反馈「背景图都看不见了」）。
     private var backdrop: some View {
         ZStack {
             if let cover = viewModel.coverURL, let image = NSImage(contentsOf: cover) {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFill()
-                    .blur(radius: 46, opaque: true)
-                    .overlay(Color.black.opacity(0.55))
+                    .scaleEffect(1.18)                 // 放大一点，模糊后四边不留软边
+                    .blur(radius: 24, opaque: true)    // 只模糊，不再压一层整体黑
             } else {
                 LinearGradient(colors: [DramaDark.pageTop, DramaDark.pageBottom],
                                startPoint: .top, endPoint: .bottom)
             }
-            // 纵向压暗：顶部留一点封面氛围，往下交还给内容
-            LinearGradient(colors: [Color.black.opacity(0.35),
-                                    Color.black.opacity(0.72),
-                                    Color.black.opacity(0.92)],
-                           startPoint: .top, endPoint: .bottom)
+            // 只在底部加重：上半部分留给封面本身（网页版就是这个观感），
+            // 下半部分压暗保证简介/选集文字可读。
+            LinearGradient(stops: [
+                .init(color: Color.black.opacity(0.06), location: 0.0),
+                .init(color: Color.black.opacity(0.18), location: 0.38),
+                .init(color: Color.black.opacity(0.62), location: 0.72),
+                .init(color: Color.black.opacity(0.86), location: 1.0)
+            ], startPoint: .top, endPoint: .bottom)
         }
         .clipped()
         .allowsHitTesting(false)
