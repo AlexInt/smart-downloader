@@ -101,6 +101,40 @@ public enum SDDramaCache {
         return SDSeriesIdentity(site: resolved.0, dramaID: resolved.1, episodeIDsBySort: ids)
     }
 
+    /// 缓存剧摘要列表（「我的」页的追更/历史等分类要用：按 site+dramaID 列出所有抓过的剧）。
+    /// 只读摘要列（封面/剧名/连载状态/抓取时间），不拉 episodes（逐剧集太重）。
+    public struct CachedSummary: Sendable {
+        public let site: String
+        public let dramaID: String
+        public let name: String?
+        public let updateStatus: String?
+        public let cover: String?
+        public let fetchedAt: String?
+    }
+
+    /// 所有缓存剧（按最近抓取倒序）。
+    public static func cachedSummaries(dbURL: URL? = nil) -> [CachedSummary] {
+        guard let db = openDB(dbURL) else { return [] }
+        defer { sqlite3_close(db) }
+        var stmt: OpaquePointer?
+        let sql = """
+        SELECT site, drama_id, name, update_status, cover, fetched_at
+        FROM drama_cache ORDER BY fetched_at DESC;
+        """
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
+        defer { sqlite3_finalize(stmt) }
+        var result: [CachedSummary] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            result.append(CachedSummary(site: SDBind.columnText(stmt, 0) ?? "",
+                                        dramaID: SDBind.columnText(stmt, 1) ?? "",
+                                        name: SDBind.columnText(stmt, 2),
+                                        updateStatus: SDBind.columnText(stmt, 3),
+                                        cover: SDBind.columnText(stmt, 4),
+                                        fetchedAt: SDBind.columnText(stmt, 5)))
+        }
+        return result
+    }
+
     /// 全剧总集数：取详情声明与已缓存最大集号的较大者；从未抓过则 nil（不编数）。
     public static func episodeTotal(site: String, dramaID: String, dbURL: URL? = nil) -> Int? {
         guard let db = openDB(dbURL) else { return nil }

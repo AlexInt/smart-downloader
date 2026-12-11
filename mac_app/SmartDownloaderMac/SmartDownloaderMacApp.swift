@@ -15,20 +15,17 @@ struct SmartDownloaderMacApp: App {
     @State private var showDownloads = false
     @State private var downloads = DownloadService()
     @State private var dramaTarget: DramaTargetBox?
+    /// 侧边栏当前页（2026-12-11 用户拍板「像 magpie 一样增加侧边栏」）
+    @State private var sidebarSelection: MacSidebarItem.Kind = .browse
 
     var body: some Scene {
         WindowGroup("观影") {
-            BrowserView(
-                address: $address,
-                command: $command,
-                canGoBack: $canGoBack,
-                canGoForward: $canGoForward,
-                statusText: $statusText,
-                downloads: downloads,
-                onShowDownloads: { showDownloads = true },
-                onOpenDrama: { target in dramaTarget = DramaTargetBox(target: target) }
-            )
-            .frame(minWidth: 800, minHeight: 500)
+            HStack(spacing: 0) {
+                MacSidebar(selection: $sidebarSelection,
+                           downloadsBadge: downloads.activeTasks().count)
+                content(for: sidebarSelection)
+            }
+            .frame(minWidth: 900, minHeight: 520)
             .paperModal(isPresented: $showDownloads) {
                 DownloadsPanel(onClose: { showDownloads = false })
                     .frame(width: 380, height: 480)
@@ -43,7 +40,39 @@ struct SmartDownloaderMacApp: App {
                 DownloadPreferences.cleanOnLaunch()
             }
         }
-        .defaultSize(width: 1100, height: 720)
+        .defaultSize(width: 1180, height: 760)
+    }
+
+    @ViewBuilder
+    private func content(for kind: MacSidebarItem.Kind) -> some View {
+        switch kind {
+        case .browse:
+            BrowserView(
+                address: $address,
+                command: $command,
+                canGoBack: $canGoBack,
+                canGoForward: $canGoForward,
+                statusText: $statusText,
+                downloads: downloads,
+                onShowDownloads: { showDownloads = true },
+                onOpenDrama: { target in dramaTarget = DramaTargetBox(target: target) }
+            )
+        case .downloads:
+            MacDownloadsView(service: downloads)
+        case .profile:
+            MacProfileView()
+        case .settings:
+            BrowserView(
+                address: $address,
+                command: $command,
+                canGoBack: $canGoBack,
+                canGoForward: $canGoForward,
+                statusText: $statusText,
+                downloads: downloads,
+                onShowDownloads: { showDownloads = true },
+                onOpenDrama: { target in dramaTarget = DramaTargetBox(target: target) }
+            )
+        }
     }
 }
 

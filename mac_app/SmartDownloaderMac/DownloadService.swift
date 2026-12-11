@@ -6,7 +6,11 @@ import SwiftDownloadCore
 /// 状态口径仍与旧 Python 桥一致（`["state": "downloading"|... ]` 字典），
 /// BrowserWebView / sniffer.js 一行不用改。进度回写切主线程。
 /// 下载走 SDDownloadQueue（全局 4 集并行、切片预算 12）；完成后后台导出单文件 MP4。
-final class DownloadService {
+final class DownloadService: ObservableObject {
+    /// 顶栏状态（SwiftUI 订阅：下载页/顶栏跟着变）。
+    /// 状态口径与旧 Python 桥一致，sniffer.js 一行不用改。
+    @Published private(set) var publishedStatus: [String: Any] = ["state": "idle", "current": 0,
+                                                                    "total": 0, "message": "", "output": ""]
     struct EpisodeTask {
         let site: String
         let dramaID: String
@@ -18,6 +22,31 @@ final class DownloadService {
     struct EpisodeStatus {
         let episode: EpisodeTask
         let snapshot: SDTaskSnapshot
+    }
+
+    /// 「下载中」页的一条任务（Mac 下载页「下载中」分段用）。
+    struct ActiveTask: Identifiable {
+        let id: String
+        let title: String
+        let seriesName: String?
+        let state: SDTaskSnapshot.State
+        let current: Int
+        let total: Int
+
+        /// 进度比例（0...1；总量未知时 0）
+        var progress: Double {
+            total > 0 ? min(1, Double(current) / Double(total)) : 0
+        }
+
+        var isFailed: Bool {
+            if case .failed = state { return true }
+            return false
+        }
+
+        var errorMessage: String {
+            if case .failed(let message) = state { return message }
+            return ""
+        }
     }
 
     var onStatus: (([String: Any]) -> Void)?
@@ -101,6 +130,24 @@ final class DownloadService {
     func status() -> [String: Any] {
         lock.lock(); defer { lock.unlock() }
         return current
+    }
+
+    /// 在飞 + 排队的任务快照（下载页「下载中」分段）。
+    /// 状态从 queue 拿，标题/剧名从本地账本补（queue 不保存标题）。
+    func activeTasks() -> [ActiveTask] {
+        let ids: [String]
+        lock.lock()
+        ids = Array(activeIDs)
+        lock.unlock()
+        return ids.compactMap { id in
+            guard let snapshot = queue.status(id: id) else { return nil }
+            lock.lock()
+            let title = titles[id] ?? "下载"
+            let series = episodeTasks[id]?.title
+            lock.unlock()
+            return ActiveTask(id: id, title: title, seriesName: series,
+                              state: snapshot.state, current: snapshot.current, total: snapshot.total)
+        }
     }
 
     /// failed 的 message 提取（handle 统一管道用）
@@ -258,7 +305,11 @@ final class DownloadService {
         let hasSink = onStatus != nil
         lock.unlock()
         print("MAC_DBG [Download] publish state=\(next["state"] ?? "-") cur=\(next["current"] ?? "-")/\(next["total"] ?? "-") ep=\(next["episodeSort"] ?? "-") sink=\(hasSink)")
-        DispatchQueue.main.async { self.onStatus?(next) }
+        // SwiftUI 侧：publishedStatus 是 @Published，主线程赋值
+        DispatchQueue.main.async {
+            self.publishedStatus = next
+            self.onStatus?(next)
+        }
     }
 
     /// 取消当前活跃任务（sniffer 浮层「取消」按钮；B4）
