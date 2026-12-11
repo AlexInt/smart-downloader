@@ -227,9 +227,20 @@
     var url = sel.value || (found.length ? found[found.length - 1].url : '');
     if (url && url === downloadedURL) {
       setBtn('已下载 ✓', '#48484a', '#fff', true);
-    } else {
-      setBtn('下载视频', '#30d158', '#fff', false);
+      return;
     }
+    // 本集已在下载库（原生注入 __sdDownloadedSorts）：再进页面浮层直接显示已下载
+    // （2026-12-11 用户实报：ep09.mp4 已有，浮层却还是「下载视频」）
+    var epNum = null;
+    try {
+      var m = (location.pathname || '').match(/\/ep-(\d+)/);
+      if (m) epNum = parseInt(m[1], 10);
+    } catch (e) {}
+    if (epNum && window.__sdDownloadedSorts && window.__sdDownloadedSorts.indexOf(epNum) >= 0) {
+      setBtn('已下载 ✓', '#48484a', '#fff', true);
+      return;
+    }
+    setBtn('下载视频', '#30d158', '#fff', false);
   }
   updateButton();
 
