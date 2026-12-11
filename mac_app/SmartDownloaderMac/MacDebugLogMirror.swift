@@ -38,6 +38,11 @@ enum MacDebugLogMirror {
         dup2(fd, STDOUT_FILENO)
         dup2(fd, STDERR_FILENO)
         if fd > STDERR_FILENO { close(fd) }
+        // 关掉 stdio 缓冲：默认 stdout 指向文件时是**全缓冲**，日志要攒满 4KB 才落盘，
+        // 排查「刚点了一下但日志里什么都没有」会被这一层误导（2026-12-11 实证：
+        // 新进程跑起来但 launch 分隔行迟迟不出现）。
+        setvbuf(stdout, nil, _IONBF, 0)
+        setvbuf(stderr, nil, _IONBF, 0)
         fileURL = url
         let sep = "===== launch \(Date()) pid=\(getpid()) ====="
         print(sep)

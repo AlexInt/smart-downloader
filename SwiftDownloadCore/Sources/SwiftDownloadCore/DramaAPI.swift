@@ -88,11 +88,28 @@ public final class SDDramaSession {
                                    canPlay: access == nil ? nil : Self.isTrue(access?["can_play"]),
                                    downloaded: false, folder: nil)
         }
+        // 字段映射（2026-12-11 实证修正）：接口真实键名与旧代码假设不一致，旧代码读
+        // drama["cover"] / ["intro"] / ["tags"] as? String 全部落 nil，导致 Mac 剧集页
+        // 没有封面、没简介、没标签。接口真实结构：
+        //   cover_img（不是 cover；social_cover 常为空串）、description（不是 intro，
+        //   缺省时退 episode_description）、tags 是**数组**、total_serial（不是 episode_count）。
+        let cover = Self.firstNonEmpty(drama["cover_img"], drama["episode_cover"], drama["social_cover"])
+        let intro = Self.firstNonEmpty(drama["description"], drama["episode_description"])
+        let tags: String? = {
+            if let list = drama["tags"] as? [String] {
+                let joined = list.filter { !$0.isEmpty }.joined(separator: " ")
+                return joined.isEmpty ? nil : joined
+            }
+            return drama["tags"] as? String
+        }()
+        let episodeCount = (drama["total_serial"] as? Int) ?? (drama["episode_count"] as? Int)
+        print("MAC_DBG [CHECK] fetchInfo meta name=\(name) cover=\(cover?.isEmpty == false ? "y" : "n") "
+              + "intro=\(intro?.count ?? 0) tags=\(tags ?? "nil") epCount=\(episodeCount.map(String.init) ?? "nil")")
         SDDramaCache.saveInfo(site: target.site, dramaID: target.dramaID, name: name,
                               updateStatus: drama["update_status"] as? String,
-                              cover: drama["cover"] as? String, intro: drama["intro"] as? String,
-                              tags: drama["tags"] as? String,
-                              episodeCount: drama["episode_count"] as? Int,
+                              cover: cover, intro: intro,
+                              tags: tags,
+                              episodeCount: episodeCount,
                               apiDetail: String(data: try JSONSerialization.data(withJSONObject: drama,
                                                                                   options: [.sortedKeys]),
                                                 encoding: .utf8),
@@ -292,5 +309,15 @@ public final class SDDramaSession {
         if let number = value as? NSNumber { return number.boolValue }
         if let string = value as? String { return string == "1" || string == "true" }
         return false
+    }
+
+    /// 取第一个非空字符串（接口里同义字段常互缺，social_cover 等还可能是空串）
+    private static func firstNonEmpty(_ values: Any?...) -> String? {
+        for value in values {
+            if let text = value as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return text
+            }
+        }
+        return nil
     }
 }

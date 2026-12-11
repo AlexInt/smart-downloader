@@ -17,6 +17,12 @@ final class DramaDetailViewModel: ObservableObject {
     @Published private(set) var episodeSnapshots: [Int: SDTaskSnapshot] = [:]
     /// 是否已收藏（写入 drama_favorites，与 iOS 剧集页同一张表）
     @Published private(set) var isFavorite: Bool = false
+    /// 封面本地文件（站点图床是密文，只有 WebView 收割能拿到；见 MacDramaCover.swift）
+    @Published private(set) var coverURL: URL?
+    /// 轻提示（「已复制链接」这类），1.6s 后自动消失
+    @Published private(set) var toastText: String?
+    /// 海报角标（接口 badge.text，如「新」）；没有就不显示
+    @Published private(set) var badgeText: String?
 
     private let target: SDDramaTarget
     private let downloads: DownloadService
@@ -78,9 +84,57 @@ final class DramaDetailViewModel: ObservableObject {
         let next = !isFavorite
         SDDramaFavorites.setFavorite(next, site: target.site, dramaID: target.dramaID)
         isFavorite = next
-        print("MAC_DBG [Drama] favorite=\(next) drama=\(target.dramaID)")
+        // 回读一次判据：写盘失败时 UI 不能自己说「已收藏」
+        let stored = SDDramaFavorites.isFavorite(site: target.site, dramaID: target.dramaID)
+        print("MAC_DBG [Drama] favorite=\(next) stored=\(stored) drama=\(target.dramaID)")
         return next
     }
+
+    // MARK: - 封面
+
+    /// 站点剧集页地址（分享按钮与「在网页里播放」用；不硬编码站点，全部来自 target）
+    var dramaPageURL: URL? {
+        URL(string: "\(target.site)/drama/detail/\(target.dramaID)/")
+    }
+
+    /// 拉封面：先看本地缓存（15 天），没有就开隐藏 WebView 收割。
+    /// 密文图床决定了 URLSession 那条路走不通，只能让页面自己解密后导出（见 MacDramaCover.swift）。
+    private func loadCover() {
+        if let cached = MacCoverCache.validURL(site: target.site, dramaID: target.dramaID) {
+            coverURL = cached
+            print("MAC_DBG [Cover] use cache id=\(target.dramaID) \(cached.lastPathComponent)")
+            return
+        }
+        MacCoverHarvester.harvest(target: target) { [weak self] url in
+            guard let self else { return }
+            if let url {
+                self.coverURL = url
+            } else {
+                print("MAC_DBG [Cover] 收割未拿到封面 id=\(self.target.dramaID)（页面会用占位底图）")
+            }
+        }
+    }
+
+    // MARK: - 分享 / 轻提示
+
+    func copyPageLink() {
+        guard let url = dramaPageURL else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(url.absoluteString, forType: .string)
+        showToast("链接已复制")
+    }
+
+    private func showToast(_ text: String) {
+        toastText = text
+        let token = UUID()
+        toastToken = token
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { [weak self] in
+            guard let self, self.toastToken == token else { return }
+            self.toastText = nil
+        }
+    }
+
+    private var toastToken = UUID()
 
     // MARK: - 磁盘对账（2026-12-11 统一下载通道）
 
@@ -116,6 +170,8 @@ final class DramaDetailViewModel: ObservableObject {
         let generation = loadGeneration
         isLoading = true
         errorMessage = nil
+        // 封面与收藏不依赖接口，进页就并行拉（封面走收割，可能几秒后才有图）
+        loadCover()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             let favorite = SDDramaFavorites.isFavorite(site: self.target.site, dramaID: self.target.dramaID)
@@ -329,9 +385,25 @@ final class DramaDetailViewModel: ObservableObject {
     private func publish(_ value: SDCachedDrama?, generation: Int, finish: Bool = false) {
         DispatchQueue.main.async { [weak self] in
             guard let self, self.loadGeneration == generation else { return }
-            if let value { self.drama = value }
+            if let value {
+                self.drama = value
+                self.badgeText = Self.badge(from: value.apiDetail)
+            }
             if finish { self.isLoading = false }
         }
+    }
+
+    /// 角标文案：接口整包里的 badge.text / app_badge.text（不挑字段落库的另一面收益）
+    private static func badge(from apiDetail: String?) -> String? {
+        guard let apiDetail, let data = apiDetail.data(using: .utf8),
+              let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        for key in ["badge", "app_badge"] {
+            if let dict = json[key] as? [String: Any],
+               let text = dict["text"] as? String, !text.isEmpty {
+                return text
+            }
+        }
+        return nil
     }
 
     private func publishError(_ message: String, hasCache: Bool, generation: Int) {

@@ -29,18 +29,40 @@ struct SmartDownloaderMacApp: App {
                 MacSidebar(selection: $sidebarSelection,
                            collapsed: $sidebarCollapsed,
                            downloadsBadge: downloads.activeTasks().count)
+                // 剧集页是**导航页**不是浮窗（2026-12-11 用户要求）：侧边栏留在左边，
+                // 右侧内容区整个换成剧集页，返回就回到原来那页。
+                // 用 overlay 而不是 switch：浏览页的 WKWebView 保持挂载，返回时不用重新加载。
                 content(for: sidebarSelection)
+                    .overlay {
+                        if let box = dramaTarget {
+                            DramaDetailView(target: box.target,
+                                            downloads: downloads,
+                                            onPlayInWeb: { url in
+                                                // 「播放」：Mac 无原生播放器 → 回浏览页打开网页版
+                                                print("MAC_DBG [Drama] 跳到浏览页 \(url.absoluteString)")
+                                                command = BrowserCommand(kind: .go(url.absoluteString))
+                                                dramaTarget = nil
+                                                sidebarSelection = .browse
+                                            },
+                                            onClose: { dramaTarget = nil })
+                                .transition(.move(edge: .trailing))
+                        }
+                    }
             }
             .frame(minWidth: 900, minHeight: 520)
-            .paperModal(item: $dramaTarget) { box in
-                DramaDetailView(target: box.target, downloads: downloads,
-                                onClose: { dramaTarget = nil })
-                    .frame(width: 960, height: 600)
+            .animation(.easeOut(duration: 0.18), value: dramaTarget?.id)
+            // 切侧边栏 = 离开剧集页
+            .onChange(of: sidebarSelection) { _ in
+                if dramaTarget != nil {
+                    print("MAC_DBG [Drama] 侧边栏切页 → 关闭剧集页")
+                    dramaTarget = nil
+                }
             }
             .onAppear {
                 SDDramaDatabase.ensureMigrated(dbURL: SDDramaDatabase.dbURL())
                 DownloadPreferences.cleanOnLaunch()
                 MacAppearanceStore().apply()   // init 里 NSApp 可能还没建好，首帧再兜一次
+                applyDebugLaunchArguments()
             }
         }
         .defaultSize(width: 1180, height: 760)
@@ -69,10 +91,23 @@ struct SmartDownloaderMacApp: App {
             MacSettingsView()
         }
     }
+
+    /// 调试启动参数（Release 不编译）：`-dramaPreview <剧集页 URL>` 直接打开原生剧集页，
+    /// 免去模拟不了点击时只能靠人手点进页面（与 iOS 那套定帧参数同用途）。
+    private func applyDebugLaunchArguments() {
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-dramaPreview"), index + 1 < args.count,
+              let target = SDDramaTarget.parse(args[index + 1]) else { return }
+        print("MAC_DBG [Preview] -dramaPreview \(args[index + 1]) site=\(target.site) id=\(target.dramaID)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            dramaTarget = DramaTargetBox(target: target)
+        }
+        #endif
+    }
 }
 
-/// 纸本浮层（替代 macOS sheet）：sheet 模态没有关闭按钮、点外部区域也不响应；
-/// 自绘遮罩层点空白区即关，浮层头部另有关闭叉（PaperCloseShape）+ Esc。
+/// 纸本浮层（替代 macOS sheet）：sheet 模态没有关闭按钮、点外部区域也不响应；/// 自绘遮罩层点空白区即关，浮层头部另有关闭叉（PaperCloseShape）+ Esc。
 /// 视觉与 iOS 弹层同一套纸本 token。
 struct PaperModal<Content: View>: View {
     @Binding var isPresented: Bool
