@@ -464,18 +464,12 @@ struct DramaDetailView: View {
                         if case .active(let progress) = phase {
                             Text("\(Int(progress * 100))/100")
                                 .font(.system(size: 9, weight: .semibold).monospacedDigit())
-                                .foregroundStyle(DramaDark.accent)
+                                .foregroundStyle(.white.opacity(0.92))
                         }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
 
-                    if case .active(let progress) = phase {
-                        Circle()
-                            .trim(from: 0, to: max(0.02, progress))
-                            .stroke(DramaDark.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                            .rotationEffect(.degrees(-90))
-                            .padding(3)
-                    }
+                    progressRing(phase)
 
                     // 右下角状态角标（iOS statusBadge 同语义；Mac 的「已下载」落点 = Finder）
                     statusBadge(phase, playable: episode.playable)
@@ -517,6 +511,35 @@ struct DramaDetailView: View {
             }
         }
         .help(cellHelp(episode, phase: phase))
+    }
+
+    /// 边缘进度环：**沿格子的圆角矩形走**（iOS `PaperEpisodeCell.progressRing` 就是
+    /// `RoundedRectangle(cornerRadius:10).trim` + padding 1），不是内切一个圆——内切圆和格子
+    /// 的圆角两条弧线各走各的，看起来就没贴着边缘。
+    /// 颜色用纸白：格子底色本来就是品红调，再用品红画弧等于没有对比（用户 2026-12-11 实报）。
+    @ViewBuilder
+    private func progressRing(_ phase: EpisodeDownloadPhase) -> some View {
+        switch phase {
+        case .idle, .failed:
+            EmptyView()
+        case .queued:
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(Color.white.opacity(0.28), lineWidth: 2)
+                .padding(1)
+        case .active(let progress):
+            ZStack {
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Color.white.opacity(0.16), lineWidth: 2)
+                RoundedRectangle(cornerRadius: 10)
+                    .trim(from: 0, to: max(0.02, progress))
+                    .stroke(Color.white, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+            }
+            .padding(1)
+        case .done:
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(DramaDark.accent.opacity(0.9), lineWidth: 1.5)
+                .padding(1)
+        }
     }
 
     /// 角落状态角标：已下载 = 文件夹（点它去 Finder）、待下载 = 下箭头、失败 = 叹号
