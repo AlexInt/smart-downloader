@@ -16,13 +16,24 @@ public struct SDEpisodeIndex: Sendable {
     public let unparsed: [URL]
     public let seriesDirectory: URL
 
+    /// 目录里第一个可播放单文件（mp4/m4v/mov）。
+    static func playableSingleFile(_ dir: URL, fileManager: FileManager) -> URL? {
+        guard let files = try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
+            return nil
+        }
+        return files.first {
+            ["mp4", "m4v", "mov"].contains($0.pathExtension.lowercased())
+        }
+    }
+
     public static func scan(seriesDirectory dir: URL) -> SDEpisodeIndex {
         let fm = FileManager.default
         let subs = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
         var grouped: [Int: [URL]] = [:]
         var unparsed: [URL] = []
         for folder in subs {
-            guard fm.fileExists(atPath: folder.appendingPathComponent("playlist.m3u8").path) else { continue }
+            guard fm.fileExists(atPath: folder.appendingPathComponent("playlist.m3u8").path)
+                  || playableSingleFile(folder, fileManager: fm) != nil else { continue }
             guard let sort = SDDownloadEngine.episodeSort(fromFolderName: folder.lastPathComponent) else {
                 unparsed.append(folder)
                 continue
@@ -107,16 +118,27 @@ public enum SDLibrary {
                 let kept = index.bySort.values.map(\.folderURL)
                     .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) + index.unparsed
                 for ep in kept {
-                    let epPlaylist = ep.appendingPathComponent("playlist.m3u8")
-                    items.append(makeItem(title: ep.lastPathComponent, playlist: epPlaylist,
-                                          series: entry.lastPathComponent,
-                                          sort: SDDownloadEngine.episodeSort(fromFolderName: ep.lastPathComponent)))
+                    // 优先 MP4 单文件（导出后 HLS 已删）；无 MP4 才回退 playlist.m3u8
+                    if let mp4 = playableSingleFile(ep, fileManager: fm) {
+                        items.append(makeSingleFile(mp4, series: entry.lastPathComponent,
+                                                    sort: SDDownloadEngine.episodeSort(fromFolderName: ep.lastPathComponent)))
+                    } else {
+                        let epPlaylist = ep.appendingPathComponent("playlist.m3u8")
+                        items.append(makeItem(title: ep.lastPathComponent, playlist: epPlaylist,
+                                              series: entry.lastPathComponent,
+                                              sort: SDDownloadEngine.episodeSort(fromFolderName: ep.lastPathComponent)))
+                    }
                 }
             } else if ["mp4", "m4v", "mov"].contains(entry.pathExtension.lowercased()) {
                 items.append(makeSingleFile(entry))
             }
         }
         return items
+    }
+
+    /// 目录里第一个可播放单文件（mp4/m4v/mov）——SDLibrary 侧别名，指 SDEpisodeIndex 的实现。
+    private static func playableSingleFile(_ dir: URL, fileManager: FileManager) -> URL? {
+        SDEpisodeIndex.playableSingleFile(dir, fileManager: fileManager)
     }
 
     private static func makeItem(title: String, playlist: URL, series: String?, sort: Int?) -> SDLibraryItem {
@@ -130,12 +152,12 @@ public enum SDLibrary {
                       sizeBytes: directorySize(playlist.deletingLastPathComponent()))
     }
 
-    private static func makeSingleFile(_ file: URL) -> SDLibraryItem {
+    private static func makeSingleFile(_ file: URL, series: String? = nil, sort: Int? = nil) -> SDLibraryItem {
         let values = try? file.resourceValues(forKeys: [.fileSizeKey, .creationDateKey, .contentModificationDateKey])
         return SDLibraryItem(id: file.standardizedFileURL.path,
                              title: file.deletingPathExtension().lastPathComponent,
-                             seriesName: nil,
-                             episodeSort: nil,
+                             seriesName: series,
+                             episodeSort: sort,
                              url: file,
                              kind: .singleFile,
                              createdAt: values?.creationDate ?? values?.contentModificationDate,
