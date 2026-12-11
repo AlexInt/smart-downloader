@@ -97,44 +97,46 @@ final class DownloadService {
         return current
     }
 
+    /// failed 的 message 提取（handle 统一管道用）
+    private func errorMessage(of state: SDTaskSnapshot.State) -> String? {
+        if case .failed(let message) = state { return message }
+        return nil
+    }
+
     private func handle(id: String, snapshot: SDTaskSnapshot) {
         // 先于 handleEpisode 取判定（终态会把 episodeTasks[id] 移除）
         lock.lock()
         let isEpisodeTask = episodeTasks[id] != nil
+        let episodeSort = episodeTasks[id]?.sort
         lock.unlock()
         handleEpisode(id: id, snapshot: snapshot)
+        // 剧集任务也进全局管道（2026-12-11 三处状态不一致修复）：
+        // 顶栏 statusText 与嗅探浮层按钮都只读这份 current——此前剧集任务
+        // guard return，两者永远收不到状态（顶栏钉旧「下载完成」、浮层卡
+        // 「开始下载...」），只有选集格（onEpisodeStatus）是对的。
+        // 带 episodeSort 让顶栏显示「第N集 下载中」，嗅探浮层据此忽略。
+        let globalState: String
         switch snapshot.state {
-        case .waiting, .parsing:
-            // review Bug B（2026-12-11 用户实报「浮层卡开始下载...」）：排队/解析期
-            // 原本不发布（default: return），浮层按钮停在点击时的「开始下载...」
-            // 且 current 残留旧任务终态，JS 轮询 state!==lastState 不成立 → 永不刷新。
-            // 排队也要给可见状态（waiting/parsing 进顶栏管道，剧集任务仍走状态环）。
-            guard !isEpisodeTask else { return }
-            publish(["state": snapshot.state == .waiting ? "waiting" : "parsing",
-                     "current": 0, "total": 0, "message": "", "output": lastOutput],
-                    finished: false)
-        case .downloading:
-            // 剧集下载的状态走 onEpisodeStatus（剧集页状态环），不进浏览器顶栏的全局管道——
-            // 否则只下载一集，回到网页顶栏会一直钉着「下载中/下载完成」（2026-12-11 用户实报）
-            guard !isEpisodeTask else { return }
-            publish(["state": "downloading", "current": snapshot.current, "total": snapshot.total,
-                     "message": "", "output": lastOutput], finished: false)
+        case .waiting: globalState = "waiting"
+        case .parsing: globalState = "parsing"
+        case .downloading: globalState = "downloading"
+        case .saving: globalState = "parsing"
+        case .done: globalState = "done"
+        case .failed: globalState = "error"
+        }
+        var payload: [String: Any] = ["state": globalState,
+                                      "current": snapshot.current, "total": snapshot.total,
+                                      "message": errorMessage(of: snapshot.state) ?? "",
+                                      "output": snapshot.outputURL?.path ?? lastOutput]
+        if isEpisodeTask, let episodeSort { payload["episodeSort"] = episodeSort }
+        publish(payload, finished: snapshot.state.isFinished)
+        switch snapshot.state {
         case .done:
-            let playlist = snapshot.outputURL?.path ?? ""
-            lastOutput = playlist
-            if !isEpisodeTask {
-                publish(["state": "done", "current": snapshot.current, "total": snapshot.total,
-                         "message": "", "output": playlist], finished: true)
-            }
             lock.lock(); let title = titles[id] ?? "download"; lock.unlock()
             exportMP4(playlist: snapshot.outputURL, title: title,
                       current: snapshot.current, total: snapshot.total, episode: isEpisodeTask)
-        case .failed(let message):
-            guard !isEpisodeTask else { return }
-            publish(["state": "error", "current": 0, "total": 0,
-                     "message": message, "output": ""], finished: true)
         default:
-            return
+            break
         }
     }
 

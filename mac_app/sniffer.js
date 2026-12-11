@@ -305,6 +305,10 @@
         // 现在原生管道会发 waiting/parsing——按钮显示排队中，可取消。
         setBtn(st.state === 'waiting' ? '排队中...' : '解析中...', '#5e5ce6', '#fff', true);
         showCancel();
+      } else if (st.state === 'done' || st.state === 'error') {
+        // 三处状态一致（2026-12-11）：终态后浮层回「下载视频」，不保留数字。
+        hideAux();
+        updateButton();
       } else if (st.state !== lastState) {
         if (st.state === 'done') {
           // 原生顶栏已经显示「下载完成」；不再弹 JS alert（与 iOS 一致，用户要求无弹窗）

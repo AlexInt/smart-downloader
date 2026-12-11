@@ -332,19 +332,41 @@ struct BrowserWebView: NSViewRepresentable {
             let state = status["state"] as? String ?? "idle"
             let current = status["current"] as? Int ?? 0
             let total = status["total"] as? Int ?? 0
+            // 剧集任务带 episodeSort（2026-12-11 三处状态不一致修复）：顶栏与浮层
+            // 同源（同一份 current），剧集任务也进全局管道，顶栏显示集号。
+            let episodeSort = status["episodeSort"] as? Int
+            let label = episodeSort.map { "第\($0)集 " } ?? ""
             switch state {
+            case "waiting":
+                parent?.statusText = "\(label)排队中"
+            case "parsing":
+                parent?.statusText = "\(label)解析中"
             case "downloading":
                 let pct = total > 0 ? current * 100 / total : 0
-                parent?.statusText = "下载中 \(current)/\(total) (\(pct)%)"
+                parent?.statusText = "\(label)下载中 \(current)/\(total) (\(pct)%)"
             case "done":
-                parent?.statusText = "下载完成"
+                parent?.statusText = "\(label)下载完成"
+                scheduleStatusClear()
             case "error":
                 parent?.statusText = "下载失败：\(status["message"] as? String ?? "未知错误")"
+                scheduleStatusClear()
             default:
                 parent?.statusText = ""
             }
             let json = Self.json(status)
             web?.evaluateJavaScript("window.__sdSetStatus(\(json));")
+        }
+
+        /// 终态 3s 后自动清顶栏（2026-12-11 用户实报「下载完成」钉死）：
+        /// 代际令牌防旧定时器清掉新状态。
+        private var statusClearWork: DispatchWorkItem?
+        private func scheduleStatusClear() {
+            statusClearWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                self?.parent?.statusText = ""
+            }
+            statusClearWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
         }
 
         private func resolve(_ id: String, value: Any) {
