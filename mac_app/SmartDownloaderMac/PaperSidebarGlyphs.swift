@@ -76,3 +76,31 @@ struct PaperSidebarSettingsShape: Shape {
         return path
     }
 }
+
+/// 侧边栏收起/展开（16×16）：左侧一条竖分隔线 + 右侧箭头。
+/// pointsLeft = true 表示「收起」（箭头朝左，指向侧栏内侧）。
+struct PaperSidebarToggleShape: Shape {
+    var pointsLeft: Bool
+
+    func path(in rect: CGRect) -> Path {
+        let k = rect.width / 16
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + k * x, y: rect.minY + k * y)
+        }
+        var path = Path()
+        // 竖分隔线
+        path.move(to: p(3, 2))
+        path.addLine(to: p(3, 14))
+        // 箭头（chevron）
+        if pointsLeft {
+            path.move(to: p(12, 4))
+            path.addLine(to: p(8, 8))
+            path.addLine(to: p(12, 12))
+        } else {
+            path.move(to: p(8, 4))
+            path.addLine(to: p(12, 8))
+            path.addLine(to: p(8, 12))
+        }
+        return path
+    }
+}

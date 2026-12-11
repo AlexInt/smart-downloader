@@ -17,11 +17,14 @@ struct SmartDownloaderMacApp: App {
     @State private var dramaTarget: DramaTargetBox?
     /// 侧边栏当前页（2026-12-11 用户拍板「像 magpie 一样增加侧边栏」）
     @State private var sidebarSelection: MacSidebarItem.Kind = .browse
+    /// 侧边栏收起态（只留图标）
+    @State private var sidebarCollapsed = false
 
     var body: some Scene {
         WindowGroup("观影") {
             HStack(spacing: 0) {
                 MacSidebar(selection: $sidebarSelection,
+                           collapsed: $sidebarCollapsed,
                            downloadsBadge: downloads.activeTasks().count)
                 content(for: sidebarSelection)
             }
