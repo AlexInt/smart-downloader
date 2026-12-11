@@ -189,7 +189,10 @@ final class DramaDetailViewModel: ObservableObject {
 
     /// Finder 里显示已下载的这一集（Mac 没有 iOS 的原生播放器，退而打开所在文件夹）
     func revealEpisode(_ episode: SDCachedEpisode) {
-        guard let folder = episode.folder, !folder.isEmpty else { return }
+        guard let folder = episode.folder, !folder.isEmpty else {
+            print("MAC_DBG [Drama] reveal MISS ep=\(episode.sort) folder=nil（缓存无目录，不响应）")
+            return
+        }
         let url = URL(fileURLWithPath: folder)
         NSWorkspace.shared.open(url)
         print("MAC_DBG [Drama] reveal ep=\(episode.sort) folder=\(folder)")
@@ -254,6 +257,10 @@ final class DramaDetailViewModel: ObservableObject {
         if case .done = status.snapshot.state, var current = drama {
             if let index = current.episodes.firstIndex(where: { $0.id == status.episode.episodeID }) {
                 current.episodes[index].downloaded = true
+                // 下载目录一并回写：不回写的话「点已下载的集打开文件夹」当次会话
+                // 永远拿不到 folder（缓存副本是下载前 load 的），guard 静默 return
+                current.episodes[index].folder =
+                    status.snapshot.outputURL?.deletingLastPathComponent().path
                 drama = current
             }
         }
