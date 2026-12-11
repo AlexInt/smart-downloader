@@ -33,9 +33,18 @@ struct SmartDownloaderMacApp: App {
                            downloadsBadge: downloads.activeTasks().count)
                 // 剧集页是**导航页**不是浮窗（2026-12-11 用户要求）：侧边栏留在左边，
                 // 右侧内容区整个换成剧集页，返回就回到原来那页。
-                // 用 overlay 而不是 switch：浏览页的 WKWebView 保持挂载，返回时不用重新加载。
-                content(for: sidebarSelection)
-                    .overlay {
+                // ZStack 而不是 switch：浏览页的 WKWebView 保持挂载，返回时不用重新加载。
+                //
+                // 外面这层 GeometryReader 是必需的：剧集页里 ScrollView 的 ideal 高度 = 内容高度，
+                // 直接挂到窗口上会把窗口撑到内容高度（实测 1349 > 屏幕高 949），顶部被顶出可视区，
+                // 表现为「打开剧集页只看到简介和选集」。GeometryReader 只吃容器给的尺寸，
+                // 不把内容 ideal 传上去，剧集页再按它量到的尺寸显式 frame。
+                GeometryReader { geo in
+                    content(for: sidebarSelection)
+                        .onAppear {
+                            print("MAC_DBG [UI] content GR size=\(geo.size)")
+                        }
+                        .overlay(alignment: .topLeading) {
                         if let box = dramaTarget {
                             DramaDetailView(target: box.target,
                                             downloads: downloads,
@@ -50,9 +59,11 @@ struct SmartDownloaderMacApp: App {
                                                 dramaTarget = nil
                                                 dataRevision += 1
                                             })
+                                .frame(width: geo.size.width, height: geo.size.height)
                                 .transition(.move(edge: .trailing))
                         }
                     }
+                }
             }
             .frame(minWidth: 900, minHeight: 520)
             .animation(.easeOut(duration: 0.18), value: dramaTarget?.id)

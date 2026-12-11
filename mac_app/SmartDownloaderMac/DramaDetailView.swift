@@ -46,32 +46,35 @@ struct DramaDetailView: View {
     }
 
     var body: some View {
-        ZStack(alignment: .top) {
-            backdrop
-            VStack(spacing: 0) {
-                header
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 22) {
-                        heroBlock
-                        if let drama = viewModel.drama {
-                            basicInfo(drama)
-                            introBlock(drama)
-                            episodeSection(drama)
-                        } else if viewModel.isLoading {
-                            placeholderSkeleton
-                        } else {
-                            emptyState
-                        }
+        // 页面骨架 = 「ScrollView + safeAreaInset(顶栏) + GeometryReader 钉尺寸」。
+        // 踩过的坑（2026-12-11）：把顶栏放进 ScrollView 外面的 VStack 里，页内容会被排到视口
+        // 上方 250pt（实测 content global y=-224，界面只剩简介和选集）；而 ScrollView 的 ideal
+        // 高度 = 内容高度，不钉死尺寸还会把窗口撑到 1349（屏幕才 949），顶部整块顶出可视区。
+        GeometryReader { page in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    heroBlock
+                    if let drama = viewModel.drama {
+                        basicInfo(drama)
+                        introBlock(drama)
+                        episodeSection(drama)
+                    } else if viewModel.isLoading {
+                        placeholderSkeleton
+                    } else {
+                        emptyState
                     }
-                    .padding(.horizontal, 34)
-                    .padding(.top, 6)
-                    .padding(.bottom, 34)
                 }
+                .padding(.horizontal, 34)
+                .padding(.top, 10)
+                .padding(.bottom, 34)
             }
-            toast
+            .safeAreaInset(edge: .top, spacing: 0) { header }
+            .frame(width: page.size.width, height: page.size.height)
+            .background(backdrop)
+            .clipped()
+            .overlay(alignment: .bottom) { toast }
+            .onAppear { viewModel.load() }
         }
-        .background(DramaDark.pageBottom)
-        .onAppear { viewModel.load() }
     }
 
     // MARK: - 背景（封面模糊铺满整页）
@@ -175,6 +178,10 @@ struct DramaDetailView: View {
         }
         .padding(.horizontal, 22)
         .frame(height: 54)
+        .background(
+            LinearGradient(colors: [Color.black.opacity(0.72), Color.black.opacity(0.0)],
+                           startPoint: .top, endPoint: .bottom)
+        )
     }
 
     // MARK: - 头部：海报 + 剧名/标签/按钮
@@ -184,7 +191,7 @@ struct DramaDetailView: View {
             poster
             VStack(alignment: .leading, spacing: 14) {
                 Text(viewModel.drama?.name ?? "剧集")
-                    .font(.system(size: 26, weight: .bold))
+                    .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(DramaDark.ink)
                     .fixedSize(horizontal: false, vertical: true)
 
@@ -214,7 +221,7 @@ struct DramaDetailView: View {
                     }
                 }
             }
-            .frame(width: 138, height: 192)
+            .frame(width: 152, height: 208)
             .clipShape(RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.white.opacity(0.10), lineWidth: 0.5))
             .shadow(color: .black.opacity(0.5), radius: 14, y: 6)
@@ -400,7 +407,7 @@ struct DramaDetailView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(DramaDark.inkFaint)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 10)], spacing: 10) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 76), spacing: 10)], spacing: 10) {
                     ForEach(drama.episodes, id: \.id) { episode in
                         episodeCell(episode)
                     }
@@ -548,7 +555,7 @@ struct DramaDetailView: View {
                 ForEach(0..<12, id: \.self) { _ in
                     RoundedRectangle(cornerRadius: 9)
                         .fill(Color.white.opacity(0.05))
-                        .frame(height: 52)
+                        .frame(height: 60)
                 }
             }
             .padding(.top, 6)
