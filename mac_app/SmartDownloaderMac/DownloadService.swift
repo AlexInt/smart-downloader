@@ -183,6 +183,15 @@ final class DownloadService {
         print("MAC_DBG [Download] cancel requested active=\(active.count)")
     }
 
+    /// 按集号取消（选集格右键「取消下载」；对齐 iOS 逐集取消）
+    func cancelEpisode(sort: Int) {
+        lock.lock()
+        let ids = episodeTasks.filter { $0.value.sort == sort && activeIDs.contains($0.key) }.map(\.key)
+        lock.unlock()
+        for id in ids { queue.cancel(id: id) }
+        print("MAC_DBG [Drama] cancel ep=\(sort) ids=\(ids.count)")
+    }
+
     /// 保留旧接口名以防外部调用。
     func cancel(id: String) { queue.cancel(id: id) }
 }

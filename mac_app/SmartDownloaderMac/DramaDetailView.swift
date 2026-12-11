@@ -67,7 +67,8 @@ struct DramaDetailView: View {
                 }
             }
             .buttonStyle(.plain)
-            .disabled(viewModel.drama == nil || viewModel.isFetchingLinks)
+            .disabled(viewModel.drama == nil || viewModel.isFetchingLinks
+                      || viewModel.allPlayableDownloaded)
         }
         .padding(.horizontal, 22)
         .frame(height: 48)
@@ -175,66 +176,93 @@ struct DramaDetailView: View {
                     .font(PaperFont.cn(12))
                     .foregroundStyle(PaperColor.paperFaint)
             } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 8)], spacing: 8) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 8)], spacing: 8) {
                     ForEach(drama.episodes, id: \.id) { episode in
                         episodeCell(episode)
                     }
                 }
+                statusLine(drama)
             }
         }
     }
 
-    private func episodeCell(_ episode: SDCachedEpisode) -> some View {
-        let state = viewModel.episodeStates[episode.sort]
-        let error = viewModel.episodeErrors[episode.sort]
-        return Button {
-            viewModel.downloadEpisode(episode)
-        } label: {
-            VStack(spacing: 4) {
-                Text("第\(episode.sort)集")
-                    .font(PaperFont.cn(12))
-                    .lineLimit(1)
-                Text(cellCaption(episode, state: state))
-                    .font(PaperFont.cn(10))
-                    .lineLimit(1)
+    /// 选集区底部状态行（对齐 iOS：失败横幅优先，否则共N集/已下载/下载中/失败 提示）
+    @ViewBuilder
+    private func statusLine(_ drama: SDCachedDrama) -> some View {
+        if let failureText = viewModel.failureLineText {
+            HStack(spacing: 8) {
+                Text(failureText)
+                    .font(PaperFont.cn(11))
+                    .foregroundStyle(PaperColor.paperCinnabar)
+                    .lineLimit(2)
+                if let action = viewModel.failureActionTitle {
+                    Button {
+                        viewModel.retryFailedEpisodes()
+                    } label: {
+                        Text(action)
+                            .font(PaperFont.cn(11, .semibold))
+                            .foregroundStyle(PaperColor.paper)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 3)
+                            .background(RoundedRectangle(cornerRadius: 6).fill(PaperColor.paperCinnabar))
+                    }
+                    .buttonStyle(.plain)
+                }
+                Spacer()
             }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 7)
-            .background(RoundedRectangle(cornerRadius: 6).fill(cellBackground(episode, state: state)))
+        } else {
+            Text(viewModel.hintText)
+                .font(PaperFont.cn(11))
+                .foregroundStyle(PaperColor.paperFaint)
+        }
+    }
+
+    /// 选集格：视觉与直点交互对齐 iOS PaperEpisodeCell + DramaDetailEpisodeGrid。
+    /// 直点 = 已下载→Finder 打开；排队/下载中→不响应；失败→重试；可下→入队。
+    private func episodeCell(_ episode: SDCachedEpisode) -> some View {
+        let phase = viewModel.downloadPhase(episode)
+        let tapLocked: Bool = {
+            switch phase {
+            case .queued, .active: return true
+            case .idle: return !episode.playable
+            default: return false
+            }
+        }()
+        return Button {
+            viewModel.tapEpisodeDirect(episode)
+        } label: {
+            PaperEpisodeCell(sort: episode.sort,
+                             phase: phase,
+                             playable: episode.playable,
+                             selection: .none)
         }
         .buttonStyle(.plain)
-        .disabled(!episode.playable || isLocked(state))
-        .help(error ?? (episode.playable ? "下载第\(episode.sort)集" : "该集暂不可播放"))
-    }
-
-    private func cellCaption(_ episode: SDCachedEpisode, state: SDTaskSnapshot.State?) -> String {
-        if episode.downloaded { return "已下载" }
-        switch state {
-        case .waiting: return "排队"
-        case .parsing: return "解析"
-        case .downloading: return "下载中"
-        case .saving: return "保存"
-        case .done: return "已下载"
-        case .failed: return "失败重试"
-        case nil: return episode.playable ? "下载" : "不可播"
+        .disabled(tapLocked)
+        .contextMenu {
+            switch phase {
+            case .queued, .active:
+                Button("取消下载") { viewModel.requestCancel(episode) }
+            case .failed:
+                Button("重试") { viewModel.downloadEpisode(episode) }
+            case .done:
+                Button("在 Finder 中显示") { viewModel.revealEpisode(episode) }
+                Button("删除本集") { viewModel.requestDelete(episode) }
+            case .idle:
+                if episode.playable {
+                    Button("下载") { viewModel.downloadEpisode(episode) }
+                }
+            }
         }
+        .help(cellHelp(episode, phase: phase))
     }
 
-    private func cellBackground(_ episode: SDCachedEpisode, state: SDTaskSnapshot.State?) -> Color {
-        if episode.downloaded || state?.isFinished == true { return PaperColor.paperChipSel }
-        if case .done = state { return PaperColor.paperChipSel }
-        if case .downloading = state { return PaperColor.paperChipSel }
-        if case .failed = state { return PaperColor.paperField }
-        return episode.playable ? PaperColor.paperChipIdle : PaperColor.paperCanvas
-    }
-
-    private func isRetryable(_ state: SDTaskSnapshot.State) -> Bool {
-        if case .failed = state { return true }
-        return false
-    }
-
-    private func isLocked(_ state: SDTaskSnapshot.State?) -> Bool {
-        guard let state else { return false }
-        return !isRetryable(state)
+    private func cellHelp(_ episode: SDCachedEpisode, phase: EpisodeDownloadPhase) -> String {
+        switch phase {
+        case .done: return "已下载 · 点击打开文件夹"
+        case .queued: return "排队中"
+        case .active(let p): return "下载中 \(Int(p * 100))%"
+        case .failed: return "下载失败 · 点击重试"
+        case .idle: return episode.playable ? "下载第\(episode.sort)集" : "该集暂不可播放"
+        }
     }
 }
