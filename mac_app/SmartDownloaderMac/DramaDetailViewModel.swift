@@ -63,16 +63,22 @@ final class DramaDetailViewModel: ObservableObject {
 
     /// 直点语义（对齐 iOS DramaDetailEpisodeGrid 注释）：
     /// 已下载→打开；排队/下载中→提示已在队列；失败→重试；可下→入队。
+    /// 行为与 iOS `DramaPageViewModel.tapEpisodeDirect` 逐分支一致，只有「已下载」的落点不同：
+    /// iOS 是起播放，Mac 没有原生播放器 → 在 Finder 里定位这一集。
     func tapEpisodeDirect(_ episode: SDCachedEpisode) {
         switch downloadPhase(episode) {
         case .done:
             revealDownloaded(episode)
         case .queued, .active:
-            break // 已在队列，直点不重复入队
+            showToast("第\(episode.sort)集正在下载，右键可取消")
         case .failed:
             downloadEpisode(episode) // 重试
         case .idle:
-            if episode.playable { downloadEpisode(episode) }
+            guard episode.playable else {
+                showToast("第\(episode.sort)集站点未开放下载")
+                return
+            }
+            downloadEpisode(episode)
         }
     }
 
@@ -199,6 +205,7 @@ final class DramaDetailViewModel: ObservableObject {
 
     func downloadEpisode(_ episode: SDCachedEpisode) {
         enqueue([episode])
+        showToast("已加入下载队列：第\(episode.sort)集")
     }
 
     /// 「下载全部」是否还有活干：可播 && 未下载 && 不在队列/飞行中（失败可重入）。

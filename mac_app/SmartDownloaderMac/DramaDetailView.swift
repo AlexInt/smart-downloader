@@ -433,34 +433,42 @@ struct DramaDetailView: View {
     }
 
     /// 选集格（深色版）：已下载 = 品红描边 + 勾；下载中 = 品红进度环；失败 = 红描边
+    /// 选集格（深色版，状态语汇对齐 iOS `PaperEpisodeCell`）：
+    ///   已下载 = 品红底 + 品红描边 + 品红数字 + 右下角「文件夹」角标（Mac 没有播放，点它去 Finder）
+    ///   待下载 = 深灰底 + 灰白数字 + 右下角下载箭头角标
+    ///   下载中 = 品红底 + 边缘进度环 + 「42/100」进度字
+    ///   失败   = 红色底 + 红叹号角标
+    /// 2026-12-11 用户反馈「未下载/已下载对比不明显」，所以背景/描边/数字三档全拉开，
+    /// 并补上 iOS 那套角落角标（此前只有一行「已存」小字，远看分不出）。
+    /// 点按语义同 iOS：已下载→本机打开（Mac = Finder 定位）、排队/下载中→不响应、
+    /// 失败→重试、可下→入队；右键菜单同 iOS。
     private func episodeCell(_ episode: SDCachedEpisode) -> some View {
         let phase = viewModel.downloadPhase(episode)
-        let tapLocked: Bool = {
-            switch phase {
-            case .queued, .active: return true
-            case .idle: return !episode.playable
-            default: return false
-            }
-        }()
+        // 与 iOS 一致：排队中 / 未开放下载也允许点，点了给提示（不是点不动）
+        let tapLocked = false
         return Button {
             viewModel.tapEpisodeDirect(episode)
         } label: {
             ZStack(alignment: .topTrailing) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 9)
+                ZStack(alignment: .bottomTrailing) {
+                    RoundedRectangle(cornerRadius: 10)
                         .fill(cellFill(phase, playable: episode.playable))
-                    RoundedRectangle(cornerRadius: 9)
-                        .stroke(cellBorder(phase, playable: episode.playable), lineWidth: 0.9)
-                    VStack(spacing: 2) {
+                    RoundedRectangle(cornerRadius: 10)
+                        .stroke(cellBorder(phase, playable: episode.playable),
+                                lineWidth: cellBorderWidth(phase))
+
+                    VStack(spacing: 1) {
                         Text("\(episode.sort)")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.system(size: 16, weight: .semibold))
                             .foregroundStyle(textColor(phase, playable: episode.playable))
-                        if case .done = phase {
-                            Text("已存")
-                                .font(.system(size: 8))
+                        if case .active(let progress) = phase {
+                            Text("\(Int(progress * 100))/100")
+                                .font(.system(size: 9, weight: .semibold).monospacedDigit())
                                 .foregroundStyle(DramaDark.accent)
                         }
                     }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+
                     if case .active(let progress) = phase {
                         Circle()
                             .trim(from: 0, to: max(0.02, progress))
@@ -468,21 +476,28 @@ struct DramaDetailView: View {
                             .rotationEffect(.degrees(-90))
                             .padding(3)
                     }
-                }
-                .frame(height: 52)
 
-                // 接口标记的新集（网页版同款角标）
+                    // 右下角状态角标（iOS statusBadge 同语义；Mac 的「已下载」落点 = Finder）
+                    statusBadge(phase, playable: episode.playable)
+                        .padding(.trailing, 7)
+                        .padding(.bottom, 5)
+                }
+                .frame(height: 62)
+
+                // 接口标记的新集角标（左上角，iOS 是金底圆点「新」）
                 if episode.isNew {
                     Text("新")
-                        .font(.system(size: 8, weight: .semibold))
+                        .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
                         .background(RoundedRectangle(cornerRadius: 3).fill(DramaDark.accent))
-                        .offset(x: 4, y: -5)
+                        .padding(.leading, 5)
+                        .padding(.top, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .contentShape(RoundedRectangle(cornerRadius: 9))
+            .contentShape(RoundedRectangle(cornerRadius: 10))
         }
         .buttonStyle(.plain)
         .disabled(tapLocked)
@@ -504,30 +519,58 @@ struct DramaDetailView: View {
         .help(cellHelp(episode, phase: phase))
     }
 
+    /// 角落状态角标：已下载 = 文件夹（点它去 Finder）、待下载 = 下箭头、失败 = 叹号
+    @ViewBuilder
+    private func statusBadge(_ phase: EpisodeDownloadPhase, playable: Bool) -> some View {
+        switch phase {
+        case .done:
+            Image(systemName: "folder.fill")
+                .font(.system(size: 9))
+                .foregroundStyle(DramaDark.accent)
+        case .failed:
+            Image(systemName: "exclamationmark")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(DramaDark.danger)
+        case .idle:
+            if playable {
+                Image(systemName: "arrow.down")
+                    .font(.system(size: 8, weight: .medium))
+                    .foregroundStyle(DramaDark.inkFaint)
+            }
+        case .queued, .active:
+            EmptyView()   // 边缘进度环已经表达了
+        }
+    }
+
+    private func cellBorderWidth(_ phase: EpisodeDownloadPhase) -> CGFloat {
+        if case .done = phase { return 1.4 }
+        return 0.9
+    }
+
     private func cellFill(_ phase: EpisodeDownloadPhase, playable: Bool) -> Color {
         switch phase {
-        case .done: return DramaDark.accent.opacity(0.18)
-        case .queued, .active: return DramaDark.accent.opacity(0.10)
-        case .failed: return DramaDark.danger.opacity(0.14)
-        case .idle: return playable ? DramaDark.card : Color.white.opacity(0.03)
+        case .done: return DramaDark.accent.opacity(0.22)
+        case .queued, .active: return DramaDark.accent.opacity(0.14)
+        case .failed: return DramaDark.danger.opacity(0.18)
+        case .idle: return playable ? Color.white.opacity(0.045) : Color.white.opacity(0.02)
         }
     }
 
     private func cellBorder(_ phase: EpisodeDownloadPhase, playable: Bool) -> Color {
         switch phase {
-        case .done: return DramaDark.accent.opacity(0.85)
-        case .queued, .active: return DramaDark.accent.opacity(0.5)
-        case .failed: return DramaDark.danger.opacity(0.7)
-        case .idle: return playable ? DramaDark.border : Color.white.opacity(0.06)
+        case .done: return DramaDark.accent.opacity(0.95)
+        case .queued, .active: return DramaDark.accent.opacity(0.55)
+        case .failed: return DramaDark.danger.opacity(0.85)
+        case .idle: return playable ? Color.white.opacity(0.10) : Color.white.opacity(0.05)
         }
     }
 
     private func textColor(_ phase: EpisodeDownloadPhase, playable: Bool) -> Color {
         switch phase {
-        case .done: return DramaDark.ink
-        case .queued, .active: return DramaDark.inkSub
+        case .done: return DramaDark.accent
+        case .queued, .active: return DramaDark.ink
         case .failed: return DramaDark.danger
-        case .idle: return playable ? DramaDark.ink : DramaDark.inkFaint
+        case .idle: return playable ? DramaDark.ink.opacity(0.88) : DramaDark.inkFaint
         }
     }
 
