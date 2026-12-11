@@ -1,0 +1,640 @@
+{
+  "builtTestProducts" : [
+    {
+      "binaryPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.xctest/Contents/MacOS/PlayerCorePackageTests",
+      "packagePath" : "/Users/firefish/workspace/smart-downloader/PlayerCore",
+      "productName" : "PlayerCorePackageTests"
+    }
+  ],
+  "copyCommands" : {
+
+  },
+  "explicitTargetDependencyImportCheckingMode" : {
+    "none" : {
+
+    }
+  },
+  "generatedSourceTargetSet" : [
+
+  ],
+  "pluginDescriptions" : [
+
+  ],
+  "swiftCommands" : {
+    "C.PlayerCore-arm64-apple-macosx-debug.module" : {
+      "executable" : "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc",
+      "fileList" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/sources",
+      "importPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules",
+      "inputs" : [
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerGesturePolicy.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerPreferences.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerTouchTuning.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/swift-version--58304C5D6DBC2206.txt"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/sources"
+        }
+      ],
+      "isLibrary" : true,
+      "moduleName" : "PlayerCore",
+      "moduleOutputPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules/PlayerCore.swiftmodule",
+      "objects" : [
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerGesturePolicy.swift.o",
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerPreferences.swift.o",
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerTouchTuning.swift.o"
+      ],
+      "otherArguments" : [
+        "-target",
+        "arm64-apple-macosx12.0",
+        "-incremental",
+        "-enable-batch-mode",
+        "-serialize-diagnostics",
+        "-index-store-path",
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/index/store",
+        "-Onone",
+        "-enable-testing",
+        "-j11",
+        "-DSWIFT_PACKAGE",
+        "-DDEBUG",
+        "-DSWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE",
+        "-module-cache-path",
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/ModuleCache",
+        "-parseable-output",
+        "-parse-as-library",
+        "-emit-objc-header",
+        "-emit-objc-header-path",
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/include/PlayerCore-Swift.h",
+        "-swift-version",
+        "5",
+        "-plugin-path",
+        "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing",
+        "-sdk",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk",
+        "-F",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+        "-I",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+        "-L",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+        "-g",
+        "-Xcc",
+        "-isysroot",
+        "-Xcc",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk",
+        "-Xcc",
+        "-F",
+        "-Xcc",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+        "-Xcc",
+        "-fPIC",
+        "-Xcc",
+        "-g",
+        "-package-name",
+        "playercore"
+      ],
+      "outputFileMapPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/output-file-map.json",
+      "outputs" : [
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerGesturePolicy.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerPreferences.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerTouchTuning.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules/PlayerCore.swiftmodule"
+        }
+      ],
+      "prepareForIndexing" : false,
+      "sources" : [
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerGesturePolicy.swift",
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerPreferences.swift",
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerTouchTuning.swift"
+      ],
+      "tempsPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build",
+      "wholeModuleOptimization" : false
+    },
+    "C.PlayerCorePackageTests-arm64-apple-macosx-debug.module" : {
+      "executable" : "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc",
+      "fileList" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.build/sources",
+      "importPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules",
+      "inputs" : [
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.derived/runner.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/swift-version--58304C5D6DBC2206.txt"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules/PlayerCoreTests.swiftmodule"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.build/sources"
+        }
+      ],
+      "isLibrary" : true,
+      "moduleName" : "PlayerCorePackageTests",
+      "moduleOutputPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules/PlayerCorePackageTests.swiftmodule",
+      "objects" : [
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.build/runner.swift.o"
+      ],
+      "otherArguments" : [
+        "-target",
+        "arm64-apple-macosx12.0",
+        "-incremental",
+        "-enable-batch-mode",
+        "-serialize-diagnostics",
+        "-index-store-path",
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/index/store",
+        "-Onone",
+        "-enable-testing",
+        "-Xfrontend",
+        "-enable-cross-import-overlays",
+        "-j11",
+        "-DSWIFT_PACKAGE",
+        "-DDEBUG",
+        "-DSWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE",
+        "-module-cache-path",
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/ModuleCache",
+        "-parseable-output",
+        "-parse-as-library",
+        "-emit-objc-header",
+        "-emit-objc-header-path",
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.build/include/PlayerCorePackageTests-Swift.h",
+        "-plugin-path",
+        "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing",
+        "-sdk",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk",
+        "-F",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+        "-I",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+        "-L",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+        "-g",
+        "-Xcc",
+        "-isysroot",
+        "-Xcc",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk",
+        "-Xcc",
+        "-F",
+        "-Xcc",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+        "-Xcc",
+        "-fPIC",
+        "-Xcc",
+        "-g",
+        "-package-name",
+        "playercore"
+      ],
+      "outputFileMapPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.build/output-file-map.json",
+      "outputs" : [
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.build/runner.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules/PlayerCorePackageTests.swiftmodule"
+        }
+      ],
+      "prepareForIndexing" : false,
+      "sources" : [
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.derived/runner.swift"
+      ],
+      "tempsPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.build",
+      "wholeModuleOptimization" : false
+    },
+    "C.PlayerCoreTests-arm64-apple-macosx-debug.module" : {
+      "executable" : "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc",
+      "fileList" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/sources",
+      "importPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules",
+      "inputs" : [
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlayerGesturePolicyTests.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/swift-version--58304C5D6DBC2206.txt"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules/PlayerCore.swiftmodule"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/sources"
+        }
+      ],
+      "isLibrary" : true,
+      "moduleName" : "PlayerCoreTests",
+      "moduleOutputPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules/PlayerCoreTests.swiftmodule",
+      "objects" : [
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests.swift.o"
+      ],
+      "otherArguments" : [
+        "-target",
+        "arm64-apple-macosx14.0",
+        "-incremental",
+        "-enable-batch-mode",
+        "-serialize-diagnostics",
+        "-index-store-path",
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/index/store",
+        "-Onone",
+        "-enable-testing",
+        "-Xfrontend",
+        "-enable-cross-import-overlays",
+        "-j11",
+        "-DSWIFT_PACKAGE",
+        "-DDEBUG",
+        "-DSWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE",
+        "-module-cache-path",
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/ModuleCache",
+        "-parseable-output",
+        "-parse-as-library",
+        "-swift-version",
+        "5",
+        "-plugin-path",
+        "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing",
+        "-sdk",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk",
+        "-F",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+        "-I",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+        "-L",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+        "-g",
+        "-Xcc",
+        "-isysroot",
+        "-Xcc",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk",
+        "-Xcc",
+        "-F",
+        "-Xcc",
+        "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+        "-Xcc",
+        "-fPIC",
+        "-Xcc",
+        "-g",
+        "-package-name",
+        "playercore"
+      ],
+      "outputFileMapPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/output-file-map.json",
+      "outputs" : [
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules/PlayerCoreTests.swiftmodule"
+        }
+      ],
+      "prepareForIndexing" : false,
+      "sources" : [
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlayerGesturePolicyTests.swift"
+      ],
+      "tempsPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build",
+      "wholeModuleOptimization" : false
+    }
+  },
+  "swiftFrontendCommands" : {
+
+  },
+  "swiftTargetScanArgs" : {
+    "PlayerCore" : [
+      "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc",
+      "-module-name",
+      "PlayerCore",
+      "-package-name",
+      "playercore",
+      "-c",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerGesturePolicy.swift",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerPreferences.swift",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerTouchTuning.swift",
+      "-I",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules",
+      "-target",
+      "arm64-apple-macosx12.0",
+      "-incremental",
+      "-enable-batch-mode",
+      "-serialize-diagnostics",
+      "-index-store-path",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/index/store",
+      "-Onone",
+      "-enable-testing",
+      "-j11",
+      "-DSWIFT_PACKAGE",
+      "-DDEBUG",
+      "-DSWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE",
+      "-module-cache-path",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/ModuleCache",
+      "-parseable-output",
+      "-parse-as-library",
+      "-emit-objc-header",
+      "-emit-objc-header-path",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/include/PlayerCore-Swift.h",
+      "-swift-version",
+      "5",
+      "-plugin-path",
+      "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing",
+      "-sdk",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk",
+      "-F",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+      "-I",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+      "-L",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+      "-g",
+      "-Xcc",
+      "-isysroot",
+      "-Xcc",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk",
+      "-Xcc",
+      "-F",
+      "-Xcc",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+      "-Xcc",
+      "-fPIC",
+      "-Xcc",
+      "-g",
+      "-package-name",
+      "playercore",
+      "-driver-use-frontend-path",
+      "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
+    ],
+    "PlayerCorePackageTests" : [
+      "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc",
+      "-module-name",
+      "PlayerCorePackageTests",
+      "-package-name",
+      "playercore",
+      "-c",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.derived/runner.swift",
+      "-I",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules",
+      "-target",
+      "arm64-apple-macosx12.0",
+      "-incremental",
+      "-enable-batch-mode",
+      "-serialize-diagnostics",
+      "-index-store-path",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/index/store",
+      "-Onone",
+      "-enable-testing",
+      "-Xfrontend",
+      "-enable-cross-import-overlays",
+      "-j11",
+      "-DSWIFT_PACKAGE",
+      "-DDEBUG",
+      "-DSWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE",
+      "-module-cache-path",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/ModuleCache",
+      "-parseable-output",
+      "-parse-as-library",
+      "-emit-objc-header",
+      "-emit-objc-header-path",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.build/include/PlayerCorePackageTests-Swift.h",
+      "-plugin-path",
+      "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing",
+      "-sdk",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk",
+      "-F",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+      "-I",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+      "-L",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+      "-g",
+      "-Xcc",
+      "-isysroot",
+      "-Xcc",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk",
+      "-Xcc",
+      "-F",
+      "-Xcc",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+      "-Xcc",
+      "-fPIC",
+      "-Xcc",
+      "-g",
+      "-package-name",
+      "playercore",
+      "-driver-use-frontend-path",
+      "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
+    ],
+    "PlayerCoreTests" : [
+      "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc",
+      "-module-name",
+      "PlayerCoreTests",
+      "-package-name",
+      "playercore",
+      "-c",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlayerGesturePolicyTests.swift",
+      "-I",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules",
+      "-target",
+      "arm64-apple-macosx14.0",
+      "-incremental",
+      "-enable-batch-mode",
+      "-serialize-diagnostics",
+      "-index-store-path",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/index/store",
+      "-Onone",
+      "-enable-testing",
+      "-Xfrontend",
+      "-enable-cross-import-overlays",
+      "-j11",
+      "-DSWIFT_PACKAGE",
+      "-DDEBUG",
+      "-DSWIFT_MODULE_RESOURCE_BUNDLE_UNAVAILABLE",
+      "-module-cache-path",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/ModuleCache",
+      "-parseable-output",
+      "-parse-as-library",
+      "-swift-version",
+      "5",
+      "-plugin-path",
+      "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/host/plugins/testing",
+      "-sdk",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk",
+      "-F",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+      "-I",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+      "-L",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/usr/lib",
+      "-g",
+      "-Xcc",
+      "-isysroot",
+      "-Xcc",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX26.5.sdk",
+      "-Xcc",
+      "-F",
+      "-Xcc",
+      "/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+      "-Xcc",
+      "-fPIC",
+      "-Xcc",
+      "-g",
+      "-package-name",
+      "playercore",
+      "-driver-use-frontend-path",
+      "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
+    ]
+  },
+  "targetDependencyMap" : {
+    "PlayerCore" : [
+
+    ],
+    "PlayerCorePackageTests" : [
+      "PlayerCoreTests",
+      "PlayerCore"
+    ],
+    "PlayerCoreTests" : [
+      "PlayerCore"
+    ]
+  },
+  "testDiscoveryCommands" : {
+
+  },
+  "testEntryPointCommands" : {
+    "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.derived/runner.swift" : {
+      "inputs" : [
+
+      ],
+      "outputs" : [
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.derived/runner.swift"
+        }
+      ]
+    }
+  },
+  "traitConfiguration" : {
+    "default" : {
+
+    }
+  },
+  "writeCommands" : {
+    "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/sources" : {
+      "alwaysOutOfDate" : false,
+      "inputs" : [
+        {
+          "kind" : "virtual",
+          "name" : "<sources-file-list>"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerGesturePolicy.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerPreferences.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerTouchTuning.swift"
+        }
+      ],
+      "outputFilePath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/sources"
+    },
+    "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.build/sources" : {
+      "alwaysOutOfDate" : false,
+      "inputs" : [
+        {
+          "kind" : "virtual",
+          "name" : "<sources-file-list>"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.derived/runner.swift"
+        }
+      ],
+      "outputFilePath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.build/sources"
+    },
+    "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.product/Objects.LinkFileList" : {
+      "alwaysOutOfDate" : false,
+      "inputs" : [
+        {
+          "kind" : "virtual",
+          "name" : "<link-file-list>"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerGesturePolicy.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerPreferences.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerTouchTuning.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.build/runner.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests.swift.o"
+        }
+      ],
+      "outputFilePath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.product/Objects.LinkFileList"
+    },
+    "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/sources" : {
+      "alwaysOutOfDate" : false,
+      "inputs" : [
+        {
+          "kind" : "virtual",
+          "name" : "<sources-file-list>"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlayerGesturePolicyTests.swift"
+        }
+      ],
+      "outputFilePath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/sources"
+    },
+    "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/swift-version--58304C5D6DBC2206.txt" : {
+      "alwaysOutOfDate" : true,
+      "inputs" : [
+        {
+          "kind" : "virtual",
+          "name" : "<swift-get-version>"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/swiftc"
+        }
+      ],
+      "outputFilePath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/swift-version--58304C5D6DBC2206.txt"
+    }
+  }
+}

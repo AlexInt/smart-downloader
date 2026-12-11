@@ -1,0 +1,12 @@
+{
+  "": {
+    "swift-dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/primary.swiftdeps"
+  },
+  "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlayerGesturePolicyTests.swift": {
+    "dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests.d",
+    "object": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests.swift.o",
+    "swiftmodule": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests.swiftdeps",
+    "diagnostics": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests.dia"
+  }
+}

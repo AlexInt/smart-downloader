@@ -1,0 +1,26 @@
+{
+  "": {
+    "swift-dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/primary.swiftdeps"
+  },
+  "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerGesturePolicy.swift": {
+    "dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerGesturePolicy.d",
+    "object": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerGesturePolicy.swift.o",
+    "swiftmodule": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerGesturePolicy~partial.swiftmodule",
+    "swift-dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerGesturePolicy.swiftdeps",
+    "diagnostics": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerGesturePolicy.dia"
+  },
+  "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerPreferences.swift": {
+    "dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerPreferences.d",
+    "object": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerPreferences.swift.o",
+    "swiftmodule": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerPreferences~partial.swiftmodule",
+    "swift-dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerPreferences.swiftdeps",
+    "diagnostics": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerPreferences.dia"
+  },
+  "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerTouchTuning.swift": {
+    "dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerTouchTuning.d",
+    "object": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerTouchTuning.swift.o",
+    "swiftmodule": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerTouchTuning~partial.swiftmodule",
+    "swift-dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerTouchTuning.swiftdeps",
+    "diagnostics": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerTouchTuning.dia"
+  }
+}
