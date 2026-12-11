@@ -252,7 +252,15 @@
     lastKnownURL = url;
     setBtn('开始下载...', '#0a84ff', '#fff', true);
     showCancel();
-    pywebview.api.download(url, document.title || '');
+    // Bug B（2026-12-11）：入队被去重跳过（同 URL 已在排队/飞行）时
+    // 原来忽略返回值，按钮永远停在「开始下载...」。ok=false → 直接回「下载视频」。
+    pywebview.api.download(url, document.title || '').then(function (r) {
+      if (r && r.ok === false) {
+        setBtn('已在下载队列', '#5e5ce6', '#fff', false);
+        setTimeout(function () { updateButton(); }, 1500);
+        hideAux();
+      }
+    });
   }
   dlBtn.onclick = startDownload;
 
@@ -291,6 +299,11 @@
       if (st.state === 'downloading') {
         var pct = st.total ? Math.round(st.current / st.total * 100) : 0;
         setBtn('下载中 ' + st.current + '/' + st.total + ' (' + pct + '%)', '#0a84ff', '#fff', true);
+        showCancel();
+      } else if (st.state === 'waiting' || st.state === 'parsing') {
+        // Bug B 修复（2026-12-11）：排队/解析期原来停在「开始下载...」不动，
+        // 现在原生管道会发 waiting/parsing——按钮显示排队中，可取消。
+        setBtn(st.state === 'waiting' ? '排队中...' : '解析中...', '#5e5ce6', '#fff', true);
         showCancel();
       } else if (st.state !== lastState) {
         if (st.state === 'done') {
