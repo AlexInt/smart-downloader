@@ -21,6 +21,8 @@ struct BrowserView: View {
     @Binding var canGoForward: Bool
     @Binding var statusText: String
     var downloads: DownloadService
+    /// 「已下载」按钮 → 跳到侧边栏「下载」页（2026-12-11 侧边栏上线后，
+    /// 旧的已下载浮层面板被下载页取代，不再两套并排）。
     var onShowDownloads: () -> Void = {}
     var onOpenDrama: (SDDramaTarget) -> Void = { _ in }
 

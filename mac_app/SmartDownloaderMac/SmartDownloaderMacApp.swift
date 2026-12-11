@@ -29,10 +29,6 @@ struct SmartDownloaderMacApp: App {
                 content(for: sidebarSelection)
             }
             .frame(minWidth: 900, minHeight: 520)
-            .paperModal(isPresented: $showDownloads) {
-                DownloadsPanel(onClose: { showDownloads = false })
-                    .frame(width: 380, height: 480)
-            }
             .paperModal(item: $dramaTarget) { box in
                 DramaDetailView(target: box.target, downloads: downloads,
                                 onClose: { dramaTarget = nil })
@@ -57,7 +53,7 @@ struct SmartDownloaderMacApp: App {
                 canGoForward: $canGoForward,
                 statusText: $statusText,
                 downloads: downloads,
-                onShowDownloads: { showDownloads = true },
+                onShowDownloads: { sidebarSelection = .downloads },
                 onOpenDrama: { target in dramaTarget = DramaTargetBox(target: target) }
             )
         case .downloads:
