@@ -47,12 +47,18 @@ final class DownloadService {
 
     @discardableResult
     func start(url: String, title: String) -> Bool {
-        guard !url.isEmpty else { return false }
-        let task = SDDownloadTask(url: url, title: title)
+        startTask(SDDownloadTask(url: url, title: title))
+    }
+
+    /// 嗅探浮层下载（可带剧集上下文：剧集播放页的浮层下载走剧集布局落盘）
+    @discardableResult
+    func startTask(_ task: SDDownloadTask) -> Bool {
+        guard !task.url.isEmpty else { return false }
         let ids = queue.enqueue([task])
         guard let id = ids.first else { return false }
-        lock.lock(); titles[id] = title; lock.unlock()
-        print("MAC_DBG [Download] enqueue url=\(url) title=\(title) id=\(id)")
+        lock.lock(); titles[id] = task.title; lock.unlock()
+        print("MAC_DBG [Download] enqueue url=\(task.url.prefix(60))… title=\(task.title) "
+              + "series=\(task.seriesName ?? "-") ep=\(task.episodeSort.map(String.init) ?? "-") id=\(id)")
         return true
     }
 

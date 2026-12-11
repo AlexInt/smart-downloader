@@ -307,7 +307,21 @@ struct BrowserWebView: NSViewRepresentable {
             case "download":
                 let url = args.first as? String ?? ""
                 let title = args.dropFirst().first as? String ?? ""
-                resolve(id, value: ["ok": downloads.start(url: url, title: title)])
+                // 浮层下载落在剧集播放页时（/drama/video/<id>/ep-N/），带上剧集上下文：
+                // 剧名从网页标题剥掉「第N集…」尾巴，集号从 URL ep-N —— 走剧集布局
+                // （剧名/S02/剧名_s02epN.mp4），不再是 tx/<网页标题>/ 散装目录。
+                // （2026-12-11 用户实报「我下载的是 s02 的剧集呀」——浮层下载落散装目录）
+                var task = SDDownloadTask(url: url, title: title)
+                if let target = SDDramaTarget.parse(parent?.address ?? ""),
+                   target.episodeNumber > 1 || url.contains("/drama/video/") {
+                    let seriesName = Self.seriesName(fromPageTitle: title)
+                    if !seriesName.isEmpty {
+                        task = SDDownloadTask(url: url, title: title, seriesName: seriesName,
+                                              episodeSort: target.episodeNumber)
+                        print("MAC_DBG [Download] 浮层下载带剧集上下文 series=\(seriesName) ep=\(target.episodeNumber)")
+                    }
+                }
+                resolve(id, value: ["ok": downloads.startTask(task)])
             case "get_status":
                 print("MAC_DBG [Bridge] get_status 轮询 current=\(downloads.status()["state"] ?? "-")")
                 resolve(id, value: downloads.status())
@@ -317,6 +331,19 @@ struct BrowserWebView: NSViewRepresentable {
             default:
                 resolve(id, value: NSNull())
             }
+        }
+
+        /// 网页标题 → 剧名：「有五个姐姐的我第二季 第9集在线观看 - 野果短剧」
+        /// →「有五个姐姐的我第二季」（剥集数尾巴与站点名）。
+        static func seriesName(fromPageTitle title: String) -> String {
+            var name = title
+            if let idx = name.range(of: " 第\\d+集", options: .regularExpression) {
+                name = String(name[name.startIndex..<idx.lowerBound])
+            }
+            if let idx = name.range(of: " - ", options: .regularExpression)?.lowerBound {
+                name = String(name[name.startIndex..<idx])
+            }
+            return name.trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
         fileprivate func syncAddress(_ raw: String?, source: String) {
