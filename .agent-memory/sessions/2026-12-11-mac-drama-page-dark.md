@@ -1,0 +1,56 @@
+---
+date: 2026-12-11
+session: session-5ae76cef-43a8-4214-9d8e-97b587b29126
+task: Mac 剧集页按网页版重做（深色 + 封面模糊背景 + 导航页）
+status: done
+tags: [mac, drama, cover, webkit, ui]
+files: [mac_app/SmartDownloaderMac/DramaDetailView.swift, mac_app/SmartDownloaderMac/DramaDetailViewModel.swift, mac_app/SmartDownloaderMac/MacDramaCover.swift, mac_app/SmartDownloaderMac/SmartDownloaderMacApp.swift, SwiftDownloadCore/Sources/SwiftDownloadCore/DramaAPI.swift]
+---
+
+# Mac 剧集页按网页版重做（深色 + 封面模糊背景 + 导航页）
+
+## 目标
+
+用户报「剧集页拿不到 coverimage、点心形没反应」，并给了站点网页版剧集页截图：
+「按这张图来做，注意 coverimage 不仅是剧集封面，还是整个剧集页的背景+模糊」；
+随后追加两条约束：「上面的 icon 和下载等动作要保留」「剧集不能是浮窗，要能导航过去」。
+
+## 结论先行
+
+做成了：剧集页改深色 + 品红 CTA，封面同时做整页模糊背景与左侧海报；从 `paperModal` 浮窗改成
+内容区 overlay 的导航页（侧边栏留左侧、返回回原页、浏览页 WKWebView 保持挂载不重载）；
+顶栏保留 返回/刷新/收藏/下载全部，按钮行 一键下载/播放/分享。
+两个缺陷都定位到根因：封面是「接口字段读错 + 图床密文」双因，收藏是「描边形状 Button 的命中区」。
+编译通过、App 内日志实证封面收割与二次命中缓存；视觉与点击手感待用户点验（不截图自验，浏览页截图是硬禁）。
+
+## 关键决策与取舍
+
+| 决策 | 为什么 | 被否掉的方案 |
+| --- | --- | --- |
+| 封面走隐藏 WKWebView 收割 + canvas 导出 | 图床 pic.* 下发密文（curl 200 + image/png 头，字节非图片），URLSession 必败；站点 JS 解密成 blob 后 canvas 才拿得到 | 逆解密算法（iOS 侧试过 AES 常量与重复 XOR 都不对）、AsyncImage 直连 |
+| 收割判据：排除 class 含 blur 的图 + 要求竖版 + alt 命中 | 同页有两张同源 img：铺满整页的模糊背景（面积最大）和海报位；按面积挑会存下一片糊 | 沿用 iOS「可见面积最大」单判据 |
+| JS 先只认竖版，第 5 轮才允许宽图 | 页面加载早期只有品牌 banner（440×126，alt 也是站点名会命中剧名），会把它当封面存下来 | 直接取第一个 coverData |
+| 剧集页用 overlay 而不是 switch 换内容 | 浏览页 WKWebView 保持挂载，返回不用重新加载；且侧边栏天然保留 | NavigationStack push（Mac 侧没有现成栈）、继续用浮窗 |
+| 收藏从描边形状改成圆形图标按钮 | `.stroke()` 的 Shape 只有描边路径算命中区，16pt 的心几乎点不到 | 保留心形、加大 frame（命中区仍受形状限制） |
+
+## 踩坑
+
+- **接口字段名全读错**：旧代码读 `cover` / `intro` / `tags`(String) / `episode_count`，真实键是 `cover_img` /
+  `description` / `tags`(数组) / `total_serial`。表现就是「没封面、没简介、没标签」，不是接口挂了。
+  排查入口：`MAC_DBG [CHECK] fetchInfo meta` 那一行。
+- **stdout 重定向到文件是全缓冲**：`open ...app` 启动后 print 要攒满 4KB 才落盘，看起来像「刚操作了但日志什么都没有」，
+  连 `===== launch` 分隔行都迟迟不出现。修：`MacDebugLogMirror` 里 `setvbuf(stdout, nil, _IONBF, 0)`。
+- **隐藏 WebView 必须挂进真实窗口**：离屏/无窗口的 WKWebView 不渲染，站点懒加载与 blob 解密都不跑；用 alpha 0.01 的离屏窗口绕开。
+- **验证脚本别自己造 JS**：从 Swift 源码里抽同一段 JS 跑探针时忘了 Swift 多行字符串的 `\\` 转义，直接 JS 语法错误；
+  抽源码验证时要模拟同样的转义处理。
+
+## 未完成 / 下一步
+
+- [ ] 用户点验：深色页实际观感、封面模糊背景强度、顶栏 4 个图标、选集格下载/重试/删除右键菜单
+- [ ] 收藏点击后的「我的」页收藏分类联动（本次只保证写入 drama_favorites）
+- [ ] 剧集页现在是 overlay，侧边栏点击会关掉剧集页；如果用户想要「返回栈」（连续点几部剧再逐级退）需要另加路径栈
+
+## 可复用经验
+
+- 「页面里没有图」先分两层查：数据层字段名对不对（日志打 meta）、渲染层能不能拿到字节（密文/防盗链）。
+- SwiftUI 里用 `Shape.stroke()` 当按钮图标时，命中区等于描边本身，必须把 `contentShape(Rectangle())` 放进 label 里。
