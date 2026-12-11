@@ -224,8 +224,20 @@ final class DramaDetailViewModel: ObservableObject {
             return
         }
         let url = URL(fileURLWithPath: folder)
-        NSWorkspace.shared.open(url)
-        print("MAC_DBG [Drama] reveal ep=\(episode.sort) folder=\(folder)")
+        // folder 现在可能是 MP4 文件（MP4-only 布局回写）或目录（旧 HLS）。
+        // 「在 Finder 中显示」= 定位不打开：open() 会用默认播放器播 MP4
+        //（2026-12-11 用户实报「直接拉起播放器了」），selectFile 才是在 Finder 里选中。
+        if url.isFileURL && url.pathExtension.lowercased() == "mp4" {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else {
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), isDir.boolValue {
+                NSWorkspace.shared.activateFileViewerSelecting([url])
+            } else {
+                NSWorkspace.shared.open(url.deletingLastPathComponent())
+            }
+        }
+        print("MAC_DBG [Drama] reveal ep=\(episode.sort) folder=\(folder)（Finder 定位）")
     }
 
     private func revealDownloaded(_ episode: SDCachedEpisode) {
