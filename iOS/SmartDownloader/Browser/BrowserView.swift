@@ -589,6 +589,12 @@ struct WebViewContainer: UIViewRepresentable {
         private var lastMainURL: URL?
         /// 剧集页路由偏好：决策时现读 UserDefaults，设置页改动立即生效
         private let routePreferences = DramaRoutePreferences()
+        /// 自动重试状态：挂起的 WorkItem + 代际令牌。新主帧导航开始（decidePolicy / didCommit）
+        /// 会取消挂起重试，避免「重试 load 掐掉在飞导航 → -999 → 再重试」的自持循环（真机实证）。
+        private var pendingRetry: DispatchWorkItem?
+        private var retryGeneration = 0
+        /// 同一地址的重试次数；地址变了才清零（didCommit 不清，否则站点反复 commit 会让计数无限重置 → 无限重试）
+        private var retryTargetURL: String?
         private var provisionalRetries = 0
         /// window.open / target=_blank 诊断（2026-11-21）：此前未实现该 delegate，
         /// 这类跳转被 WebKit 直接丢弃且**无任何日志**。这里只记录并返回 nil，
@@ -678,6 +684,9 @@ struct WebViewContainer: UIViewRepresentable {
             print("BROWSER: policy type=\(probeType) main=\(navigationAction.targetFrame?.isMainFrame == true) url=\(probeURL)")
             if navigationAction.targetFrame?.isMainFrame == true {
                 lastMainURL = navigationAction.request.url
+                // 新主帧导航开始：取消挂起的自动重试。重试 load 覆盖在飞导航会制造 -999，
+                // 站点 self-redirect 时尤其明显（真机日志：policy type=other 与 -999 交替刷屏）。
+                cancelPendingRetry(reason: "policy")
                 // 用户点击剧集链接：路由到原生剧集页，网页本体不加载该页。
                 // 「打开 Web 剧集页」开启时不拦截，网页正常加载剧集页
                 if navigationAction.navigationType == .linkActivated,
@@ -697,6 +706,7 @@ struct WebViewContainer: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
             provisionalRetries = 0
+            cancelPendingRetry(reason: "commit")
             isInitialLoad = false
             parent.store.loadError = nil
             // 新页面从顶部开始：把收起的两行展开（不然换页后地址栏还是藏着的）
@@ -827,8 +837,17 @@ struct WebViewContainer: UIViewRepresentable {
 
         func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
                      withError error: Error) {
-            // TLS 被担/网络抖动时自动重试（WAF 拦截有时是间歇性的）
             let code = (error as NSError).code
+            // -999 = 导航被主动取消（新 load 覆盖 / goBack / 视图移除），不是网络失败。
+            // 不写错误条、不重置起始页、不重试——否则「重试 load 掐在飞导航 → -999 → 再重试」
+            // 会自持成刷屏循环（真机日志实证）。
+            if code == NSURLErrorCancelled {
+                print("BROWSER: 导航取消(-999) 忽略 url=\(lastMainURL?.absoluteString ?? "?")")
+                return
+            }
+            // TLS 被掐/网络抖动时自动重试（WAF 拦截有时是间歇性的）。
+            // 代际令牌：新主帧导航（policy / didCommit）会 cancelPendingRetry，
+            // 迟到的重试回调按代际丢弃，不覆盖新页面。
             let retryable: Set<Int> = [
                 NSURLErrorSecureConnectionFailed,   // -1200 TLS/安全连接失败
                 NSURLErrorNetworkConnectionLost,    // -1005
@@ -836,13 +855,31 @@ struct WebViewContainer: UIViewRepresentable {
                 NSURLErrorCannotConnectToHost,      // -1004
                 NSURLErrorNotConnectedToInternet,   // -1009 蜂窝网络瞬断
             ]
-            if retryable.contains(code), provisionalRetries < 2, let url = lastMainURL {
-                provisionalRetries += 1
-                parent.store.loadError = "连接被重置，自动重试 \(provisionalRetries)/2…"
-                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
-                    webView.load(URLRequest(url: url))
+            if retryable.contains(code), let url = lastMainURL {
+                // 同一地址才累计；地址变了重置计数。didCommit 不清零，避免站点反复
+                // commit 把计数洗掉 → 无限重试。
+                if retryTargetURL != url.absoluteString {
+                    retryTargetURL = url.absoluteString
+                    provisionalRetries = 0
                 }
-                return
+                if provisionalRetries < 2 {
+                    provisionalRetries += 1
+                    cancelPendingRetry(reason: "schedule")
+                    let generation = retryGeneration
+                    let work = DispatchWorkItem { [weak self, weak webView] in
+                        guard let self, let webView, self.retryGeneration == generation else {
+                            print("BROWSER: 重试迟到丢弃 gen=\(generation) now=\(self?.retryGeneration ?? -1)")
+                            return
+                        }
+                        print("BROWSER: 自动重试 \(self.provisionalRetries)/2 -> \(url.absoluteString)")
+                        webView.load(URLRequest(url: url))
+                    }
+                    pendingRetry = work
+                    parent.store.loadError = "连接被重置，自动重试 \(provisionalRetries)/2…"
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
+                    return
+                }
+                print("BROWSER: 重试已达上限 2/2 不再重试 code=\(code) url=\(url.absoluteString)")
             }
             // 起始页首次加载就失败：清掉「上次访问页」记录，避免回落路径反复卡在同一坏地址。
             // 默认站点是用户在设置里显式选的，不自动取消（静默改设置更糟），只在提示里让用户去检查。
@@ -850,16 +887,25 @@ struct WebViewContainer: UIViewRepresentable {
                 isInitialLoad = false
                 BrowserStartPage().lastVisitedURL = nil
                 parent.store.loadError = "\(error.localizedDescription)（起始页无法打开，请到设置检查默认站点或直接输入网址）"
-                print("BROWSER: 起始页加载失败，已重置上次访问页记录")
+                print("BROWSER: 起始页加载失败 code=\(code) url=\(lastMainURL?.absoluteString ?? "?") 已重置上次访问页记录")
                 return
             }
             parent.store.loadError = error.localizedDescription
-            print("BROWSER: 加载失败 code=\((error as NSError).code) url=\(lastMainURL?.absoluteString ?? "?") msg=\(error.localizedDescription)")
+            print("BROWSER: 加载失败 code=\(code) url=\(lastMainURL?.absoluteString ?? "?") msg=\(error.localizedDescription)")
+        }
+
+        /// 取消挂起的自动重试并推进代际；新主帧导航开始时调用（-999 循环的根治点）。
+        private func cancelPendingRetry(reason: String) {
+            pendingRetry?.cancel()
+            pendingRetry = nil
+            retryGeneration += 1
         }
 
         func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+            let code = (error as NSError).code
+            if code == NSURLErrorCancelled { return }
             parent.store.loadError = error.localizedDescription
-            print("BROWSER: 加载失败(后段) code=\((error as NSError).code) url=\(webView.url?.absoluteString ?? "?") msg=\(error.localizedDescription)")
+            print("BROWSER: 加载失败(后段) code=\(code) url=\(webView.url?.absoluteString ?? "?") msg=\(error.localizedDescription)")
         }
     }
 
