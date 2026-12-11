@@ -68,6 +68,32 @@ final class DramaDetailViewModel: ObservableObject {
         }
     }
 
+    // MARK: - 磁盘对账（2026-12-11 统一下载通道）
+
+    /// 磁盘是唯一事实：把 tx/<剧名>/SNN/epNN.mp4 的实际存在对账进 episodes.downloaded。
+    /// SQLite 标记不可靠（浮层下载管道不回写、旧布局迁移后 folder 失效）。
+    /// load 后与每集 done 回写后各调一次（对齐 iOS 约定 #10 refreshAvailability）。
+    private func reconcileWithDisk(generation: Int) {
+        guard let cached = drama, let name = cached.name else { return }
+        let onDisk = Set(SDEpisodeIndex.downloadedSorts(seriesName: name))
+        var changed = false
+        var current = cached
+        for index in current.episodes.indices {
+            let shouldBeDownloaded = onDisk.contains(current.episodes[index].sort)
+            if shouldBeDownloaded != current.episodes[index].downloaded {
+                current.episodes[index].downloaded = shouldBeDownloaded
+                changed = true
+                print("MAC_DBG [Drama] 磁盘对账 ep=\(current.episodes[index].sort) downloaded=\(shouldBeDownloaded)")
+            }
+        }
+        if changed {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.loadGeneration == generation else { return }
+                self.drama = current
+            }
+        }
+    }
+
     // MARK: - 加载
 
     func load() {
@@ -79,6 +105,7 @@ final class DramaDetailViewModel: ObservableObject {
             guard let self else { return }
             let cached = SDDramaCache.load(site: self.target.site, dramaID: self.target.dramaID)
             self.publish(cached, generation: generation)
+            self.reconcileWithDisk(generation: generation)
             do {
                 let session = SDDramaSession(target: self.target)
                 try session.fetchInfo()
@@ -258,9 +285,9 @@ final class DramaDetailViewModel: ObservableObject {
             if let index = current.episodes.firstIndex(where: { $0.id == status.episode.episodeID }) {
                 current.episodes[index].downloaded = true
                 // 下载目录一并回写：不回写的话「点已下载的集打开文件夹」当次会话
-                // 永远拿不到 folder（缓存副本是下载前 load 的），guard 静默 return
-                current.episodes[index].folder =
-                    status.snapshot.outputURL?.deletingLastPathComponent().path
+                // 永远拿不到 folder（缓存副本是下载前 load 的），guard 静默 return。
+                // MP4-only：done 时 outputURL 已是最终 MP4 文件路径（exportMP4 回写）。
+                current.episodes[index].folder = status.snapshot.outputURL?.path
                 drama = current
             }
         }

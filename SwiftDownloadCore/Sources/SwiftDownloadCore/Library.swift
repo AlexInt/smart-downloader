@@ -27,6 +27,29 @@ public struct SDEpisodeIndex: Sendable {
             .max { stamp($0) < stamp($1) }
     }
 
+    /// 磁盘对账（2026-12-11 统一下载通道的事实源）：剧名 →「已下载集号集合」。
+    /// 扫 tx/<剧名(剥季尾巴)>/SNN/ 下的 epNN.mp4（MP4-only 布局终态）。
+    /// 浮层按钮「已下载✓」、选集格 done 态、已下载面板都以这份为准——
+    /// SQLite 的 downloaded 标记不可靠（浮层管道不回写、旧布局迁移后路径失效）。
+    public static func downloadedSorts(seriesName: String, fileManager: FileManager = .default) -> [Int] {
+        guard let display = SDDownloadEngine.seriesDisplayName(seriesName),
+              let stem = SDDownloadEngine.sanitizeTitle(display) else { return [] }
+        let root = SDDownloadEngine.downloadsDir()
+        let seasonDirs = (try? fileManager.contentsOfDirectory(
+            at: root.appendingPathComponent(stem, isDirectory: true),
+            includingPropertiesForKeys: nil)) ?? []
+        var sorts: Set<Int> = []
+        for dir in seasonDirs where dir.lastPathComponent.range(of: #"^S\d+$"#, options: .regularExpression) != nil {
+            let files = (try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+            for file in files where file.pathExtension.lowercased() == "mp4" {
+                if let sort = SDDownloadEngine.episodeSort(fromFolderName: file.lastPathComponent) {
+                    sorts.insert(sort)
+                }
+            }
+        }
+        return sorts.sorted()
+    }
+
     private static func stamp(_ url: URL) -> Date {
         let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .creationDateKey])
         return values?.contentModificationDate ?? values?.creationDate ?? .distantPast

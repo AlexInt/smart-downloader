@@ -233,7 +233,7 @@ struct BrowserWebView: NSViewRepresentable {
             var downloadedSorts: [Int] = []
             if let target = SDDramaTarget.parse(webView.url?.absoluteString ?? "") {
                 let name = SDDramaCache.load(site: target.site, dramaID: target.dramaID)?.name
-                downloadedSorts = Self.downloadedSortsFromDisk(seriesName: name)
+                downloadedSorts = name.map { SDEpisodeIndex.downloadedSorts(seriesName: $0) } ?? []
                 print("MAC_DBG [Sniffer] 已下载集注入 sorts=\(downloadedSorts) drama=\(target.dramaID) name=\(name ?? "-")")
             }
             // 注入 + 派发事件：sniffer.js 监听后立刻重算按钮态（否则软导航后
@@ -243,29 +243,8 @@ struct BrowserWebView: NSViewRepresentable {
                 + "document.dispatchEvent(new Event('sd-downloaded-sorts'));")
         }
 
-        /// 磁盘扫描：tx/<剧名>/SNN/剧名_sNNepNN.mp4 → 存在的集号列表。
-        /// 剧名季尾巴剥离与 Engine 落盘同规（seriesDisplayName + seasonNumber）。
-        static func downloadedSortsFromDisk(seriesName: String?) -> [Int] {
-            guard let name = seriesName?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !name.isEmpty,
-                  let display = SDDownloadEngine.seriesDisplayName(name),
-                  let stem = SDDownloadEngine.sanitizeTitle(display) else { return [] }
-            let root = SDDownloadEngine.downloadsDir()
-            let fm = FileManager.default
-            let seasonDirs = (try? fm.contentsOfDirectory(
-                at: root.appendingPathComponent(stem, isDirectory: true),
-                includingPropertiesForKeys: nil)) ?? []
-            var sorts: Set<Int> = []
-            for dir in seasonDirs where dir.lastPathComponent.range(of: #"^S\d+$"#, options: .regularExpression) != nil {
-                let files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-                for file in files where file.pathExtension.lowercased() == "mp4" {
-                    if let sort = SDDownloadEngine.episodeSort(fromFolderName: file.lastPathComponent) {
-                        sorts.insert(sort)
-                    }
-                }
-            }
-            return sorts.sorted()
-        }
+        /// 磁盘扫描逻辑已下沉 SwiftDownloadCore（SDEpisodeIndex.downloadedSorts）——
+        /// 浮层按钮与选集格/已下载面板共用同一事实源。
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
             parent?.canGoBack = webView.canGoBack
