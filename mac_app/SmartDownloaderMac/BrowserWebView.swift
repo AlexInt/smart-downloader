@@ -285,6 +285,12 @@ struct BrowserWebView: NSViewRepresentable {
                                    didReceive message: WKScriptMessage) {
             if message.name == "browserURL" {
                 syncAddress(message.body as? String, source: "js")
+                // URL 驱动的已下载判定（2026-12-11 用户拍板「你不能检测 url 吗」）：
+                // page 脚本每次 URL 变化都走这条通道（pushState/replaceState/hash
+                // 全覆盖，比 WKNavigation 回调可靠），原生收到即推最新已下载集号表。
+                if let web = web {
+                    injectDownloadedSorts(web)
+                }
                 return
             }
             if message.name == "adClean" {
