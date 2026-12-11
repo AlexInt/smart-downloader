@@ -2,6 +2,13 @@
   "": {
     "swift-dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/primary.swiftdeps"
   },
+  "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlaybackRatePolicyTests.swift": {
+    "dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlaybackRatePolicyTests.d",
+    "object": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlaybackRatePolicyTests.swift.o",
+    "swiftmodule": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlaybackRatePolicyTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlaybackRatePolicyTests.swiftdeps",
+    "diagnostics": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlaybackRatePolicyTests.dia"
+  },
   "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlayerGesturePolicyTests.swift": {
     "dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests.d",
     "object": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests.swift.o",
