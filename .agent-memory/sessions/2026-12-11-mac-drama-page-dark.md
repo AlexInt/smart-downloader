@@ -75,3 +75,10 @@ files: [mac_app/SmartDownloaderMac/DramaDetailView.swift, mac_app/SmartDownloade
   复测：页 1012×728 @ (168,32)、内容 y=86、海报 y=96。
 - 教训：SwiftUI 里「固定页头 + 滚动内容」不要手拼 VStack+ZStack，用 `safeAreaInset`；
   任何内含 ScrollView 的页面，页根都要 GeometryReader 钉尺寸，否则窗口会跟着内容长。
+
+## 续做（同日第四轮：背景模糊）
+
+- 用户反馈「背景图的模糊和我想要的不一致，背景图都看不见了」。
+- 原因：模糊 46pt + 整体黑蒙层 0.55 + 纵向渐变顶到 0.92，三层叠成一坨黑。
+- 改为：模糊 24pt、scaleEffect 1.18（模糊后不留软边）、去掉整体蒙层，
+  渐变只在底部加重（0→0.06 / 0.38→0.18 / 0.72→0.62 / 1→0.86），上半页留给封面本身。
