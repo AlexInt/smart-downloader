@@ -243,6 +243,8 @@
     setBtn('下载视频', '#30d158', '#fff', false);
   }
   updateButton();
+  // 原生重注入已下载集号表（SPA 软导航进 ep-N 页）后重算按钮态
+  document.addEventListener('sd-downloaded-sorts', function () { updateButton(); });
 
   // 取消 / 重试：下载中显示「取消」，失败后显示「重试」（B4）。
   var lastKnownURL = '';

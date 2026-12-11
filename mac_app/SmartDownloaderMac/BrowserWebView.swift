@@ -221,14 +221,9 @@ struct BrowserWebView: NSViewRepresentable {
             parent?.canGoForward = webView.canGoForward
         }
 
-        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            parent?.canGoBack = webView.canGoBack
-            parent?.canGoForward = webView.canGoForward
-            syncAddress(webView.url?.absoluteString, source: "didFinish")
-            guard webView.url?.scheme != "file" else { return }
-            // 「已下载 ✓」预置（2026-12-11 用户实报：下载过的集再进页面，浮层仍显示
-            // 「下载视频」）：把本剧已下载集号表注入给 sniffer.js，浮层按
-            // 「剧名+当前 ep 号」命中判定按钮态。URL 匹配不可靠（每次直链都不同）。
+        /// 把「本剧已下载集号表」注入给 sniffer.js（主文档加载 + SPA 软导航都调）。
+        /// URL 匹配不可靠（每次直链都不同），按「剧名+当前 ep 号」判定。
+        func injectDownloadedSorts(_ webView: WKWebView) {
             var downloadedSorts: [Int] = []
             if let target = SDDramaTarget.parse(webView.url?.absoluteString ?? "") {
                 let db = SDDramaCache.load(site: target.site, dramaID: target.dramaID)
@@ -237,15 +232,26 @@ struct BrowserWebView: NSViewRepresentable {
                 }.map(\.sort) ?? []
                 print("MAC_DBG [Sniffer] 已下载集注入 sorts=\(downloadedSorts) drama=\(target.dramaID)")
             }
+            // 注入 + 派发事件：sniffer.js 监听后立刻重算按钮态（否则软导航后
+            // 变量更新了但没人重调 updateButton，「已下载✓」不刷新）
+            webView.evaluateJavaScript(
+                "window.__sdDownloadedSorts = \(downloadedSorts);"
+                + "document.dispatchEvent(new Event('sd-downloaded-sorts'));")
+        }
+
+        func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+            parent?.canGoBack = webView.canGoBack
+            parent?.canGoForward = webView.canGoForward
+            syncAddress(webView.url?.absoluteString, source: "didFinish")
+            guard webView.url?.scheme != "file" else { return }
+            injectDownloadedSorts(webView)
             if let js = Bundle.main.url(forResource: "sniffer", withExtension: "js"),
                let source = try? String(contentsOf: js, encoding: .utf8) {
-                let prelude = "window.__sdDownloadedSorts = \(downloadedSorts);"
-                webView.evaluateJavaScript(prelude)
                 webView.evaluateJavaScript(source) { result, err in
                     if let err {
                         print("MAC_DBG [Sniffer] 注入失败: \(err.localizedDescription)")
                     } else {
-                        print("MAC_DBG [Sniffer] 注入完成 \(webView.url?.path.prefix(60) ?? "?") sorts=\(downloadedSorts)")
+                        print("MAC_DBG [Sniffer] 注入完成 \(webView.url?.path.prefix(60) ?? "?")")
                     }
                 }
             }
@@ -253,6 +259,9 @@ struct BrowserWebView: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didSameDocumentNavigation navigation: WKNavigation!) {
             syncAddress(webView.url?.absoluteString, source: "sameDocument")
+            // SPA 软导航进剧集播放页：重注入已下载集号表（didFinish 只在主文档加载跑一次，
+            // 站点是 Vue SPA，首页注入时 sorts=[]，进 ep-N 页不重注入就是「已下载✓」失效的根因）
+            injectDownloadedSorts(webView)
         }
 
         func webView(_ webView: WKWebView,
