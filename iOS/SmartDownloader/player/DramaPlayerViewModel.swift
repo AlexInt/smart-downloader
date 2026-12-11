@@ -404,7 +404,9 @@ final class DramaPlayerViewModel: ObservableObject {
         if let item = player.currentItem {
             let total = CMTimeGetSeconds(item.duration)
             let now = CMTimeGetSeconds(player.currentTime())
-            if total.isFinite, total > 0, now >= total - 0.2 {
+            // 片尾判定下沉 PlayerCore（PlaybackEndPolicy）——纯逻辑可单测，
+            // 末帧停帧口径全库一份（架构评审 ⑩）
+            if PlaybackEndPolicy.isAtEnd(current: now, duration: total) {
                 print("PLAYER_DBG [Playback] togglePlayback SKIP reason=atEnd at=\(Int(now))/\(Int(total))")
                 return
             }
