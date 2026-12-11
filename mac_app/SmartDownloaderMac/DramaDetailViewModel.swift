@@ -15,6 +15,8 @@ final class DramaDetailViewModel: ObservableObject {
     @Published private(set) var errorMessage: String?
     /// 每集最新任务快照（含 current/total，进度环用；终态也保留供失败重试判定）
     @Published private(set) var episodeSnapshots: [Int: SDTaskSnapshot] = [:]
+    /// 是否已收藏（写入 drama_favorites，与 iOS 剧集页同一张表）
+    @Published private(set) var isFavorite: Bool = false
 
     private let target: SDDramaTarget
     private let downloads: DownloadService
@@ -68,6 +70,18 @@ final class DramaDetailViewModel: ObservableObject {
         }
     }
 
+    // MARK: - 收藏（2026-12-11：与 iOS 剧集页同一张 drama_favorites 表）
+
+    /// 切换收藏状态，返回切换后的值
+    @discardableResult
+    func toggleFavorite() -> Bool {
+        let next = !isFavorite
+        SDDramaFavorites.setFavorite(next, site: target.site, dramaID: target.dramaID)
+        isFavorite = next
+        print("MAC_DBG [Drama] favorite=\(next) drama=\(target.dramaID)")
+        return next
+    }
+
     // MARK: - 磁盘对账（2026-12-11 统一下载通道）
 
     /// 磁盘是唯一事实：把 tx/<剧名>/SNN/epNN.mp4 的实际存在对账进 episodes.downloaded。
@@ -104,6 +118,10 @@ final class DramaDetailViewModel: ObservableObject {
         errorMessage = nil
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
+            let favorite = SDDramaFavorites.isFavorite(site: self.target.site, dramaID: self.target.dramaID)
+            DispatchQueue.main.async {
+                self.isFavorite = favorite
+            }
             let cached = SDDramaCache.load(site: self.target.site, dramaID: self.target.dramaID)
             self.publish(cached, generation: generation)
             self.reconcileWithDisk(cached, generation: generation)

@@ -77,6 +77,29 @@ struct PaperSidebarSettingsShape: Shape {
     }
 }
 
+/// 收藏（心形，16×16）：纸本线稿——两段圆弧心形 + 下方尖角。
+struct PaperHeartShape: Shape {
+    /// filled = true 时填充实心（已收藏），false = 线稿描边
+    var filled: Bool = false
+
+    func path(in rect: CGRect) -> Path {
+        let k = rect.width / 16
+        func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
+            CGPoint(x: rect.minX + k * x, y: rect.minY + k * y)
+        }
+        var path = Path()
+        // 左半心：两个圆弧
+        path.move(to: p(8, 13.4))
+        path.addCurve(to: p(1.9, 6.4), control1: p(5.4, 11.2), control2: p(1.9, 8.6))
+        path.addArc(center: p(4.9, 5.2), radius: 2.6 * k,
+                    startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+        path.addArc(center: p(11.1, 5.2), radius: 2.6 * k,
+                    startAngle: .degrees(180), endAngle: .degrees(0), clockwise: false)
+        path.addCurve(to: p(8, 13.4), control1: p(14.1, 8.6), control2: p(10.6, 11.2))
+        return path
+    }
+}
+
 /// 侧边栏收起/展开（16×16）：左侧一条竖分隔线 + 右侧箭头。
 /// pointsLeft = true 表示「收起」（箭头朝左，指向侧栏内侧）。
 struct PaperSidebarToggleShape: Shape {

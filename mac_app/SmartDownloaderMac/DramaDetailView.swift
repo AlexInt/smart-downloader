@@ -69,6 +69,26 @@ struct DramaDetailView: View {
             .buttonStyle(.plain)
             .disabled(viewModel.drama == nil || viewModel.isFetchingLinks
                       || viewModel.allPlayableDownloaded)
+            // 收藏按钮（2026-12-11：与 iOS 剧集页同一张 drama_favorites 表，
+            // 收藏后「我的」页收藏分类可见）
+            Button {
+                viewModel.toggleFavorite()
+            } label: {
+                // 收藏态用实心朱砂心，未收藏是线稿（Shape 两种模式分别画）
+                if viewModel.isFavorite {
+                    PaperHeartShape(filled: true)
+                        .fill(PaperColor.paperCinnabar)
+                        .frame(width: 16, height: 16)
+                } else {
+                    PaperHeartShape(filled: false)
+                        .stroke(PaperColor.paperCinnabar, style: StrokeStyle(lineWidth: 1.2, lineJoin: .round))
+                        .frame(width: 16, height: 16)
+                }
+            }
+            .buttonStyle(.plain)
+            .frame(width: 28, height: 28)
+            .contentShape(Rectangle())
+            .help(viewModel.isFavorite ? "取消收藏" : "收藏")
         }
         .padding(.horizontal, 22)
         .frame(height: 48)
