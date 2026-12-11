@@ -62,16 +62,7 @@ struct SmartDownloaderMacApp: App {
         case .profile:
             MacProfileView()
         case .settings:
-            BrowserView(
-                address: $address,
-                command: $command,
-                canGoBack: $canGoBack,
-                canGoForward: $canGoForward,
-                statusText: $statusText,
-                downloads: downloads,
-                onShowDownloads: { showDownloads = true },
-                onOpenDrama: { target in dramaTarget = DramaTargetBox(target: target) }
-            )
+            MacSettingsView()
         }
     }
 }

@@ -98,11 +98,9 @@ struct MacSidebar: View {
         )
         .contentShape(Rectangle())
         .onTapGesture {
-            if item.id == .settings {
-                onShowSettings()
-            } else {
-                selection = item.id
-            }
+            // 所有入口都切页（设置页也是一页）；onShowSettings 是给宿主加额外动作的钩子
+            selection = item.id
+            if item.id == .settings { onShowSettings() }
         }
         .help(item.title)
     }
