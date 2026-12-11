@@ -17,6 +17,11 @@
     try { return /\.m3u8(\?|#|$)/i.test(u); } catch (e) { return false; }
   }
 
+  // 已下载完成的视频 URL：完成按钮变「已下载 ✓」禁用，换视频才恢复
+  //（2026-12-11 用户实报「下载完显示下载视频，不会再次误点击下载吗」——
+  //  终态后任务已出队，再点会真的重新下载）
+  var downloadedURL = null;
+
   function record(u, source) {
     if (!u) return;
     u = String(u);
@@ -217,6 +222,11 @@
   function updateButton() {
     if (!found.length) {
       setBtn('未检测到视频', '#48484a', '#8e8e93', true);
+      return;
+    }
+    var url = sel.value || (found.length ? found[found.length - 1].url : '');
+    if (url && url === downloadedURL) {
+      setBtn('已下载 ✓', '#48484a', '#fff', true);
     } else {
       setBtn('下载视频', '#30d158', '#fff', false);
     }
@@ -309,10 +319,18 @@
       setBtn(st.state === 'waiting' ? '排队中...' : '解析中...', '#5e5ce6', '#fff', true);
       showCancel();
     } else if (st.state === 'done' || st.state === 'error') {
-      // 终态浮层回「下载视频」（完成详情在原生顶栏）；错误给重试入口
-      hideAux();
-      if (st.state === 'error' && lastKnownURL) showRetry();
-      if (st.state !== lastState) updateButton();
+      // 终态：完成 →「已下载 ✓」禁用（防止误点重复下载，2026-12-11 用户实报）；
+      // 失败 → 恢复「下载视频」+ 重试入口。详情都在原生顶栏。
+      if (st.state === 'done') {
+        var finURL = sel.value || (found.length ? found[found.length - 1].url : '');
+        if (finURL) downloadedURL = finURL;
+        setBtn('已下载 ✓', '#48484a', '#fff', true);
+        hideAux();
+      } else {
+        hideAux();
+        setBtn('下载视频', '#30d158', '#fff', false);
+        if (lastKnownURL) showRetry();
+      }
     } else if (st.state === 'idle' && st.state !== lastState) {
       updateButton();
     }

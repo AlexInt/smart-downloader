@@ -43,7 +43,9 @@ final class EngineSaveTests: XCTestCase {
         return finalSnapshot
     }
 
-    /// 新布局端到端：剧名/SNN/剧名_sNNepNN/playlist.m3u8 必须真实存在
+    /// 新布局端到端：剧名剥季尾巴 + 剧名/SNN/剧名_sNNepNN/playlist.m3u8 必须真实存在
+    /// （2026-12-11 用户拍板：sNN 就代替了「第二季」——「有五个姐姐的我第二季」
+    ///  剥成「有五个姐姐的我」，季信息只在 S02 目录与文件名 s02epN）
     func testSavingCreatesSeasonEpisodeFolderEndToEnd() throws {
         let src = root.appendingPathComponent("src/playlist.m3u8")
         try FileManager.default.createDirectory(at: src.deletingLastPathComponent(),
@@ -55,8 +57,8 @@ final class EngineSaveTests: XCTestCase {
         XCTAssertNotNil(snapshot, "任务应走到 done（失败态说明 saving 抛错）")
 
         let hlsDir = root
-            .appendingPathComponent("有五个姐姐的我第二季/S02", isDirectory: true)
-            .appendingPathComponent("有五个姐姐的我第二季_s02ep10", isDirectory: true)
+            .appendingPathComponent("有五个姐姐的我/S02", isDirectory: true)
+            .appendingPathComponent("有五个姐姐的我_s02ep10", isDirectory: true)
         XCTAssertTrue(FileManager.default.fileExists(
             atPath: hlsDir.appendingPathComponent("playlist.m3u8").path),
             "H1 回归：saving 必须建出集目录 \(hlsDir.path)")

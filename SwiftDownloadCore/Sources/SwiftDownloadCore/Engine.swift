@@ -171,7 +171,10 @@ public final class SDDownloadEngine: @unchecked Sendable {
             let folderBase: String
             let mp4Base: String
             if let seriesName = task.seriesName, let sort = task.episodeSort {
-                let stem = Self.sanitizeTitle(seriesName) ?? "download"
+                // 剧名剥掉季号尾巴（2026-12-11 用户拍板）：sNN 就代替了「第二季」——
+                // 「有五个姐姐的我第二季」+S02 目录 = 双重季标记；剥成
+                // 「有五个姐姐的我」→ 剧名/S02/剧名_s02epN.mp4，季信息只在 S02 与 sNN。
+                let stem = Self.seriesDisplayName(seriesName) ?? (Self.sanitizeTitle(seriesName) ?? "download")
                 // 季目录独立一层：第一季/第三季直接落到同一剧名下（2026-12-11 用户拍板）
                 parentDir = root.appendingPathComponent("\(stem)/\(seasonTag)", isDirectory: true)
                 // sNN 两位零填充（S%02d 同源）：episodeSort 的 s\d+ep 口径按任意位数字解析，
@@ -283,6 +286,24 @@ public final class SDDownloadEngine: @unchecked Sendable {
             if let n = chineseNumber(cn), n > 0 { return n }
         }
         return 1
+    }
+
+    /// 剧名剥掉季号尾巴（2026-12-11 用户拍板「s02 就代替了第二季」）：
+    /// 「有五个姐姐的我第二季」→「有五个姐姐的我」；「XX 第3季」→「XX」；
+    /// 「XX Season 4」→「XX」；「XX S05」→「XX」。无季号尾巴原样返回。
+    /// 目录名再走 sanitizeTitle（文件系统非法字符）。
+    public static func seriesDisplayName(_ name: String) -> String? {
+        let patterns = [#"\s*第\s*([一二三四五六七八九十]|\d+)\s*季\s*$"#,
+                        #"\s*Season\s*\d+\s*$"#,
+                        #"(?:^|\s)S\s*\d+\s*$"#]
+        var trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        for pattern in patterns {
+            guard let range = trimmed.range(of: pattern, options: .regularExpression) else { continue }
+            trimmed = String(trimmed[trimmed.startIndex..<range.lowerBound])
+                      .trimmingCharacters(in: .whitespacesAndNewlines)
+            break
+        }
+        return trimmed.isEmpty ? name : trimmed
     }
 
     /// 中文数字 → 阿拉伯数字（一~九十九；「十」=10、「十四」=14、「二十」=20、「二十三」=23）。
