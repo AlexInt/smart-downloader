@@ -54,3 +54,12 @@ files: [mac_app/SmartDownloaderMac/DramaDetailView.swift, mac_app/SmartDownloade
 
 - 「页面里没有图」先分两层查：数据层字段名对不对（日志打 meta）、渲染层能不能拿到字节（密文/防盗链）。
 - SwiftUI 里用 `Shape.stroke()` 当按钮图标时，命中区等于描边本身，必须把 `contentShape(Rectangle())` 放进 label 里。
+
+## 续做（同日第二轮）
+
+- 选集格加「新」角标：核心模型 `SDCachedEpisode` 补 `isNew`（接口 `is_new`），`drama_episodes.is_new` 列本来就有，
+  补上写入与读取；实测剧 4768 八集全 true 正常落库。
+- 修「收藏后我的页不显示」：剧集页改成 overlay 后，「我的」页不再重新 onAppear；App 根加 `dataRevision`，
+  剧集页关闭时 +1，`MacProfileView` 监听后重读。
+- 排查发现：用户把设置页「打开 Web 剧集页」开成 **ON**，所以浏览页点剧集会留在网页、根本不进原生页。
+  这是设置语义不是 bug——要进原生剧集页得关掉该开关（或从「我的/下载」点条目进）。
