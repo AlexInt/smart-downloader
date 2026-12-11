@@ -82,3 +82,14 @@ files: [mac_app/SmartDownloaderMac/DramaDetailView.swift, mac_app/SmartDownloade
 - 原因：模糊 46pt + 整体黑蒙层 0.55 + 纵向渐变顶到 0.92，三层叠成一坨黑。
 - 改为：模糊 24pt、scaleEffect 1.18（模糊后不留软边）、去掉整体蒙层，
   渐变只在底部加重（0→0.06 / 0.38→0.18 / 0.72→0.62 / 1→0.86），上半页留给封面本身。
+
+## 续做（同日第五轮：背景按站点 CSS 复刻）
+
+- 自己拍脑袋调模糊/压黑了三轮（24/34pt 模糊、30/45/58% 压黑），用户始终说「太亮/不对」。
+- 用户提示「你看下他的 css 不就清楚了吗」——用隐藏 WKWebView 读 computed style，拿到真实栈：
+  1. 底图 `<img class="h-full w-full scale-110 object-cover blur-[8px]">`
+  2. `bg-gradient-to-r from-[#111111] via-[#111111cc] to-[#11111199]`（**左→右** 1.0/0.8/0.6，不是竖向！）
+  3. `absolute inset-x-0 bottom-0 h-[20rem] bg-gradient-to-t from-[#111111] to-transparent`
+  4. 页面底色 `#111111`（不是纯黑）
+- 按这套复刻后用 PIL 模拟合成，与用户给的参考截图同区域亮度：模拟 32.5/31.0/29.6 vs 参考 35.3/30.3/28.2，基本吻合。
+- 教训：**对齐网页观感别靠猜参数，直接读站点 computed style**；CSS 的渐变方向、色值、单位都能一次拿全。
