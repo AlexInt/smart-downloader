@@ -341,11 +341,11 @@ public enum SDDramaCache {
         for episode in episodes {
             SDDramaDatabase.execWrite(db, """
             INSERT INTO drama_episodes (
-              site, drama_id, episode_id, sort, playable, can_play, updated_at
-            ) VALUES (?,?,?,?,?,?,?)
+              site, drama_id, episode_id, sort, playable, can_play, is_new, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?)
             ON CONFLICT(site, drama_id, episode_id) DO UPDATE SET
               sort=excluded.sort, playable=excluded.playable, can_play=excluded.can_play,
-              updated_at=excluded.updated_at
+              is_new=excluded.is_new, updated_at=excluded.updated_at
             """, what: "cache save episode \(episode.id)") { stmt in
                 SDBind.text(stmt, 1, site)
                 SDBind.text(stmt, 2, dramaID)
@@ -355,7 +355,8 @@ public enum SDDramaCache {
                 if let canPlay = episode.canPlay { SDBind.int(stmt, 6, canPlay ? 1 : 0) } else {
                     sqlite3_bind_null(stmt, 6)
                 }
-                SDBind.text(stmt, 7, now)
+                SDBind.int(stmt, 7, episode.isNew ? 1 : 0)
+                SDBind.text(stmt, 8, now)
             }
         }
     }
@@ -413,7 +414,8 @@ public enum SDDramaCache {
     private static func episodes(site: String, dramaID: String, db: OpaquePointer?) -> [SDCachedEpisode] {
         var stmt: OpaquePointer?
         let sql = """
-        SELECT episode_id, sort, playable, COALESCE(can_play, playable), downloaded, folder
+        SELECT episode_id, sort, playable, COALESCE(can_play, playable), downloaded, folder,
+               COALESCE(is_new, 0)
         FROM drama_episodes WHERE site=? AND drama_id=? ORDER BY sort;
         """
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
@@ -429,7 +431,8 @@ public enum SDDramaCache {
                 playable: (SDBind.columnInt(stmt, 2) ?? 0) != 0,
                 canPlay: (SDBind.columnInt(stmt, 3) ?? 0) != 0,
                 downloaded: (SDBind.columnInt(stmt, 4) ?? 0) != 0,
-                folder: SDBind.columnText(stmt, 5)))
+                folder: SDBind.columnText(stmt, 5),
+                isNew: (SDBind.columnInt(stmt, 6) ?? 0) != 0))
         }
         sqlite3_finalize(stmt)
         return result

@@ -423,30 +423,43 @@ struct DramaDetailView: View {
         return Button {
             viewModel.tapEpisodeDirect(episode)
         } label: {
-            ZStack {
-                RoundedRectangle(cornerRadius: 9)
-                    .fill(cellFill(phase, playable: episode.playable))
-                RoundedRectangle(cornerRadius: 9)
-                    .stroke(cellBorder(phase, playable: episode.playable), lineWidth: 0.9)
-                VStack(spacing: 2) {
-                    Text("\(episode.sort)")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(textColor(phase, playable: episode.playable))
-                    if case .done = phase {
-                        Text("已存")
-                            .font(.system(size: 8))
-                            .foregroundStyle(DramaDark.accent)
+            ZStack(alignment: .topTrailing) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9)
+                        .fill(cellFill(phase, playable: episode.playable))
+                    RoundedRectangle(cornerRadius: 9)
+                        .stroke(cellBorder(phase, playable: episode.playable), lineWidth: 0.9)
+                    VStack(spacing: 2) {
+                        Text("\(episode.sort)")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(textColor(phase, playable: episode.playable))
+                        if case .done = phase {
+                            Text("已存")
+                                .font(.system(size: 8))
+                                .foregroundStyle(DramaDark.accent)
+                        }
+                    }
+                    if case .active(let progress) = phase {
+                        Circle()
+                            .trim(from: 0, to: max(0.02, progress))
+                            .stroke(DramaDark.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .padding(3)
                     }
                 }
-                if case .active(let progress) = phase {
-                    Circle()
-                        .trim(from: 0, to: max(0.02, progress))
-                        .stroke(DramaDark.accent, style: StrokeStyle(lineWidth: 2, lineCap: .round))
-                        .rotationEffect(.degrees(-90))
-                        .padding(3)
+                .frame(height: 52)
+
+                // 接口标记的新集（网页版同款角标）
+                if episode.isNew {
+                    Text("新")
+                        .font(.system(size: 8, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 1)
+                        .background(RoundedRectangle(cornerRadius: 3).fill(DramaDark.accent))
+                        .offset(x: 4, y: -5)
                 }
             }
-            .frame(height: 52)
             .contentShape(RoundedRectangle(cornerRadius: 9))
         }
         .buttonStyle(.plain)

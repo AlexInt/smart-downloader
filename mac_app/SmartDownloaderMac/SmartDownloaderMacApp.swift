@@ -22,6 +22,8 @@ struct SmartDownloaderMacApp: App {
     @State private var sidebarSelection: MacSidebarItem.Kind = MacLaunchTab.current.sidebarKind
     /// 侧边栏收起态（只留图标）
     @State private var sidebarCollapsed = false
+    /// 数据版本号：剧集页里收藏/删除后关闭时 +1，让常驻的「我的」页重读（收藏分类要当场可见）
+    @State private var dataRevision = 0
 
     var body: some Scene {
         WindowGroup("观影") {
@@ -44,7 +46,10 @@ struct SmartDownloaderMacApp: App {
                                                 dramaTarget = nil
                                                 sidebarSelection = .browse
                                             },
-                                            onClose: { dramaTarget = nil })
+                                            onClose: {
+                                                dramaTarget = nil
+                                                dataRevision += 1
+                                            })
                                 .transition(.move(edge: .trailing))
                         }
                     }
@@ -86,7 +91,8 @@ struct SmartDownloaderMacApp: App {
         case .downloads:
             MacDownloadsView(service: downloads)
         case .profile:
-            MacProfileView(onOpenSettings: { sidebarSelection = .settings })
+            MacProfileView(onOpenSettings: { sidebarSelection = .settings },
+                           dataRevision: dataRevision)
         case .settings:
             MacSettingsView()
         }
@@ -97,6 +103,15 @@ struct SmartDownloaderMacApp: App {
     private func applyDebugLaunchArguments() {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
+        // -browse <URL>：让浏览页直接打开某地址（验证「点剧集链接 → 推原生剧集页」这条真实入口）
+        if let browseIndex = args.firstIndex(of: "-browse"), browseIndex + 1 < args.count {
+            let url = args[browseIndex + 1]
+            print("MAC_DBG [Preview] -browse \(url)")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                address = url
+                command = BrowserCommand(kind: .go(url))
+            }
+        }
         guard let index = args.firstIndex(of: "-dramaPreview"), index + 1 < args.count,
               let target = SDDramaTarget.parse(args[index + 1]) else { return }
         print("MAC_DBG [Preview] -dramaPreview \(args[index + 1]) site=\(target.site) id=\(target.dramaID)")

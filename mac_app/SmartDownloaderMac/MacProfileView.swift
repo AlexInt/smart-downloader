@@ -46,6 +46,9 @@ struct MacProfileView: View {
     @State private var loading = false
 
     var onOpenSettings: () -> Void = {}
+    /// 外部数据变更信号（剧集页收藏/删除后关闭时 +1）：本页是常驻视图，
+    /// 靠 overlay 遮住而非重新 onAppear，不监听就会一直显示旧数据。
+    var dataRevision: Int = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -55,6 +58,10 @@ struct MacProfileView: View {
         }
         .background(PaperColor.paper)
         .onAppear { reload() }
+        .onChange(of: dataRevision) { _ in
+            print("MAC_DBG [Profile] dataRevision=\(dataRevision) → reload")
+            reload()
+        }
     }
 
     // MARK: - 头部

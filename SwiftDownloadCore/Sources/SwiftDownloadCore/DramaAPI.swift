@@ -86,7 +86,8 @@ public final class SDDramaSession {
                                    sort: ep["sort"] as? Int ?? 0,
                                    playable: Self.isTrue(access?["can_play"]),
                                    canPlay: access == nil ? nil : Self.isTrue(access?["can_play"]),
-                                   downloaded: false, folder: nil)
+                                   downloaded: false, folder: nil,
+                                   isNew: Self.isTrue(ep["is_new"]))
         }
         // 字段映射（2026-12-11 实证修正）：接口真实键名与旧代码假设不一致，旧代码读
         // drama["cover"] / ["intro"] / ["tags"] as? String 全部落 nil，导致 Mac 剧集页
