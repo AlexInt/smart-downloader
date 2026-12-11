@@ -8,6 +8,8 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-12-11 | [browser-1005-addressbar](sessions/2026-12-11-browser-1005-addressbar.md) | 浏览页 -1005 与地址栏清空修复（Shadowrocket 全局路由定案） | done |
+| 2026-12-11 | [browser-999-fix](sessions/2026-12-11-browser-999-fix.md) | iOS 浏览页初始加载 -999 刷屏修复 | done |
 | 2026-12-04 | [agegate-adclass-collision](sessions/2026-12-04-agegate-adclass-collision.md) | 浏览页年龄门被广告词表误删（iOS 首次进站只剩半透明背板） | partial |
 | 2026-12-02 | [2026-12-02-landscape-chrome-flash](sessions/2026-12-02-landscape-chrome-flash.md) | 横屏拖动控件闪现：根因定位与偶发残影取证 | done |
 | 2026-12-02 | [landscape-player-fixes](sessions/2026-12-02-landscape-player-fixes.md) | 横屏播放器三处缺陷：收起残留细线 / 更多浮层压锁定钮 / 亮度音量随帧率加倍 | done |
