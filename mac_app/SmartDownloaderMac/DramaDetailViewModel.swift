@@ -73,8 +73,9 @@ final class DramaDetailViewModel: ObservableObject {
     /// 磁盘是唯一事实：把 tx/<剧名>/SNN/epNN.mp4 的实际存在对账进 episodes.downloaded。
     /// SQLite 标记不可靠（浮层下载管道不回写、旧布局迁移后 folder 失效）。
     /// load 后与每集 done 回写后各调一次（对齐 iOS 约定 #10 refreshAvailability）。
-    private func reconcileWithDisk(generation: Int) {
-        guard let cached = drama, let name = cached.name else { return }
+    /// 直接接收缓存副本（不读 self.drama——publish 是 async 回主线程，此处还没落地）。
+    private func reconcileWithDisk(_ cached: SDCachedDrama?, generation: Int) {
+        guard let cached, let name = cached.name else { return }
         let onDisk = Set(SDEpisodeIndex.downloadedSorts(seriesName: name))
         var changed = false
         var current = cached
@@ -105,12 +106,14 @@ final class DramaDetailViewModel: ObservableObject {
             guard let self else { return }
             let cached = SDDramaCache.load(site: self.target.site, dramaID: self.target.dramaID)
             self.publish(cached, generation: generation)
-            self.reconcileWithDisk(generation: generation)
+            self.reconcileWithDisk(cached, generation: generation)
             do {
                 let session = SDDramaSession(target: self.target)
                 try session.fetchInfo()
                 let fresh = SDDramaCache.load(site: self.target.site, dramaID: self.target.dramaID)
                 self.publish(fresh ?? cached, generation: generation, finish: true)
+                // 网络刷新后（episodes 全量重灌）再对账一次，防 fetchInfo 覆盖磁盘事实
+                self.reconcileWithDisk(fresh ?? cached, generation: generation)
             } catch {
                 let message = (error as? SDDramaAPIError)?.diagnostic ?? error.localizedDescription
                 self.publishError(message, hasCache: cached != nil, generation: generation)
