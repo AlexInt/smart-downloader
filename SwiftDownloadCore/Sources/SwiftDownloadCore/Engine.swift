@@ -172,7 +172,8 @@ public final class SDDownloadEngine: @unchecked Sendable {
             let mp4Base: String
             if let seriesName = task.seriesName, let sort = task.episodeSort {
                 let stem = Self.sanitizeTitle(seriesName) ?? "download"
-                parentDir = root.appendingPathComponent("\(stem)_\(seasonTag)", isDirectory: true)
+                // 季目录独立一层：第一季/第三季直接落到同一剧名下（2026-12-11 用户拍板）
+                parentDir = root.appendingPathComponent("\(stem)/\(seasonTag)", isDirectory: true)
                 folderBase = "\(stem)_s\(season)ep\(sort)"
                 mp4Base = "\(stem)_s\(season)ep\(sort)"
             } else {
