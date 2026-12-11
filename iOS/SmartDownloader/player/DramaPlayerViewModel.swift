@@ -625,7 +625,7 @@ final class DramaPlayerViewModel: ObservableObject {
             }
             return
         }
-        let ratio = min(max(fraction, 0), 1)
+        let ratio = SeekPolicy.clamp(fraction)
         scrubPreviewFraction = ratio
         if let item = player.currentItem {
             let total = CMTimeGetSeconds(item.duration)
@@ -641,11 +641,12 @@ final class DramaPlayerViewModel: ObservableObject {
     // MARK: - 触摸归属的共享判据（卡片 / 全屏 / 分页都问这里，别再各记一份）
 
     /// 长按 2x 能否起手：seek 已独占本次触摸时不允许插队
-    func canBeginFastForward() -> Bool { !isSeekGestureActive }
+    func canBeginFastForward() -> Bool { SeekPolicy.canBeginFastForward(seekGestureActive: isSeekGestureActive) }
 
     /// 长按松手后开吞单击窗（与横滑抬手同一存储：tapSuppressionDeadline）
     func suppressTapAfterLongPress() {
-        tapSuppressionDeadline = Date().addingTimeInterval(PlayerTouchTuning.tapSuppression)
+        tapSuppressionDeadline = SeekPolicy.tapSuppressionDeadline(now: Date(),
+                                                                   suppression: PlayerTouchTuning.tapSuppression)
     }
 
     /// 这次单击是否应被吞（长按松手 / 横滑抬手的 250ms 内）
@@ -701,7 +702,8 @@ final class DramaPlayerViewModel: ObservableObject {
         isSeekGestureActive = false
         // seek 独占过的触摸抬手：开吞单击窗，吞掉 SwiftUI tap 在横滑抬手时的误触发
         //（不设窗则每次横滑结束大概率误暂停，调查结论见 tapSuppressionDeadline 注释）
-        tapSuppressionDeadline = Date().addingTimeInterval(PlayerTouchTuning.tapSuppression)
+        tapSuppressionDeadline = SeekPolicy.tapSuppressionDeadline(now: Date(),
+                                                                   suppression: PlayerTouchTuning.tapSuppression)
         scheduleScrubLinger()
         print("PLAYER_DBG [Playback] seekGesture end")
     }
