@@ -112,6 +112,25 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(SDDownloadEngine.seasonNumber(fromSeriesName: "某剧 S05"), 5)
         XCTAssertEqual(SDDownloadEngine.seasonNumber(fromSeriesName: "无季号的剧"), 1)
         XCTAssertEqual(SDDownloadEngine.seasonNumber(fromSeriesName: nil), 1)
+        // review M1：中文数字组合必须确定性（旧实现 cnMap 字典遍历「第十一季」命中「一」返回 1）
+        XCTAssertEqual(SDDownloadEngine.seasonNumber(fromSeriesName: "某剧 第十一季"), 11)
+        XCTAssertEqual(SDDownloadEngine.seasonNumber(fromSeriesName: "某剧 第十四季"), 14)
+        XCTAssertEqual(SDDownloadEngine.seasonNumber(fromSeriesName: "某剧 第二十三季"), 23)
+        XCTAssertEqual(SDDownloadEngine.seasonNumber(fromSeriesName: "某剧 第十季"), 10)
+    }
+
+    func testMixedLayoutRootAndSeasonCoexist() throws {
+        // review M6：季目录存在时根层老集/平铺 MP4 也要收录
+        try makeFlatMP4("剧G/S02/剧G_s02ep10.mp4")   // sort 10
+        try makeFlatMP4("剧G/ep1.mp4")               // 根层平铺（存量）sort 1
+        try makeHLS("剧G/第02集")                     // 根层老 HLS 目录 sort 2
+        let items = SDLibrary.scan(root: root)
+        let series = items.filter { $0.seriesName == "剧G" }
+        XCTAssertEqual(series.count, 3, "S02 一集 + 根层 ep1.mp4 + 第02集 HLS 共 3 条")
+        XCTAssertEqual(series.compactMap(\.episodeSort).sorted(), [1, 2, 10])
+        // 注意不能 compactMap(seasonNumber)——它会丢 nil；直接数 nil 条目
+        XCTAssertEqual(series.filter { $0.seasonNumber == nil }.count, 2, "根层两条无季号")
+        XCTAssertEqual(series.filter { $0.seasonNumber == 2 }.count, 1, "S02 条目季号=2")
     }
 
     func testSeasonTwoLevelLayout() throws {

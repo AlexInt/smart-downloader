@@ -193,18 +193,25 @@ struct DownloadsPanel: View {
     }
 
     /// 打开所在文件夹（Finder 窗口显示该集目录）。
-    /// 只选目录本身，绝不指向 playlist.m3u8——.m3u8 在用户机器上被
+    /// 只选目录/文件本身，绝不指向 playlist.m3u8——.m3u8 在用户机器上被
     /// 多个播放器/浏览器（Quark/IINA 等）绑定，指向文件会拉起播放器
     /// （2026-12-11 用户两次实报 Music 被拉起）。
     private func reveal(_ item: SDLibraryItem) {
-        let dir = item.kind == .hlsFolder ? item.url.deletingLastPathComponent() : item.url.deletingLastPathComponent()
-        NSWorkspace.shared.activateFileViewerSelecting([dir])
-        print("MAC_DBG [Library] select dir \(dir.path)")
+        // review L3：两分支原本一模一样；平铺 MP4 条目选中文件本身，HLS 目录选中目录
+        let target = item.kind == .hlsFolder ? item.url.deletingLastPathComponent() : item.url
+        NSWorkspace.shared.activateFileViewerSelecting([target])
+        print("MAC_DBG [Library] select \(target.path)")
     }
 
     private func refresh() {
-        items = SDLibrary.scan()
-        // 默认展开所有剧（列表短时更直观）
-        expandedSeries = Set(items.compactMap(\.seriesName))
+        // review M7：磁盘扫描（可能上百目录 × 内容枚举）不能在主线程做——
+        // 面板打开瞬间卡一下（沙漏/掉帧）。放后台队列，回主线程赋 @State。
+        DispatchQueue.global(qos: .userInitiated).async {
+            let scanned = SDLibrary.scan()
+            DispatchQueue.main.async {
+                items = scanned
+                expandedSeries = Set(scanned.compactMap(\.seriesName))
+            }
+        }
     }
 }

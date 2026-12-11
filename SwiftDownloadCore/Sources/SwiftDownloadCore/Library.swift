@@ -16,14 +16,20 @@ public struct SDEpisodeIndex: Sendable {
     public let unparsed: [URL]
     public let seriesDirectory: URL
 
-    /// 目录里第一个可播放单文件（mp4/m4v/mov）。
-    static func playableSingleFile(_ dir: URL, fileManager: FileManager) -> URL? {
+    /// 集目录里的可播放单文件（mp4/m4v/mov）——「第一个」不确定（目录序无保证），
+    /// 取最新修改的视频文件（review M5，2026-12-11）。
+    public static func playableSingleFile(_ dir: URL, fileManager: FileManager) -> URL? {
         guard let files = try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else {
             return nil
         }
-        return files.first {
-            ["mp4", "m4v", "mov"].contains($0.pathExtension.lowercased())
-        }
+        return files
+            .filter { ["mp4", "m4v", "mov"].contains($0.pathExtension.lowercased()) }
+            .max { stamp($0) < stamp($1) }
+    }
+
+    private static func stamp(_ url: URL) -> Date {
+        let values = try? url.resourceValues(forKeys: [.contentModificationDateKey, .creationDateKey])
+        return values?.contentModificationDate ?? values?.creationDate ?? .distantPast
     }
 
     public static func scan(seriesDirectory dir: URL) -> SDEpisodeIndex {
@@ -34,6 +40,11 @@ public struct SDEpisodeIndex: Sendable {
         for item in subs {
             let isDirectory = (try? item.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
             if isDirectory {
+                // SNN 季目录是上一层结构、不是集——跳过（M6：混合布局时根层 scan 会
+                // 再看到 SNN 目录，不能把它当 unparsed 集收录出坏条目）
+                if item.lastPathComponent.range(of: #"^S\s*\d+$"#, options: .regularExpression) != nil {
+                    continue
+                }
                 // 「第NN集」两级布局（存量）或 epNN 导出中间态（切片未清时残留）
                 guard fm.fileExists(atPath: item.appendingPathComponent("playlist.m3u8").path)
                       || playableSingleFile(item, fileManager: fm) != nil else { continue }
@@ -129,7 +140,9 @@ public enum SDLibrary {
                     continue
                 }
                 let seriesName = entry.lastPathComponent
-                // 剧名/SNN/ 两层季布局（2026-12-11 用户拍板）：季目录逐层进列表
+                // 剧名/SNN/ 两层季布局（2026-12-11 用户拍板）：季目录逐层进列表。
+                // review M6：季目录不能「非空即跳过根层」——混合存量（老「第NN集/」目录 +
+                // 新 SNN 目录共存）时两层都要收录。
                 let subs = (try? fm.contentsOfDirectory(at: entry, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
                 let seasonDirs = subs.filter {
                     ((try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false)
@@ -140,9 +153,8 @@ public enum SDLibrary {
                         let season = seasonNumber(fromDirName: seasonDir.lastPathComponent) ?? 0
                         appendEpisodes(in: seasonDir, seriesName: seriesName, season: season, fm: fm, into: &items)
                     }
-                    continue
                 }
-                // 单层剧目录（存量「第NN集/」或平铺 MP4）
+                // 根层剩余集（老「第NN集/」目录 + 平铺 MP4）——与季目录共存时也收录（M6）
                 appendEpisodes(in: entry, seriesName: seriesName, season: nil, fm: fm, into: &items)
             } else if ["mp4", "m4v", "mov"].contains(entry.pathExtension.lowercased()) {
                 items.append(makeSingleFile(entry))
@@ -164,8 +176,10 @@ public enum SDLibrary {
         for ep in kept {
             let isDir = (try? ep.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
             if !isDir {
-                // epNN.mp4 平铺终态（2026-12-11 用户拍板）：条目就是 MP4 本身，无集目录
-                items.append(makeSingleFile(ep, series: seriesName, season: season,
+                // epNN.mp4 平铺终态（2026-12-11 用户拍板）：条目就是 MP4 本身，无集目录。
+                // sort 从文件名自解析：文件名里的 _sNNepNN 已含季号语义。
+                items.append(makeSingleFile(ep, series: seriesName,
+                                            season: season,
                                             sort: SDDownloadEngine.episodeSort(fromFolderName: ep.lastPathComponent)))
                 continue
             }

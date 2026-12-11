@@ -174,8 +174,10 @@ public final class SDDownloadEngine: @unchecked Sendable {
                 let stem = Self.sanitizeTitle(seriesName) ?? "download"
                 // 季目录独立一层：第一季/第三季直接落到同一剧名下（2026-12-11 用户拍板）
                 parentDir = root.appendingPathComponent("\(stem)/\(seasonTag)", isDirectory: true)
-                folderBase = "\(stem)_s\(season)ep\(sort)"
-                mp4Base = "\(stem)_s\(season)ep\(sort)"
+                // sNN 两位零填充（S%02d 同源）：episodeSort 的 s\d+ep 口径按任意位数字解析，
+                // s2ep10 与 s02ep10 等价；文件名统一零填充避免「同一集两种名字」
+                folderBase = "\(stem)_\(seasonTag.lowercased())ep\(sort)"
+                mp4Base = folderBase
             } else {
                 parentDir = root
                 folderBase = task.title
@@ -186,12 +188,19 @@ public final class SDDownloadEngine: @unchecked Sendable {
                 let siblings = (try? FileManager.default.contentsOfDirectory(
                     at: parentDir, includingPropertiesForKeys: nil)) ?? []
                 for sibling in siblings
-                where Self.episodeSort(fromFolderName: sibling.lastPathComponent) == sort {
+                // review M4：只删「视频产物」——HLS 目录（含 playlist.m3u8）或视频单文件。
+                // 不过滤的话 notes_s02ep10.txt 这种尾巴碰巧像 epNN 的普通文件也会被删。
+                where Self.episodeSort(fromFolderName: sibling.lastPathComponent) == sort
+                      && (FileManager.default.fileExists(
+                            atPath: sibling.appendingPathComponent("playlist.m3u8").path)
+                          || ["mp4", "m4v", "mov"].contains(sibling.pathExtension.lowercased())) {
                     try? FileManager.default.removeItem(at: sibling)
                 }
             }
             let folder = parentDir.appendingPathComponent(Self.uniqueFolderName(base: folderBase, in: parentDir),
                                                           isDirectory: true)
+            // H1（review 2026-12-11）：改名重构时误删了这行，切片 moveItem 到不存在的目录必失败
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let ext = isTS ? "ts" : "m4s"
             for index in 0..<playlist.segments.count {
                 let source = tempDir.appendingPathComponent(Self.tempSegName(index))
@@ -255,6 +264,10 @@ public final class SDDownloadEngine: @unchecked Sendable {
     }
 
     /// 剧名里的季号：「第二季」「第2季」「Season 2」「S2」→ 2；无季号 → 1。
+    /// 从剧名解析季号：「S2 / Season 2 / 第2季 / 第二季 / 第十二季」。
+    /// 中文数字用确定性组合算法（十进制：X十Y = X*10+Y），不用字典遍历——
+    /// review M1（2026-12-11）：cnMap Dictionary 无序，「第十一季」含「一」「十」
+    /// 两次命中哪个全看字典序，同一剧名跨进程会落到不同季目录。
     public static func seasonNumber(fromSeriesName name: String?) -> Int {
         guard let name, !name.isEmpty else { return 1 }
         let patterns = [#"(?:^|\s)(?:S|Season\s*)(\d+)(?:$|\s)"#,
@@ -263,17 +276,34 @@ public final class SDDownloadEngine: @unchecked Sendable {
         for pattern in patterns {
             guard let range = name.range(of: pattern, options: .regularExpression) else { continue }
             let token = String(name[range])
-            if let digits = token.filter({ $0.isNumber }).isEmpty ? nil : token.filter({ $0.isNumber }),
-               let n = Int(digits), n > 0 {
-                return n
-            }
-            // 中文数字
-            let cnMap = ["一": 1, "二": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9, "十": 10]
-            for (cn, value) in cnMap where token.contains(cn) {
-                return value
-            }
+            let digits = token.filter { $0.isNumber }
+            if !digits.isEmpty, let n = Int(digits), n > 0 { return n }
+            // 中文数字（确定性组合，覆盖 1–99）
+            let cn = token.filter { "一二三四五六七八九十".contains($0) }
+            if let n = chineseNumber(cn), n > 0 { return n }
         }
         return 1
+    }
+
+    /// 中文数字 → 阿拉伯数字（一~九十九；「十」=10、「十四」=14、「二十」=20、「二十三」=23）。
+    /// 非法组合（空串 / 连续多个「十」）返回 nil。
+    private static func chineseNumber(_ text: some StringProtocol) -> Int? {
+        let map: [Character: Int] = ["一": 1, "二": 2, "三": 3, "四": 4, "五": 5,
+                                     "六": 6, "七": 7, "八": 8, "九": 9, "十": 10]
+        let chars = text.map { $0 }
+        guard !chars.isEmpty, chars.allSatisfy({ map[$0] != nil }) else { return nil }
+        // 「十」开头 = 10+尾数；无「十」且单字 = 直接映射；X十Y = X*10+Y
+        if let tenFirst = chars.first, tenFirst == "十" {
+            guard chars.count <= 2 else { return nil }
+            let tail = chars.dropFirst().compactMap { map[$0] }.first
+            return 10 + (tail ?? 0)
+        }
+        if chars.count == 1, let v = map[chars[0]] { return v }
+        guard let tenIdx = chars.firstIndex(of: "十"), tenIdx == chars.index(chars.startIndex, offsetBy: 1),
+              chars.count <= 3 else { return nil }
+        let tens = map[chars[chars.startIndex]] ?? 0
+        let ones = chars.count == 3 ? (map[chars[chars.index(chars.startIndex, offsetBy: 2)]] ?? 0) : 0
+        return tens * 10 + ones
     }
 
     /// 从目录/文件名解析集号：两种口径——

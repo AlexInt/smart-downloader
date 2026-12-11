@@ -136,10 +136,17 @@ final class DownloadService {
         lock.unlock()
         guard let episode else { return }
         if case .done = snapshot.state, let playlist = snapshot.outputURL {
+            // review M2（2026-12-11）：markDownloaded 必须记「还活着的路径」。
+            // HLS 目录在 MP4 导出成功后会被删（MP4-only 布局），存它的路径 →
+            // revealEpisode NSWorkspace.open 打开一个不存在的目录，静默扑空。
+            // 终态优先 MP4 单文件；无 MP4（导出失败等）才回退集目录。
             let folder = playlist.deletingLastPathComponent()
+            let mp4 = SDEpisodeIndex.playableSingleFile(folder, fileManager: .default)
+            let recordPath = (mp4 ?? folder).path
             SDDramaCache.markDownloaded(site: episode.site, dramaID: episode.dramaID,
-                                        episodeID: episode.episodeID, folder: folder.path)
-            print("MAC_DBG [Drama] done ep=\(episode.sort) id=\(episode.episodeID) folder=\(folder.path)")
+                                        episodeID: episode.episodeID, folder: recordPath)
+            print("MAC_DBG [Drama] done ep=\(episode.sort) id=\(episode.episodeID) "
+                  + "folder=\(recordPath)\(mp4 == nil ? "（HLS 目录，导出未成功）" : "")")
         }
         if case .failed(let message) = snapshot.state {
             print("MAC_DBG [Drama] FAIL ep=\(episode.sort) id=\(episode.episodeID) error=\(message)")
