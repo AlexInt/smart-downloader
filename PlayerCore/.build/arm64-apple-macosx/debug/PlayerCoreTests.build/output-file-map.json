@@ -22,5 +22,12 @@
     "swiftmodule": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests~partial.swiftmodule",
     "swift-dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests.swiftdeps",
     "diagnostics": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests.dia"
+  },
+  "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/SeekPolicyTests.swift": {
+    "dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/SeekPolicyTests.d",
+    "object": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/SeekPolicyTests.swift.o",
+    "swiftmodule": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/SeekPolicyTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/SeekPolicyTests.swiftdeps",
+    "diagnostics": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/SeekPolicyTests.dia"
   }
 }

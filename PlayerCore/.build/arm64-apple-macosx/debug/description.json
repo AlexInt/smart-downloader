@@ -48,6 +48,10 @@
         },
         {
           "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/SeekPolicy.swift"
+        },
+        {
+          "kind" : "file",
           "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/swift-version--58304C5D6DBC2206.txt"
         },
         {
@@ -63,7 +67,8 @@
         "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlaybackRatePolicy.swift.o",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerGesturePolicy.swift.o",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerPreferences.swift.o",
-        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerTouchTuning.swift.o"
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerTouchTuning.swift.o",
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/SeekPolicy.swift.o"
       ],
       "otherArguments" : [
         "-target",
@@ -138,6 +143,10 @@
         },
         {
           "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/SeekPolicy.swift.o"
+        },
+        {
+          "kind" : "file",
           "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules/PlayerCore.swiftmodule"
         }
       ],
@@ -147,7 +156,8 @@
         "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlaybackRatePolicy.swift",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerGesturePolicy.swift",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerPreferences.swift",
-        "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerTouchTuning.swift"
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerTouchTuning.swift",
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/SeekPolicy.swift"
       ],
       "tempsPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build",
       "wholeModuleOptimization" : false
@@ -266,6 +276,10 @@
         },
         {
           "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/SeekPolicyTests.swift"
+        },
+        {
+          "kind" : "file",
           "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/swift-version--58304C5D6DBC2206.txt"
         },
         {
@@ -283,7 +297,8 @@
       "objects" : [
         "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlaybackEndPolicyTests.swift.o",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlaybackRatePolicyTests.swift.o",
-        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests.swift.o"
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests.swift.o",
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/SeekPolicyTests.swift.o"
       ],
       "otherArguments" : [
         "-target",
@@ -349,6 +364,10 @@
         },
         {
           "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/SeekPolicyTests.swift.o"
+        },
+        {
+          "kind" : "file",
           "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules/PlayerCoreTests.swiftmodule"
         }
       ],
@@ -356,7 +375,8 @@
       "sources" : [
         "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlaybackEndPolicyTests.swift",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlaybackRatePolicyTests.swift",
-        "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlayerGesturePolicyTests.swift"
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlayerGesturePolicyTests.swift",
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/SeekPolicyTests.swift"
       ],
       "tempsPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build",
       "wholeModuleOptimization" : false
@@ -378,6 +398,7 @@
       "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerGesturePolicy.swift",
       "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerPreferences.swift",
       "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerTouchTuning.swift",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/SeekPolicy.swift",
       "-I",
       "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules",
       "-target",
@@ -500,6 +521,7 @@
       "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlaybackEndPolicyTests.swift",
       "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlaybackRatePolicyTests.swift",
       "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlayerGesturePolicyTests.swift",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/SeekPolicyTests.swift",
       "-I",
       "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules",
       "-target",
@@ -612,6 +634,10 @@
         {
           "kind" : "file",
           "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerTouchTuning.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/SeekPolicy.swift"
         }
       ],
       "outputFilePath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/sources"
@@ -659,6 +685,10 @@
         },
         {
           "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/SeekPolicy.swift.o"
+        },
+        {
+          "kind" : "file",
           "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.build/runner.swift.o"
         },
         {
@@ -672,6 +702,10 @@
         {
           "kind" : "file",
           "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests.swift.o"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/SeekPolicyTests.swift.o"
         }
       ],
       "outputFilePath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCorePackageTests.product/Objects.LinkFileList"
@@ -694,6 +728,10 @@
         {
           "kind" : "file",
           "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlayerGesturePolicyTests.swift"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/SeekPolicyTests.swift"
         }
       ],
       "outputFilePath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/sources"
