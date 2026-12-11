@@ -1,3 +1,4 @@
+import PlayerCore
 import Foundation
 
 /// App 启动落在哪个 tab 的持久化（Service）：只读写，不含判断。
