@@ -2,6 +2,13 @@
   "": {
     "swift-dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/primary.swiftdeps"
   },
+  "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/OrientationPolicyTests.swift": {
+    "dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/OrientationPolicyTests.d",
+    "object": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/OrientationPolicyTests.swift.o",
+    "swiftmodule": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/OrientationPolicyTests~partial.swiftmodule",
+    "swift-dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/OrientationPolicyTests.swiftdeps",
+    "diagnostics": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/OrientationPolicyTests.dia"
+  },
   "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlaybackEndPolicyTests.swift": {
     "dependencies": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlaybackEndPolicyTests.d",
     "object": "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlaybackEndPolicyTests.swift.o",

@@ -28,6 +28,10 @@
       "inputs" : [
         {
           "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/OrientationPolicy.swift"
+        },
+        {
+          "kind" : "file",
           "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlaybackEndPolicy.swift"
         },
         {
@@ -63,6 +67,7 @@
       "moduleName" : "PlayerCore",
       "moduleOutputPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules/PlayerCore.swiftmodule",
       "objects" : [
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/OrientationPolicy.swift.o",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlaybackEndPolicy.swift.o",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlaybackRatePolicy.swift.o",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlayerGesturePolicy.swift.o",
@@ -123,6 +128,10 @@
       "outputs" : [
         {
           "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/OrientationPolicy.swift.o"
+        },
+        {
+          "kind" : "file",
           "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlaybackEndPolicy.swift.o"
         },
         {
@@ -152,6 +161,7 @@
       ],
       "prepareForIndexing" : false,
       "sources" : [
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/OrientationPolicy.swift",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlaybackEndPolicy.swift",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlaybackRatePolicy.swift",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerGesturePolicy.swift",
@@ -264,6 +274,10 @@
       "inputs" : [
         {
           "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/OrientationPolicyTests.swift"
+        },
+        {
+          "kind" : "file",
           "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlaybackEndPolicyTests.swift"
         },
         {
@@ -295,6 +309,7 @@
       "moduleName" : "PlayerCoreTests",
       "moduleOutputPath" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/Modules/PlayerCoreTests.swiftmodule",
       "objects" : [
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/OrientationPolicyTests.swift.o",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlaybackEndPolicyTests.swift.o",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlaybackRatePolicyTests.swift.o",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlayerGesturePolicyTests.swift.o",
@@ -352,6 +367,10 @@
       "outputs" : [
         {
           "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/OrientationPolicyTests.swift.o"
+        },
+        {
+          "kind" : "file",
           "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlaybackEndPolicyTests.swift.o"
         },
         {
@@ -373,6 +392,7 @@
       ],
       "prepareForIndexing" : false,
       "sources" : [
+        "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/OrientationPolicyTests.swift",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlaybackEndPolicyTests.swift",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlaybackRatePolicyTests.swift",
         "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlayerGesturePolicyTests.swift",
@@ -393,6 +413,7 @@
       "-package-name",
       "playercore",
       "-c",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/OrientationPolicy.swift",
       "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlaybackEndPolicy.swift",
       "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlaybackRatePolicy.swift",
       "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlayerGesturePolicy.swift",
@@ -518,6 +539,7 @@
       "-package-name",
       "playercore",
       "-c",
+      "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/OrientationPolicyTests.swift",
       "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlaybackEndPolicyTests.swift",
       "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlaybackRatePolicyTests.swift",
       "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/PlayerGesturePolicyTests.swift",
@@ -617,6 +639,10 @@
         },
         {
           "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/OrientationPolicy.swift"
+        },
+        {
+          "kind" : "file",
           "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Sources/PlayerCore/PlaybackEndPolicy.swift"
         },
         {
@@ -665,6 +691,10 @@
         },
         {
           "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/OrientationPolicy.swift.o"
+        },
+        {
+          "kind" : "file",
           "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/PlaybackEndPolicy.swift.o"
         },
         {
@@ -693,6 +723,10 @@
         },
         {
           "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/OrientationPolicyTests.swift.o"
+        },
+        {
+          "kind" : "file",
           "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCoreTests.build/PlaybackEndPolicyTests.swift.o"
         },
         {
@@ -716,6 +750,10 @@
         {
           "kind" : "virtual",
           "name" : "<sources-file-list>"
+        },
+        {
+          "kind" : "file",
+          "name" : "/Users/firefish/workspace/smart-downloader/PlayerCore/Tests/PlayerCoreTests/OrientationPolicyTests.swift"
         },
         {
           "kind" : "file",
