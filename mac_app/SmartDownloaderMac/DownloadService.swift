@@ -149,7 +149,10 @@ final class DownloadService {
         }
     }
 
-    /// 后台把本地 HLS 导出为单文件 MP4；失败仅记日志，保留 HLS 产物与成功态。
+    /// 后台把本地 HLS 导出为单文件 MP4；成功后删除 HLS 切片目录，只留 MP4
+    /// （2026-12-11 用户拍板：Mac App 无内置播放器，TS 切片是纯占位垃圾，
+    /// 与 CLI 行为对齐——产物就是单文件 MP4）。
+    /// 失败仅记日志，保留 HLS 产物与成功态。
     /// episode = 剧集选集任务：导出完成不再回发全局 done（否则顶栏会再钉一次「下载完成」）。
     private func exportMP4(playlist: URL?, title: String, current: Int, total: Int, episode: Bool = false) {
         guard let playlist else { return }
@@ -157,6 +160,14 @@ final class DownloadService {
             do {
                 let mp4 = try SDMP4Exporter.export(playlist: playlist, preferredName: title)
                 print("MAC_DBG [Download] MP4 导出完成 \(mp4.path)")
+                // 导出成功 → 删除 HLS 目录（playlist.m3u8 + 切片），只留 MP4。
+                let hlsDir = playlist.deletingLastPathComponent()
+                do {
+                    try FileManager.default.removeItem(at: hlsDir)
+                    print("MAC_DBG [Download] HLS 切片已清理 \(hlsDir.path)")
+                } catch {
+                    print("MAC_DBG [Download] HLS 清理失败（保留切片）: \(error.localizedDescription)")
+                }
                 if !episode {
                     self.publish(["state": "done", "current": current, "total": total,
                                   "message": "", "output": mp4.path], finished: true)
