@@ -26,8 +26,10 @@ private enum DramaDark {
     static let cardStrong = Color.white.opacity(0.12)
     static let border = Color.white.opacity(0.13)
     static let danger = Color(red: 1.0, green: 0.36, blue: 0.34)
-    static let pageTop = Color(red: 0.06, green: 0.06, blue: 0.08)
-    static let pageBottom = Color(red: 0.02, green: 0.02, blue: 0.03)
+    /// 站点主底色 #111111（main 上的 bg-[#111111]，蒙层也用这个色而不是纯黑）
+    static let base = Color(red: 17.0 / 255, green: 17.0 / 255, blue: 17.0 / 255)
+    static let pageTop = base
+    static let pageBottom = base
 }
 
 struct DramaDetailView: View {
@@ -79,29 +81,37 @@ struct DramaDetailView: View {
 
     // MARK: - 背景（封面模糊铺满整页）
 
-    /// 封面放大 + 中强度模糊 + 只在底部压暗：整页背景要是「看得见封面的模糊图」，
-    /// 不是一块黑。之前 46pt 模糊 + 两层蒙层（0.55 + 渐变到 0.92）把图压没了
-    /// （用户 2026-12-11 反馈「背景图都看不见了」）。
+    /// 封面模糊铺满整页 —— 参数直接照抄站点 CSS（2026-12-11 从页面 computed style 读出来的）：
+    ///   底图 `<img class="h-full w-full scale-110 object-cover blur-[8px]">`
+    ///   覆盖层① `bg-gradient-to-r from-[#111111] via-[#111111cc] to-[#11111199]`（左→右：不透明 → 80% → 60%）
+    ///   覆盖层② `absolute inset-x-0 bottom-0 h-[20rem] bg-gradient-to-t from-[#111111] to-transparent`
+    /// 之前自己拍脑袋用 46/24/34pt 模糊 + 竖向压暗，所以怎么调都跟网页版不像。
     private var backdrop: some View {
         ZStack {
             if let cover = viewModel.coverURL, let image = NSImage(contentsOf: cover) {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFill()
-                    .scaleEffect(1.18)                 // 放大一点，模糊后四边不留软边
-                    .blur(radius: 24, opaque: true)
-                    .overlay(Color.black.opacity(0.45)) // 整体压黑 45%（30% 实测还偏亮，2026-12-11 用户反馈）
+                    .scaleEffect(1.10)                     // CSS scale-110
+                    .blur(radius: 10, opaque: true)        // CSS blur-[8px]
             } else {
-                LinearGradient(colors: [DramaDark.pageTop, DramaDark.pageBottom],
-                               startPoint: .top, endPoint: .bottom)
+                DramaDark.base
             }
-            // 底部再叠一层渐变：整体 30% 之外，下半页需要更暗才压得住文字。
+
+            // 覆盖层①：左→右，文字区直接压成底色，右侧留 40% 封面
             LinearGradient(stops: [
-                .init(color: Color.black.opacity(0.10), location: 0.0),
-                .init(color: Color.black.opacity(0.28), location: 0.45),
-                .init(color: Color.black.opacity(0.52), location: 0.78),
-                .init(color: Color.black.opacity(0.72), location: 1.0)
-            ], startPoint: .top, endPoint: .bottom)
+                .init(color: DramaDark.base, location: 0.0),                  // #111111
+                .init(color: DramaDark.base.opacity(0.80), location: 0.55),    // #111111cc
+                .init(color: DramaDark.base.opacity(0.60), location: 1.0)     // #11111199
+            ], startPoint: .leading, endPoint: .trailing)
+
+            // 覆盖层②：底部 200pt 渐回底色（CSS h-[20rem]）
+            VStack(spacing: 0) {
+                Spacer(minLength: 0)
+                LinearGradient(colors: [DramaDark.base.opacity(0), DramaDark.base],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 200)
+            }
         }
         .clipped()
         .allowsHitTesting(false)
