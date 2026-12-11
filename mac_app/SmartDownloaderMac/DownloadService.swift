@@ -98,20 +98,30 @@ final class DownloadService {
     }
 
     private func handle(id: String, snapshot: SDTaskSnapshot) {
+        // 先于 handleEpisode 取判定（终态会把 episodeTasks[id] 移除）
+        lock.lock()
+        let isEpisodeTask = episodeTasks[id] != nil
+        lock.unlock()
         handleEpisode(id: id, snapshot: snapshot)
         switch snapshot.state {
         case .downloading:
+            // 剧集下载的状态走 onEpisodeStatus（剧集页状态环），不进浏览器顶栏的全局管道——
+            // 否则只下载一集，回到网页顶栏会一直钉着「下载中/下载完成」（2026-12-11 用户实报）
+            guard !isEpisodeTask else { return }
             publish(["state": "downloading", "current": snapshot.current, "total": snapshot.total,
                      "message": "", "output": lastOutput], finished: false)
         case .done:
             let playlist = snapshot.outputURL?.path ?? ""
             lastOutput = playlist
-            publish(["state": "done", "current": snapshot.current, "total": snapshot.total,
-                     "message": "", "output": playlist], finished: true)
+            if !isEpisodeTask {
+                publish(["state": "done", "current": snapshot.current, "total": snapshot.total,
+                         "message": "", "output": playlist], finished: true)
+            }
             lock.lock(); let title = titles[id] ?? "download"; lock.unlock()
             exportMP4(playlist: snapshot.outputURL, title: title,
-                      current: snapshot.current, total: snapshot.total)
+                      current: snapshot.current, total: snapshot.total, episode: isEpisodeTask)
         case .failed(let message):
+            guard !isEpisodeTask else { return }
             publish(["state": "error", "current": 0, "total": 0,
                      "message": message, "output": ""], finished: true)
         default:
@@ -140,14 +150,17 @@ final class DownloadService {
     }
 
     /// 后台把本地 HLS 导出为单文件 MP4；失败仅记日志，保留 HLS 产物与成功态。
-    private func exportMP4(playlist: URL?, title: String, current: Int, total: Int) {
+    /// episode = 剧集选集任务：导出完成不再回发全局 done（否则顶栏会再钉一次「下载完成」）。
+    private func exportMP4(playlist: URL?, title: String, current: Int, total: Int, episode: Bool = false) {
         guard let playlist else { return }
         DispatchQueue.global(qos: .utility).async {
             do {
                 let mp4 = try SDMP4Exporter.export(playlist: playlist, preferredName: title)
                 print("MAC_DBG [Download] MP4 导出完成 \(mp4.path)")
-                self.publish(["state": "done", "current": current, "total": total,
-                              "message": "", "output": mp4.path], finished: true)
+                if !episode {
+                    self.publish(["state": "done", "current": current, "total": total,
+                                  "message": "", "output": mp4.path], finished: true)
+                }
             } catch {
                 print("MAC_DBG [Download] MP4 导出失败（HLS 仍可用）: \(error.localizedDescription)")
             }

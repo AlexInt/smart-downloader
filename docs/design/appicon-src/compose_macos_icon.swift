@@ -20,7 +20,7 @@ import UniformTypeIdentifiers
 // 图层按 scale=2 导出，故绘制尺寸用设计稿原值即等比缩回 1×。
 //
 // 用法：swift compose_macos_icon.swift <outDir>
-//   outDir 下生成 AppIcon.appiconset/{icon_*.png, Contents.json}
+//   outDir 下生成 AppIcon.appiconset/{icon_512x512@2x.png, Contents.json}（Single Size 格式）
 
 let outDir = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : ".")
 let here = URL(fileURLWithPath: CommandLine.arguments[0]).deletingLastPathComponent()
@@ -83,6 +83,11 @@ guard let masterImage = master.makeImage() else {
 }
 
 // MARK: - 输出各尺寸
+//
+// Xcode 26 actool 实测（2026-12-11）：mac 图标只认「Single Size」声明 = 512x512 @2x 一槽
+// （实际像素 1024²）；老式 16→512 多尺寸表里的 256/512/1024 会被静默丢弃
+// （unassigned children），1024x1024@1x 槽位不存在。icns 只装 16/128 兼容小图，
+// 大 rendition 进 Assets.car——这就是现代 macOS App 图标的正常产物形态。
 
 let iconDir = outDir.appendingPathComponent("AppIcon.appiconset", isDirectory: true)
 try? FileManager.default.createDirectory(at: iconDir, withIntermediateDirectories: true)
@@ -96,17 +101,7 @@ struct Entry {
 }
 
 let entries: [Entry] = [
-    .init(name: "icon_16x16.png", pixels: 16, idiom: "mac", size: "16x16", scale: "1x"),
-    .init(name: "icon_16x16@2x.png", pixels: 32, idiom: "mac", size: "16x16", scale: "2x"),
-    .init(name: "icon_32x32.png", pixels: 32, idiom: "mac", size: "32x32", scale: "1x"),
-    .init(name: "icon_32x32@2x.png", pixels: 64, idiom: "mac", size: "32x32", scale: "2x"),
-    .init(name: "icon_128x128.png", pixels: 128, idiom: "mac", size: "128x128", scale: "1x"),
-    .init(name: "icon_128x128@2x.png", pixels: 256, idiom: "mac", size: "128x128", scale: "2x"),
-    .init(name: "icon_256x256.png", pixels: 256, idiom: "mac", size: "256x256", scale: "1x"),
-    .init(name: "icon_256x256@2x.png", pixels: 512, idiom: "mac", size: "256x256", scale: "2x"),
-    .init(name: "icon_512x512.png", pixels: 512, idiom: "mac", size: "512x512", scale: "1x"),
-    .init(name: "icon_512x512@2x.png", pixels: 1024, idiom: "mac", size: "512x512", scale: "2x"),
-    .init(name: "icon_1024x1024.png", pixels: 1024, idiom: "mac", size: "1024x1024", scale: "1x")
+    .init(name: "icon_512x512@2x.png", pixels: 1024, idiom: "mac", size: "512x512", scale: "2x")
 ]
 
 for entry in entries {
