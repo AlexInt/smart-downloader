@@ -169,7 +169,8 @@ final class DramaPlayerViewModel: ObservableObject {
     }
     /// 倍速档位（2026-11-15 用户拍板移除 3.0×，现五档）：2.0 / 1.5 / 1.25 / 1.0 / 0.75
     /// 降序，与全屏抽屉和竖屏弹层同一份列表——两处不要各写一套
-    static let rateOptions: [Double] = [2.0, 1.5, 1.25, 1.0, 0.75]
+    /// 倍速档位单一事实源在 PlayerCore（全屏抽屉/竖屏弹层/VM 共用）
+    static let rateOptions: [Double] = PlaybackRatePolicy.rateOptions
     /// 倍速数字文案（不带「倍速」二字）：2.0 / 1.5 / 1.25 / 1.0 / 0.75。
     /// 做法是先按两位小数格式化再去掉末位的 0——旧实现用
     /// `replacingOccurrences(of: "0$")`（那是正则写法，字符串替换匹配不到字面量 "0$"），
@@ -778,7 +779,7 @@ final class DramaPlayerViewModel: ObservableObject {
     /// 切换常驻倍速（倍速抽屉点选）。正在播则立即生效；暂停中只记账，
     /// 恢复播放时由 applyRate 下发（AVPlayer 在 rate=0 时设 rate 会直接开播，不能盲设）。
     func setPlaybackRate(_ rate: Double) {
-        guard Self.rateOptions.contains(rate) else {
+        guard PlaybackRatePolicy.isValidRate(rate) else {
             print("PLAYER_DBG [Playback] setRate SKIP reason=notInOptions rate=\(rate)")
             return
         }
