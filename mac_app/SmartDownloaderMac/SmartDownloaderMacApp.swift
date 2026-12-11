@@ -36,7 +36,7 @@ struct SmartDownloaderMacApp: App {
             .paperModal(item: $dramaTarget) { box in
                 DramaDetailView(target: box.target, downloads: downloads,
                                 onClose: { dramaTarget = nil })
-                    .frame(width: 860, height: 620)
+                    .frame(width: 960, height: 600)
             }
             .onAppear {
                 SDDramaDatabase.ensureMigrated(dbURL: SDDramaDatabase.dbURL())

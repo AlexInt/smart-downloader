@@ -75,53 +75,36 @@ struct DramaDetailView: View {
     }
 
     private var content: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                if let error = viewModel.errorMessage {
-                    errorBlock(error)
-                }
-                if let drama = viewModel.drama {
-                    infoSection(drama)
-                    episodeSection(drama)
-                } else if !viewModel.isLoading {
-                    VStack(spacing: 8) {
-                        Text("没有本地缓存")
-                            .font(PaperFont.cn(13))
-                            .foregroundStyle(PaperColor.paperFaint)
-                        Text("请检查网址后点击右上角刷新")
-                            .font(PaperFont.cn(11))
-                            .foregroundStyle(PaperColor.paperFaint)
-                    }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, 60)
-                }
+        // 左右布局（2026-12-11 用户拍板 m00528）：左侧信息栏（海报/剧名/简介/标签），
+        // 右侧选集区。窄窗时自动回落为上下（流式布局，不写死坐标）。
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 20) {
+                infoColumn
+                    .frame(width: 260)
+                Rectangle().fill(PaperColor.paperHairline).frame(width: 0.5)
+                episodeColumn
+                Spacer(minLength: 0)
             }
-            .padding(22)
+            VStack(alignment: .leading, spacing: 16) {
+                infoColumn
+                episodeColumn
+            }
         }
+        .padding(22)
     }
 
-    private func errorBlock(_ message: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("读取失败")
-                .font(PaperFont.cn(12, .semibold))
-                .foregroundStyle(PaperColor.paperCinnabar)
-            Text(message)
-                .font(PaperFont.cn(11))
-                .foregroundStyle(PaperColor.paperInkSub)
-                .textSelection(.enabled)
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(PaperColor.paperField.opacity(0.7)))
-    }
-
-    private func infoSection(_ drama: SDCachedDrama) -> some View {
-        HStack(alignment: .top, spacing: 16) {
-            cover(drama.cover)
-            VStack(alignment: .leading, spacing: 8) {
+    /// 左侧信息栏（海报 + 剧名 + 状态 + 标签 + 简介）
+    private var infoColumn: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let error = viewModel.errorMessage {
+                errorBlock(error)
+            }
+            if let drama = viewModel.drama {
+                cover(drama.cover)
                 Text(drama.name ?? "未命名剧集")
-                    .font(PaperFont.serif(20))
+                    .font(PaperFont.serif(18))
                     .foregroundStyle(PaperColor.paperInk)
+                    .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
                     if let status = drama.updateStatus, !status.isEmpty {
                         Text(status)
@@ -140,14 +123,48 @@ struct DramaDetailView: View {
                 }
                 if let intro = drama.intro, !intro.isEmpty {
                     Text(intro)
-                        .font(PaperFont.cn(12))
+                        .font(PaperFont.cn(11))
                         .foregroundStyle(PaperColor.paperInkSub)
-                        .lineSpacing(5)
-                        .lineLimit(6)
+                        .lineSpacing(4)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Spacer(minLength: 0)
+            } else if !viewModel.isLoading {
+                VStack(spacing: 8) {
+                    Text("没有本地缓存")
+                        .font(PaperFont.cn(13))
+                        .foregroundStyle(PaperColor.paperFaint)
+                    Text("请检查网址后点击右上角刷新")
+                        .font(PaperFont.cn(11))
+                        .foregroundStyle(PaperColor.paperFaint)
+                }
+                .padding(.top, 40)
             }
         }
+    }
+
+    /// 右侧选集区
+    private var episodeColumn: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let drama = viewModel.drama {
+                episodeSection(drama)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func errorBlock(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("读取失败")
+                .font(PaperFont.cn(12, .semibold))
+                .foregroundStyle(PaperColor.paperCinnabar)
+            Text(message)
+                .font(PaperFont.cn(11))
+                .foregroundStyle(PaperColor.paperInkSub)
+                .textSelection(.enabled)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(PaperColor.paperField.opacity(0.7)))
     }
 
     private func cover(_ raw: String?) -> some View {
@@ -167,22 +184,25 @@ struct DramaDetailView: View {
     }
 
     private func episodeSection(_ drama: SDCachedDrama) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("选集")
-                .font(PaperFont.cn(14, .semibold))
-                .foregroundStyle(PaperColor.paperInk)
-            if drama.episodes.isEmpty {
-                Text("暂无可下载剧集")
-                    .font(PaperFont.cn(12))
-                    .foregroundStyle(PaperColor.paperFaint)
-            } else {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 8)], spacing: 8) {
-                    ForEach(drama.episodes, id: \.id) { episode in
-                        episodeCell(episode)
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("选集")
+                    .font(PaperFont.cn(14, .semibold))
+                    .foregroundStyle(PaperColor.paperInk)
+                if drama.episodes.isEmpty {
+                    Text("暂无可下载剧集")
+                        .font(PaperFont.cn(12))
+                        .foregroundStyle(PaperColor.paperFaint)
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 58), spacing: 8)], spacing: 8) {
+                        ForEach(drama.episodes, id: \.id) { episode in
+                            episodeCell(episode)
+                        }
                     }
+                    statusLine(drama)
                 }
-                statusLine(drama)
             }
+            .padding(.bottom, 8)
         }
     }
 
