@@ -154,18 +154,16 @@ struct DownloadsPanel: View {
         .padding(.horizontal, 22)
         .padding(.leading, indent ? 14 : 0)
         .frame(height: 30)
-        .contentShape(Rectangle())
-        .onTapGesture { reveal(item) }
     }
 
     /// 打开所在文件夹（Finder 窗口显示该集目录）。
-    /// 不用 activateFileViewerSelecting：选中 .m3u8 会被系统的默认播放器
-    /// （Apple Music 等）接管的关联拉起播放器（2026-12-11 用户实报），
-    /// 只开目录本身，不碰 m3u8。
+    /// 只选目录本身，绝不指向 playlist.m3u8——.m3u8 在用户机器上被
+    /// 多个播放器/浏览器（Quark/IINA 等）绑定，指向文件会拉起播放器
+    /// （2026-12-11 用户两次实报 Music 被拉起）。
     private func reveal(_ item: SDLibraryItem) {
-        let dir = item.kind == .hlsFolder ? item.url : item.url.deletingLastPathComponent()
-        NSWorkspace.shared.open(dir)
-        print("MAC_DBG [Library] open dir \(dir.path)")
+        let dir = item.kind == .hlsFolder ? item.url.deletingLastPathComponent() : item.url.deletingLastPathComponent()
+        NSWorkspace.shared.activateFileViewerSelecting([dir])
+        print("MAC_DBG [Library] select dir \(dir.path)")
     }
 
     private func refresh() {
