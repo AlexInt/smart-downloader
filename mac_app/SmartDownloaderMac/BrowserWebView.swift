@@ -228,7 +228,13 @@ struct BrowserWebView: NSViewRepresentable {
             guard webView.url?.scheme != "file" else { return }
             if let js = Bundle.main.url(forResource: "sniffer", withExtension: "js"),
                let source = try? String(contentsOf: js, encoding: .utf8) {
-                webView.evaluateJavaScript(source)
+                webView.evaluateJavaScript(source) { result, err in
+                    if let err {
+                        print("MAC_DBG [Sniffer] 注入失败: \(err.localizedDescription)")
+                    } else {
+                        print("MAC_DBG [Sniffer] 注入完成 \(webView.url?.path.prefix(60) ?? "?")")
+                    }
+                }
             }
         }
 
@@ -303,6 +309,7 @@ struct BrowserWebView: NSViewRepresentable {
                 let title = args.dropFirst().first as? String ?? ""
                 resolve(id, value: ["ok": downloads.start(url: url, title: title)])
             case "get_status":
+                print("MAC_DBG [Bridge] get_status 轮询 current=\(downloads.status()["state"] ?? "-")")
                 resolve(id, value: downloads.status())
             case "cancel_download":
                 downloads.cancelActive()
@@ -332,6 +339,7 @@ struct BrowserWebView: NSViewRepresentable {
             let state = status["state"] as? String ?? "idle"
             let current = status["current"] as? Int ?? 0
             let total = status["total"] as? Int ?? 0
+            print("MAC_DBG [Status] →顶栏 state=\(state) cur=\(current)/\(total) ep=\(status["episodeSort"] ?? "-")")
             // 剧集任务带 episodeSort（2026-12-11 三处状态不一致修复）：顶栏与浮层
             // 同源（同一份 current），剧集任务也进全局管道，顶栏显示集号。
             let episodeSort = status["episodeSort"] as? Int
@@ -354,7 +362,10 @@ struct BrowserWebView: NSViewRepresentable {
                 parent?.statusText = ""
             }
             let json = Self.json(status)
-            web?.evaluateJavaScript("window.__sdSetStatus(\(json));")
+            print("MAC_DBG [Status] →JS __sdSetStatus(\(json.prefix(120))) web=\(web != nil)")
+            web?.evaluateJavaScript("window.__sdSetStatus(\(json));") { _, err in
+                if let err { print("MAC_DBG [Status] JS 注入失败: \(err)") }
+            }
         }
 
         /// 终态 3s 后自动清顶栏（2026-12-11 用户实报「下载完成」钉死）：
@@ -363,14 +374,19 @@ struct BrowserWebView: NSViewRepresentable {
         private func scheduleStatusClear() {
             statusClearWork?.cancel()
             let work = DispatchWorkItem { [weak self] in
+                print("MAC_DBG [Status] 顶栏 3s 到期清空（此前=\(self?.parent?.statusText.prefix(20) ?? "?")）")
                 self?.parent?.statusText = ""
             }
             statusClearWork = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
+            print("MAC_DBG [Status] 终态顶栏 3s 后自动清空已排程")
         }
 
         private func resolve(_ id: String, value: Any) {
-            web?.evaluateJavaScript("window.__sdResolve(\(id), \(Self.json(value)));")
+            print("MAC_DBG [Bridge] resolve id=\(id) value=\(String(describing: value).prefix(100))")
+            web?.evaluateJavaScript("window.__sdResolve(\(id), \(Self.json(value)));") { _, err in
+                if let err { print("MAC_DBG [Bridge] resolve 注入失败 id=\(id): \(err.localizedDescription)") }
+            }
         }
 
         private static func json(_ value: Any) -> String {

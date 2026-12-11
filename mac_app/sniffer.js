@@ -201,6 +201,7 @@
   var dlBtn = makeBtn();
 
   function setBtn(text, bg, color, disabled) {
+    if (window.__sdDbg) console.log('[SNIFFER] setBtn:', text);
     dlBtn.textContent = text;
     dlBtn.disabled = !!disabled;
     if (nativeShell) {
@@ -291,37 +292,40 @@
   }
 
   // ---- 轮询下载状态 ----
+  // 主通道：window.__sdStatus（原生每次状态变化经 __sdSetStatus 推送，同步变量）。
+  // 2026-12-11 用户实报「浮层一直开始下载...」：原轮询走 pywebview.api.get_status()
+  // 桥调用——桥 Promise 任何一环断掉（页面导航重注入/桥重建）按钮就永远卡死。
+  // 现在轮询读推送变量（无桥依赖），桥 get_status 只做兜底（每 2s 一次）。
   var lastState = 'idle';
+  var lastBridgePoll = 0;
+  function applyState(st) {
+    if (!st) return;
+    if (window.__sdDbg && st.state !== lastState) console.log('[SNIFFER] poll state:', lastState, '→', st.state);
+    if (st.state === 'downloading') {
+      var pct = st.total ? Math.round(st.current / st.total * 100) : 0;
+      setBtn('下载中 ' + st.current + '/' + st.total + ' (' + pct + '%)', '#0a84ff', '#fff', true);
+      showCancel();
+    } else if (st.state === 'waiting' || st.state === 'parsing') {
+      setBtn(st.state === 'waiting' ? '排队中...' : '解析中...', '#5e5ce6', '#fff', true);
+      showCancel();
+    } else if (st.state === 'done' || st.state === 'error') {
+      // 终态浮层回「下载视频」（完成详情在原生顶栏）；错误给重试入口
+      hideAux();
+      if (st.state === 'error' && lastKnownURL) showRetry();
+      if (st.state !== lastState) updateButton();
+    } else if (st.state === 'idle' && st.state !== lastState) {
+      updateButton();
+    }
+    lastState = st.state;
+  }
   setInterval(function () {
-    if (!window.pywebview || !pywebview.api) return;
-    pywebview.api.get_status().then(function (st) {
-      if (!st) return;
-      if (st.state === 'downloading') {
-        var pct = st.total ? Math.round(st.current / st.total * 100) : 0;
-        setBtn('下载中 ' + st.current + '/' + st.total + ' (' + pct + '%)', '#0a84ff', '#fff', true);
-        showCancel();
-      } else if (st.state === 'waiting' || st.state === 'parsing') {
-        // Bug B 修复（2026-12-11）：排队/解析期原来停在「开始下载...」不动，
-        // 现在原生管道会发 waiting/parsing——按钮显示排队中，可取消。
-        setBtn(st.state === 'waiting' ? '排队中...' : '解析中...', '#5e5ce6', '#fff', true);
-        showCancel();
-      } else if (st.state === 'done' || st.state === 'error') {
-        // 三处状态一致（2026-12-11）：终态后浮层回「下载视频」，不保留数字。
-        hideAux();
-        updateButton();
-      } else if (st.state !== lastState) {
-        if (st.state === 'done') {
-          // 原生顶栏已经显示「下载完成」；不再弹 JS alert（与 iOS 一致，用户要求无弹窗）
-          hideAux();
-          updateButton();
-        } else if (st.state === 'error') {
-          // 错误详情显示在原生顶栏；浮层给「重试」入口（B4）
-          hideAux();
-          setBtn('下载视频', '#30d158', '#fff', false);
-          if (lastKnownURL) showRetry();
-        }
-      }
-      lastState = st.state;
-    });
+    // 主通道：原生推送的 __sdStatus
+    if (window.__sdStatus) applyState(window.__sdStatus);
+    // 兜底：每 2s 走一次桥（推送链因页面重注入断掉时仍能追上状态）
+    var now = Date.now();
+    if (now - lastBridgePoll > 2000 && window.pywebview && pywebview.api) {
+      lastBridgePoll = now;
+      pywebview.api.get_status().then(applyState).catch(function () {});
+    }
   }, 500);
 })();

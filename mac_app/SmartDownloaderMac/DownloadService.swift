@@ -231,7 +231,9 @@ final class DownloadService {
     private func publish(_ next: [String: Any], finished: Bool) {
         lock.lock()
         current = next
+        let hasSink = onStatus != nil
         lock.unlock()
+        print("MAC_DBG [Download] publish state=\(next["state"] ?? "-") cur=\(next["current"] ?? "-")/\(next["total"] ?? "-") ep=\(next["episodeSort"] ?? "-") sink=\(hasSink)")
         DispatchQueue.main.async { self.onStatus?(next) }
     }
 
