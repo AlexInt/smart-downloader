@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import SwiftDownloadCore
 
@@ -133,6 +134,15 @@ struct DownloadsPanel: View {
                     .foregroundStyle(PaperColor.paperFaint)
             }
             Button {
+                reveal(item)
+            } label: {
+                Text("打开")
+                    .font(PaperFont.cn(10))
+                    .foregroundStyle(PaperColor.paperCinnabar)
+            }
+            .buttonStyle(.plain)
+            .help("在 Finder 中显示")
+            Button {
                 pendingDelete = item
             } label: {
                 Text("删除")
@@ -144,6 +154,24 @@ struct DownloadsPanel: View {
         .padding(.horizontal, 22)
         .padding(.leading, indent ? 14 : 0)
         .frame(height: 30)
+        .contentShape(Rectangle())
+        .onTapGesture { reveal(item) }
+    }
+
+    /// 在 Finder 中显示：HLS 目录显示 playlist.m3u8（强调产物本体），单文件显示文件本身。
+    private func reveal(_ item: SDLibraryItem) {
+        let target = item.kind == .hlsFolder
+            ? item.url.appendingPathComponent("playlist.m3u8")
+            : item.url
+        let fm = FileManager.default
+        let exists = fm.fileExists(atPath: target.path)
+        if exists {
+            NSWorkspace.shared.activateFileViewerSelecting([target])
+            print("MAC_DBG [Library] reveal \(target.path)")
+        } else {
+            NSWorkspace.shared.open(item.url)
+            print("MAC_DBG [Library] reveal(fallback open dir) \(item.url.path)")
+        }
     }
 
     private func refresh() {
