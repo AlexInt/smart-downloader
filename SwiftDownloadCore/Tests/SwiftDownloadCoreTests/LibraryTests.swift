@@ -113,4 +113,21 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(SDDownloadEngine.seasonNumber(fromSeriesName: "无季号的剧"), 1)
         XCTAssertEqual(SDDownloadEngine.seasonNumber(fromSeriesName: nil), 1)
     }
+
+    func testSeasonTwoLevelLayout() throws {
+        // 剧名/S02/剧名_s02ep10.mp4 两层季布局
+        try makeFlatMP4("剧F/S02/剧F_s02ep10.mp4")
+        try makeFlatMP4("剧F/S02/剧F_s02ep11.mp4")
+        try makeFlatMP4("剧F/S01/剧F_s01ep01.mp4")
+        let items = SDLibrary.scan(root: root)
+        let s2 = items.filter { $0.seriesName == "剧F" && $0.seasonNumber == 2 }
+        let s1 = items.filter { $0.seriesName == "剧F" && $0.seasonNumber == 1 }
+        XCTAssertEqual(s2.count, 2, "S02 两集")
+        XCTAssertEqual(s1.count, 1, "S01 一集")
+        XCTAssertEqual(s2.compactMap(\.episodeSort).sorted(), [10, 11])
+        // 顶层散装（无季层）seasonNumber 应为 nil
+        try makeFlatMP4("散装剧/ep3.mp4")
+        let loose = SDLibrary.scan(root: root).first { $0.seriesName == "散装剧" }
+        XCTAssertEqual(loose?.seasonNumber, nil, "单层剧目录无季号")
+    }
 }

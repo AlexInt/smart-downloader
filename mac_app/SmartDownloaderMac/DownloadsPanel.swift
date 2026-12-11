@@ -58,10 +58,23 @@ struct DownloadsPanel: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(seriesNames, id: \.self) { series in
-                            seriesHeader(series)
-                            if expandedSeries.contains(series) {
-                                ForEach(items.filter { $0.seriesName == series }) { item in
-                                    row(item, indent: true)
+                            let seasons = seasonNumbers(of: series)
+                            if seasons.isEmpty {
+                                seriesHeader(series, season: nil)
+                                if expandedSeries.contains(series) {
+                                    ForEach(items.filter { $0.seriesName == series }) { item in
+                                        row(item, indent: true)
+                                    }
+                                }
+                            } else {
+                                seriesHeader(series, season: nil)
+                                if expandedSeries.contains(series) {
+                                    ForEach(seasons, id: \.self) { season in
+                                        seasonHeader(series, season: season)
+                                        ForEach(items.filter { $0.seriesName == series && $0.seasonNumber == season }) { item in
+                                            row(item, indent: true)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -94,11 +107,17 @@ struct DownloadsPanel: View {
         return names.sorted()
     }
 
+    /// 该剧出现过的季号（无季层的条目返回空）
+    private func seasonNumbers(of series: String) -> [Int] {
+        let seasons = Set(items.filter { $0.seriesName == series }.compactMap(\.seasonNumber))
+        return seasons.sorted()
+    }
+
     private var standalone: [SDLibraryItem] {
         items.filter { $0.seriesName == nil }
     }
 
-    private func seriesHeader(_ series: String) -> some View {
+    private func seriesHeader(_ series: String, season: Int?) -> some View {
         let eps = items.filter { $0.seriesName == series }
         let expanded = expandedSeries.contains(series)
         return HStack(spacing: 6) {
@@ -119,6 +138,23 @@ struct DownloadsPanel: View {
         .onTapGesture {
             if expanded { expandedSeries.remove(series) } else { expandedSeries.insert(series) }
         }
+    }
+
+    /// 季小节标题（剧名已展开时显示：「S02 · 3 集」）
+    private func seasonHeader(_ series: String, season: Int) -> some View {
+        let eps = items.filter { $0.seriesName == series && $0.seasonNumber == season }
+        return HStack(spacing: 6) {
+            Text(String(format: "S%02d", season))
+                .font(PaperFont.cn(11))
+                .foregroundStyle(PaperColor.paperFaint)
+            Text("\(eps.count) 集")
+                .font(PaperFont.cn(10))
+                .foregroundStyle(PaperColor.paperFaint)
+            Spacer()
+        }
+        .padding(.horizontal, 22)
+        .padding(.leading, 14)
+        .frame(height: 26)
     }
 
     private func row(_ item: SDLibraryItem, indent: Bool) -> some View {
