@@ -63,3 +63,15 @@ files: [mac_app/SmartDownloaderMac/DramaDetailView.swift, mac_app/SmartDownloade
   剧集页关闭时 +1，`MacProfileView` 监听后重读。
 - 排查发现：用户把设置页「打开 Web 剧集页」开成 **ON**，所以浏览页点剧集会留在网页、根本不进原生页。
   这是设置语义不是 bug——要进原生剧集页得关掉该开关（或从「我的/下载」点条目进）。
+
+## 续做（同日第三轮：布局返工）
+
+- **症状**：用户看到剧集页只剩「简介 + 剧集选择」，顶栏/海报/剧名/按钮全不见。
+- **取证**（不截图，只打 GeometryReader 日志）：root 高 1349 而容器 728；content global y=-224.5；
+  hero global y=-218.5。结论是两层：① ScrollView ideal 高度 = 内容高度，不钉死会把窗口撑高；
+  ② 顶栏放在 ScrollView 外的 VStack + ZStack 里，滚动内容被排到视口上方 ~250pt。
+- **修法**（标准组合）：`GeometryReader { page in ScrollView { … }
+  .safeAreaInset(edge: .top) { header }.frame(width: page.size.width, height: page.size.height) }`。
+  复测：页 1012×728 @ (168,32)、内容 y=86、海报 y=96。
+- 教训：SwiftUI 里「固定页头 + 滚动内容」不要手拼 VStack+ZStack，用 `safeAreaInset`；
+  任何内含 ScrollView 的页面，页根都要 GeometryReader 钉尺寸，否则窗口会跟着内容长。

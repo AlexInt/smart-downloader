@@ -35,6 +35,12 @@ C2（站点接口）、C3（原生剧集详情页）已完成；Mac 真机整条
 Mac App 侧连续修复并用户验证：MP4 导出后先移出 HLS 目录再清理（此前 MP4 被自删）、下载完成路径回写、顶栏/浮层/选集格三处状态同源、剧集播放页浮层下载带剧集上下文落 `剧名/S02/剧名_s02epNN.mp4`。
 Mac 新功能：magpie 式侧边栏（可收起、下载/我的/设置页、我的页设置入口）、剧集页左右布局 + 收藏、浏览页剧集链接路由策略（整页导航 + SPA pushState 双入口）、调试日志镜像 `~/Library/Application Support/SmartDownloader/mac-dbg.log`。
 
+**2026-12-11 剧集页布局返工（根因是 SwiftUI 骨架，不是设计）**：第一版把顶栏放进 ScrollView 外的
+VStack + ZStack，实测页内容被排到视口上方 250pt（`content global y=-224`），而 ScrollView 的 ideal 高度
+= 内容高度，不钉尺寸时还把窗口撑到 1349（屏幕 949），顶栏与海报整块顶出可视区——用户看到的「只剩简介和选集」
+就是这个。改成 `GeometryReader(page) { ScrollView { … }.safeAreaInset(edge:.top){顶栏}.frame(page.size) }`
+后实测：页 1012×728 / 内容 y=86 / 海报 y=96，全部回到正确位置。**改这页前先看这段**，别把顶栏移回 VStack。
+
 **2026-12-11 Mac 剧集页重做（按站点网页版观感）**：深色底 + 品红 CTA，封面同时做整页模糊背景与左侧海报；
 页面从浮窗改成**导航页**（侧边栏留在左侧，返回即回原页；用 overlay 保住浏览页 WKWebView 不重载）；
 顶栏保留 返回/刷新/收藏/下载全部 图标与选集格的下载动作，按钮行是一键下载/播放/分享链接。
