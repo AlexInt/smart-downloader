@@ -223,20 +223,48 @@ struct BrowserWebView: NSViewRepresentable {
 
         /// 把「本剧已下载集号表」注入给 sniffer.js（主文档加载 + SPA 软导航都调）。
         /// URL 匹配不可靠（每次直链都不同），按「剧名+当前 ep 号」判定。
+        /// 「已下载 ✓」判定（2026-12-11 用户拍板「不能检测 url 吗」+ SQLite 实证）：
+        /// URL 驱动（browserURL 通道每次上报都调）+ **磁盘是唯一事实**。
+        /// SQLite 的 downloaded 标记不可靠（浮层下载管道不写 markDownloaded、
+        /// 旧布局迁移后 folder 指向已删目录——实测 drama 3935 sort=9 downloaded=0
+        /// 但 ep09.mp4 好好躺在盘上）。改为：缓存拿剧名 → 剥季尾巴 → 扫
+        /// tx/<剧名>/S*/ 下真实存在的 epNN.mp4 集号。
         func injectDownloadedSorts(_ webView: WKWebView) {
             var downloadedSorts: [Int] = []
             if let target = SDDramaTarget.parse(webView.url?.absoluteString ?? "") {
-                let db = SDDramaCache.load(site: target.site, dramaID: target.dramaID)
-                downloadedSorts = db?.episodes.filter { ep in
-                    ep.downloaded && ep.folder.map { FileManager.default.fileExists(atPath: $0) } == true
-                }.map(\.sort) ?? []
-                print("MAC_DBG [Sniffer] 已下载集注入 sorts=\(downloadedSorts) drama=\(target.dramaID)")
+                let name = SDDramaCache.load(site: target.site, dramaID: target.dramaID)?.name
+                downloadedSorts = Self.downloadedSortsFromDisk(seriesName: name)
+                print("MAC_DBG [Sniffer] 已下载集注入 sorts=\(downloadedSorts) drama=\(target.dramaID) name=\(name ?? "-")")
             }
             // 注入 + 派发事件：sniffer.js 监听后立刻重算按钮态（否则软导航后
             // 变量更新了但没人重调 updateButton，「已下载✓」不刷新）
             webView.evaluateJavaScript(
                 "window.__sdDownloadedSorts = \(downloadedSorts);"
                 + "document.dispatchEvent(new Event('sd-downloaded-sorts'));")
+        }
+
+        /// 磁盘扫描：tx/<剧名>/SNN/剧名_sNNepNN.mp4 → 存在的集号列表。
+        /// 剧名季尾巴剥离与 Engine 落盘同规（seriesDisplayName + seasonNumber）。
+        static func downloadedSortsFromDisk(seriesName: String?) -> [Int] {
+            guard let name = seriesName?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !name.isEmpty,
+                  let display = SDDownloadEngine.seriesDisplayName(name),
+                  let stem = SDDownloadEngine.sanitizeTitle(display) else { return [] }
+            let root = SDDownloadEngine.downloadsDir()
+            let fm = FileManager.default
+            let seasonDirs = (try? fm.contentsOfDirectory(
+                at: root.appendingPathComponent(stem, isDirectory: true),
+                includingPropertiesForKeys: nil)) ?? []
+            var sorts: Set<Int> = []
+            for dir in seasonDirs where dir.lastPathComponent.range(of: #"^S\d+$"#, options: .regularExpression) != nil {
+                let files = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+                for file in files where file.pathExtension.lowercased() == "mp4" {
+                    if let sort = SDDownloadEngine.episodeSort(fromFolderName: file.lastPathComponent) {
+                        sorts.insert(sort)
+                    }
+                }
+            }
+            return sorts.sorted()
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
