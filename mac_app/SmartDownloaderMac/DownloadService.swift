@@ -198,29 +198,47 @@ final class DownloadService {
                 // 只换扩展名；title 兜底（散装嗅探任务没有 seriesName）。
                 let base = playlist.deletingLastPathComponent().lastPathComponent
                 let mp4 = try SDMP4Exporter.export(playlist: playlist, preferredName: base.isEmpty ? title : base)
-                print("MAC_DBG [Download] MP4 导出完成 \(mp4.path)")
-                // 导出成功 → 删除 HLS 目录（playlist.m3u8 + 切片），只留 MP4。
+                // 【关键】MP4Exporter 把 MP4 写在 HLS 目录**里面**（与切片同目录），
+                // 必须先把 MP4 移到 HLS 目录外，否则下面删 HLS 目录会把 MP4 一起删掉
+                // ——2026-12-11 用户实报「下载完成之后一直找不到 MP4」的真凶：
+                //    每个下载成功的 MP4 都在导出后 2 秒内被自己删除。
                 let hlsDir = playlist.deletingLastPathComponent()
+                let parent = hlsDir.deletingLastPathComponent()
+                let finalMP4: URL
+                let sameDir = mp4.deletingLastPathComponent().standardizedFileURL
+                    == hlsDir.standardizedFileURL
+                if sameDir {
+                    let dest = parent.appendingPathComponent(mp4.lastPathComponent)
+                    if FileManager.default.fileExists(atPath: dest.path) {
+                        try FileManager.default.removeItem(at: dest)
+                    }
+                    try FileManager.default.moveItem(at: mp4, to: dest)
+                    finalMP4 = dest
+                    print("MAC_DBG [Download] MP4 移出 HLS 目录 → \(dest.path)")
+                } else {
+                    finalMP4 = mp4
+                }
                 do {
                     try FileManager.default.removeItem(at: hlsDir)
                     print("MAC_DBG [Download] HLS 切片已清理 \(hlsDir.path)")
                 } catch {
                     print("MAC_DBG [Download] HLS 清理失败（保留切片）: \(error.localizedDescription)")
                 }
+                print("MAC_DBG [Download] 最终产物 \(finalMP4.path)")
                 if let episode {
                     // 最终路径回写：缓存/VM 里的 folder 从 HLS 目录改指 MP4 文件
                     SDDramaCache.markDownloaded(site: episode.site, dramaID: episode.dramaID,
-                                                episodeID: episode.episodeID, folder: mp4.path)
-                    print("MAC_DBG [Drama] export done ep=\(episode.sort) folder 回写=\(mp4.path)")
+                                                episodeID: episode.episodeID, folder: finalMP4.path)
+                    print("MAC_DBG [Drama] export done ep=\(episode.sort) folder 回写=\(finalMP4.path)")
                     DispatchQueue.main.async {
                         self.onEpisodeStatus?(EpisodeStatus(
                             episode: episode,
                             snapshot: SDTaskSnapshot(state: .done(output: ""), current: current,
-                                                     total: total, outputURL: mp4)))
+                                                     total: total, outputURL: finalMP4)))
                     }
                 } else {
                     self.publish(["state": "done", "current": current, "total": total,
-                                  "message": "", "output": mp4.path], finished: true)
+                                  "message": "", "output": finalMP4.path], finished: true)
                 }
             } catch {
                 print("MAC_DBG [Download] MP4 导出失败（HLS 仍可用）: \(error.localizedDescription)")
