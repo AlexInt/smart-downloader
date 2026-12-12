@@ -35,15 +35,11 @@ private enum DramaDark {
 struct DramaDetailView: View {
     @StateObject private var viewModel: DramaDetailViewModel
     var onClose: () -> Void = {}
-    /// 「播放」按钮：Mac 没有原生播放器，交给浏览页打开这一集的网页版播放
-    var onPlayInWeb: (URL) -> Void = { _ in }
 
     init(target: SDDramaTarget,
          downloads: DownloadService,
-         onPlayInWeb: @escaping (URL) -> Void = { _ in },
          onClose: @escaping () -> Void = {}) {
         _viewModel = StateObject(wrappedValue: DramaDetailViewModel(target: target, downloads: downloads))
-        self.onPlayInWeb = onPlayInWeb
         self.onClose = onClose
     }
 
@@ -171,25 +167,6 @@ struct DramaDetailView: View {
             .buttonStyle(.plain)
             .help(viewModel.isFavorite ? "取消收藏" : "收藏")
 
-            // 下载全部
-            Button { viewModel.downloadAll() } label: {
-                Group {
-                    if viewModel.isFetchingLinks {
-                        ProgressView().controlSize(.small).tint(DramaDark.inkSub)
-                    } else {
-                        Image(systemName: "arrow.down.circle")
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(DramaDark.inkSub)
-                    }
-                }
-                .frame(width: 30, height: 30)
-                .background(Circle().fill(Color.white.opacity(0.08)))
-                .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .disabled(viewModel.drama == nil || viewModel.isFetchingLinks || viewModel.allPlayableDownloaded)
-            .opacity(viewModel.drama == nil || viewModel.allPlayableDownloaded ? 0.4 : 1)
-            .help("下载全部可播放的集")
         }
         .padding(.horizontal, 22)
         .frame(height: 54)
@@ -272,24 +249,27 @@ struct DramaDetailView: View {
         }
     }
 
-    /// 按钮行：一键下载（实心）/ 播放 / 分享链接（收藏在顶栏，不在这里重复一个）
+    /// 按钮行：只留唯一的主动作「下载全剧」（收藏在顶栏，不在这里重复）。
+    /// 2026-12-12 用户要求删掉没用的按钮：顶栏「下载全部」与此处主按钮重复、
+    /// 「播放」在 Mac 上只是绕回浏览页、「分享」实际只复制链接。
     private var actionRow: some View {
         HStack(spacing: 12) {
             Button { viewModel.downloadAll() } label: {
-                HStack(spacing: 6) {
+                HStack(spacing: 7) {
                     if viewModel.isFetchingLinks {
                         ProgressView().controlSize(.small).tint(.white)
                     } else {
-                        Image(systemName: "plus")
-                            .font(.system(size: 11, weight: .bold))
+                        // 下载语义的图标（原来是个「+」，看着像"添加"而不是"下载全部"）
+                        Image(systemName: "arrow.down.to.line")
+                            .font(.system(size: 12, weight: .bold))
                     }
-                    Text(videoHint)
+                    Text(downloadAllTitle)
                         .font(.system(size: 13, weight: .semibold))
                 }
                 .foregroundStyle(.white)
-                .padding(.horizontal, 18)
-                .frame(height: 34)
-                .background(RoundedRectangle(cornerRadius: 8).fill(DramaDark.accent))
+                .padding(.horizontal, 20)
+                .frame(height: 36)
+                .background(RoundedRectangle(cornerRadius: 9).fill(DramaDark.accent))
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -297,43 +277,15 @@ struct DramaDetailView: View {
             .opacity(viewModel.drama == nil || viewModel.allPlayableDownloaded ? 0.45 : 1)
             .help("把还没下载的可播集全部入队")
 
-            Button { playInWeb() } label: {
-                Image(systemName: "play.fill")
-                    .font(.system(size: 12, weight: .bold))
-                    .foregroundStyle(DramaDark.ink)
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(Color.white.opacity(0.10)))
-                    .overlay(Circle().stroke(Color.white.opacity(0.22), lineWidth: 0.8))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .help("在浏览页打开本剧网页版")
-
-            Button { viewModel.copyPageLink() } label: {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(DramaDark.inkSub)
-                    .frame(width: 34, height: 34)
-                    .background(Circle().fill(Color.white.opacity(0.08)))
-                    .contentShape(Circle())
-            }
-            .buttonStyle(.plain)
-            .help("复制剧集链接")
-
             Spacer(minLength: 0)
         }
     }
 
-    /// 主按钮文案：有活干就说「一键下载」，全下完就说「已全部下载」
-    private var videoHint: String {
-        if viewModel.drama == nil { return "一键下载" }
-        return viewModel.allPlayableDownloaded ? "已全部下载" : "一键下载"
-    }
-
-    private func playInWeb() {
-        guard let url = viewModel.dramaPageURL else { return }
-        print("MAC_DBG [Drama] playInWeb \(url.absoluteString)")
-        onPlayInWeb(url)
+    /// 主按钮文案：站点的同类 CTA 是「一键追剧」，但这里真实的动作是把整剧下载到本地，
+    /// 所以写「下载全剧」（原「一键下载」与图标语义重复，且"一键"是站点用语）。
+    private var downloadAllTitle: String {
+        if viewModel.drama == nil { return "下载全剧" }
+        return viewModel.allPlayableDownloaded ? "已全部下载" : "下载全剧"
     }
 
     // MARK: - 基本信息

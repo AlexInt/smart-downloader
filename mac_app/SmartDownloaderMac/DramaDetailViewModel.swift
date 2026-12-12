@@ -123,12 +123,6 @@ final class DramaDetailViewModel: ObservableObject {
 
     // MARK: - 分享 / 轻提示
 
-    func copyPageLink() {
-        guard let url = dramaPageURL else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(url.absoluteString, forType: .string)
-        showToast("链接已复制")
-    }
 
     private func showToast(_ text: String) {
         toastText = text

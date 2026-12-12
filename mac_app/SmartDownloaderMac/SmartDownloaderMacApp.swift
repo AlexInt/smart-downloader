@@ -48,13 +48,6 @@ struct SmartDownloaderMacApp: App {
                         if let box = dramaTarget {
                             DramaDetailView(target: box.target,
                                             downloads: downloads,
-                                            onPlayInWeb: { url in
-                                                // 「播放」：Mac 无原生播放器 → 回浏览页打开网页版
-                                                print("MAC_DBG [Drama] 跳到浏览页 \(url.absoluteString)")
-                                                command = BrowserCommand(kind: .go(url.absoluteString))
-                                                dramaTarget = nil
-                                                sidebarSelection = .browse
-                                            },
                                             onClose: {
                                                 dramaTarget = nil
                                                 dataRevision += 1
