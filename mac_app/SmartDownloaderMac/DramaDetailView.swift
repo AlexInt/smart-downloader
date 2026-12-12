@@ -88,7 +88,25 @@ struct DramaDetailView: View {
             } message: { episode in
                 Text("会同时删除本集已下载到本地的文件，删除后需要重新下载。")
             }
-            .onAppear { viewModel.load() }
+            .onAppear {
+                viewModel.load()
+                #if DEBUG
+                // 调试：验证「猜你喜欢」点卡的完整链路（模拟器/无人值守时点不了 UI）。
+                // 等收割完成 → 取第一张卡 → 走与卡片按钮完全相同的代码路径。
+                let args = ProcessInfo.processInfo.arguments
+                if args.contains("-relatedTapFirst") {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 12) { [weak viewModel] in
+                        guard let viewModel, let first = viewModel.related.first,
+                              let target = viewModel.relatedTarget(for: first) else {
+                            print("MAC_DBG [Related] -relatedTapFirst 无推荐可点")
+                            return
+                        }
+                        print("MAC_DBG [Related] -relatedTapFirst 卡面 id=\(first.videoID ?? -1) title=\(first.title ?? "nil") → target id=\(target.dramaID)")
+                        onOpenDrama(target)
+                    }
+                }
+                #endif
+            }
         }
     }
 

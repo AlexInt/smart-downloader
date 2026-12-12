@@ -186,11 +186,57 @@ public final class SDDramaSession {
         return ""
     }
 
+    /// 只查剧名（推荐卡配对用）：`playlet/play` 一部一次，不发 DB 写、不要求有剧集。
+    ///
+    /// 为什么需要它：网页版「猜你喜欢」的卡片文字/海报与卡片 href **可能不是同一部剧**
+    /// （2026-12-12 实证：卡面「姨见钟情」的 href 指向 4665「神豪外挂」；用户实报
+    /// 「点进去是另外一个剧集」）。本站接口按剧号返回的剧名是权威的，所以配对口径改为
+    /// 「接口剧名 ↔ 卡片文字」，剧号取接口那一个——iOS 的 bindRecCovers 就是这个算法。
+    /// - Returns: [href 里的剧号: 接口剧名]（查不到的 id 不出现）
+    public func fetchNames(playletIDs: [String], concurrency: Int = 3) -> [String: String] {
+        guard let constants = try? self.constants() else {
+            print("MAC_DBG [Related] names FAIL reason=noConstants")
+            return [:]
+        }
+        token = login(constants)
+        let ids = Array(Set(playletIDs.filter { Int($0) != nil })).sorted()
+        guard !ids.isEmpty else { return [:] }
+        var result: [String: String] = [:]
+        let lock = NSLock()
+        let semaphore = DispatchSemaphore(value: max(1, concurrency))
+        let group = DispatchGroup()
+        for id in ids {
+            semaphore.wait()
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                defer { semaphore.signal(); group.leave() }
+                do {
+                    let data = try self.fetchDramaData(constants, playletID: id)
+                    guard let drama = data["data"] as? [String: Any],
+                          let name = drama["drama_name"] as? String, !name.isEmpty else {
+                        print("MAC_DBG [Related] names id=\(id) → 无剧名")
+                        return
+                    }
+                    lock.lock(); result[id] = name; lock.unlock()
+                    print("MAC_DBG [Related] names id=\(id) name=\(name)")
+                } catch {
+                    print("MAC_DBG [Related] names id=\(id) FAIL \(error)")
+                }
+            }
+        }
+        _ = group.wait(timeout: .now() + 40)
+        return result
+    }
+
     private func fetchDramaData(_ constants: Constants) throws -> [String: Any] {
+        try fetchDramaData(constants, playletID: target.dramaID)
+    }
+
+    private func fetchDramaData(_ constants: Constants, playletID: String) throws -> [String: Any] {
         do {
             return try apiPost(target.site, "api/playlet/play", token,
-                               ["playlet_id": target.dramaID,
-                                "video_id": target.dramaID,
+                               ["playlet_id": playletID,
+                                "video_id": playletID,
                                 "episode_id": "0"], constants)
         } catch let error as SDDramaAPIError where error == .apiError("HTTP 0 errcode=-1 token expired") {
             defaults.removeObject(forKey: "SDDramaAPI.token.\(target.site)")
