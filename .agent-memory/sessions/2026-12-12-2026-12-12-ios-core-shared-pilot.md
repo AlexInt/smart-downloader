@@ -48,6 +48,18 @@ iOS 与 Mac 的公共逻辑长期各抄一份（数据层/接口/引擎/索引/�
   包引用要加 6 处（PBXBuildFile / Frameworks phase / packageProductDependencies / packageReferences /
   XCLocalSwiftPackageReference 段 / XCSwiftPackageProductDependency 段）。
 
+## 第二刀（同日）数据层：iOS DramaDatabase 变薄适配器
+
+- 先用脚本**逐表逐列比对**两侧 schema：7 张表建表列全一致，`dramaColumns`/`episodeColumns` 提升列也全一致
+  （核心 `DramaDatabase.swift` 顶部注释本来就写着「与 iOS schema v4 逐字一致」，现在有机器比对为证）。
+- 于是 iOS `DramaDatabase`（444 行）改成 229 行适配器：`open()` 走 `SDDramaDatabase.open()`，
+  保留原有 `bind/text/execWrite/fail/transaction` 形状（161 处调用点零改动），
+  只留 iOS 独有的「旧 UserDefaults → SQLite」搬迁。
+- 坑：第一次切多了，把 `LegacyRecord` / `legacyLikedPrefix` / `legacyMigratedKey` 一起删掉 → 编译报一串
+  `cannot find type 'LegacyRecord'`。搬迁块与这些声明是连在一起的，切文件要按「函数块」而不是按行号猜。
+- 运行时验证：把真实 Mac 库复制到 /tmp，用核心源码跑探针 → `user_version=4`、36 部剧/84 条推荐/215 集可读、
+  `SDDramaCache.load` 正常。iOS 构建通过（未真机运行）。
+
 ## 未完成 / 下一步
 
 - [ ] 在模拟器/真机实测一次「已下载列表 + 播放定位」是否与改动前一致（只验证了构建）。
