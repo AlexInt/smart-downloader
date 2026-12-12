@@ -8,6 +8,7 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-12-12 | [engine-shared](sessions/2026-12-12-engine-shared.md) | iOS 下载管线接入共享引擎 | done |
 | 2026-12-12 | [harvester-shared](sessions/2026-12-12-harvester-shared.md) | 封面收割脚本与推荐绑定进共享包 | done |
 | 2026-12-12 | [ios-api-shared](sessions/2026-12-12-ios-api-shared.md) | iOS 站点接口接入共享包 | done |
 | 2026-12-12 | [ios-cache-actions-migration](sessions/2026-12-12-ios-cache-actions-migration.md) | iOS 剧集缓存与行为数据接入共享包 | done |
