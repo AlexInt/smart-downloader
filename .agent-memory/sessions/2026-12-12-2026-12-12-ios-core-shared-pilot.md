@@ -80,6 +80,14 @@ iOS 与 Mac 的公共逻辑长期各抄一份（数据层/接口/引擎/索引/�
   下一步要么并进纸本设计模块，要么保留——不该塞进不依赖 SwiftUI 的核心包。
 - 验证：Mac / iOS 双端构建通过，核心 34 测试全过。
 
+## 第五刀（同日）收藏存储进核心
+
+- iOS `DramaFavorites`（74 行）改成 27 行适配器：`isFavorite/setFavorite/favoriteDramas` 全部委派给
+  核心 `SDDramaFavorites`，调用点零改动（实例方法形状保留）。
+- 顺带确认下一步的可行性：`DramaUpdateStore`（213 行）里 `states/recordSuccess/recordFailure/acknowledge/remove`
+  与核心 `SDDramaUpdate` 一一对应，可直接委派；只有 `candidates()`（收藏 JOIN 缓存）是 iOS 独有，需要留一层。
+- 验证：iOS 构建通过；核心 34 测试此前已过（本轮未改核心）。
+
 ## 未完成 / 下一步
 
 - [ ] 在模拟器/真机实测一次「已下载列表 + 播放定位」是否与改动前一致（只验证了构建）。
