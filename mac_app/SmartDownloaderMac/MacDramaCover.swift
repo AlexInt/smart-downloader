@@ -45,6 +45,31 @@ enum MacCoverCache {
         return url
     }
 
+    /// 当前封面缓存占用（张数 + 字节，设置页「清空缓存」显示用）
+    static func usage() -> (count: Int, bytes: Int64) {
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        var count = 0
+        var bytes: Int64 = 0
+        for file in files where file.pathExtension.lowercased() == "jpg" {
+            count += 1
+            bytes += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+        }
+        return (count, bytes)
+    }
+
+    /// 清空封面缓存（返回清前的张数/字节，用于提示）。
+    /// 只删 `covers/` 下的文件；DB 里 drama_related.cover 存的是路径，图片没了卡片会
+    /// 自动退回占位底图，下次进剧集页重收时再写回，不需要动库。
+    @discardableResult
+    static func clearAll() -> (count: Int, bytes: Int64) {
+        let before = usage()
+        let files = (try? FileManager.default.contentsOfDirectory(
+            at: dir, includingPropertiesForKeys: nil)) ?? []
+        for file in files { try? FileManager.default.removeItem(at: file) }
+        return before
+    }
+
     /// 写入（覆盖旧图：站点换图后一次收割就能纠正）
     @discardableResult
     static func store(_ data: Data, site: String, dramaID: String) -> URL? {
@@ -111,6 +136,12 @@ final class MacCoverHarvester: NSObject, WKNavigationDelegate {
     private static var active: [MacCoverHarvester] = []
     /// 同一次运行内已经收割过的 key，避免来回切页重复开 webview
     private static var harvestedKeys: Set<String> = []
+
+    /// 清缓存后要能重新收割（去重表是「本次运行已抓过」，不清就永远不再抓）
+    static func forgetHarvested() {
+        harvestedKeys.removeAll()
+        print("MAC_DBG [Cover] forgetHarvested（本次运行已抓记录已清，之后进页面会重新收割）")
+    }
 
     /// 收割入口：命中新鲜缓存直接回调，不发请求。
     /// - Parameter completion: 主线程回调，成功给本地文件 URL

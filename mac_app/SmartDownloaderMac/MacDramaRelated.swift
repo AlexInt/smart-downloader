@@ -28,6 +28,12 @@ enum MacRelatedHarvester {
     private static var active: [Core] = []
     /// 同一次运行内已收割过的 key（来回切页不重复开 webview）
     private static var harvestedKeys: Set<String> = []
+
+    /// 清缓存后允许重新收割（推荐卡海报也在 covers/ 里，被清掉就要能补回来）
+    static func forgetHarvested() {
+        harvestedKeys.removeAll()
+        print("MAC_DBG [Related] forgetHarvested")
+    }
     /// 推荐条数上限（卡片一屏 6 张够用，多了也没人横着划到底）
     static let maxCards = 10
 

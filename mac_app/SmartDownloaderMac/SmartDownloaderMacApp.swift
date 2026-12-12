@@ -128,6 +128,13 @@ struct SmartDownloaderMacApp: App {
     private func applyDebugLaunchArguments() {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
+        // -clearCacheNow：启动即执行一次「清空缓存」（设置页那个按钮无人值守时点不到，
+        // 用它验证清理链路：封面文件数应归零、日志有 [Cache] 两条）
+        if args.contains("-clearCacheNow") {
+            MacCacheCleaner.clear { report in
+                print("MAC_DBG [Debug] -clearCacheNow 完成 covers=\(report.coverCount) bytes=\(report.coverBytes)")
+            }
+        }
         // -browse <URL>：让浏览页直接打开某地址（验证「点剧集链接 → 推原生剧集页」这条真实入口）
         if let browseIndex = args.firstIndex(of: "-browse"), browseIndex + 1 < args.count {
             let url = args[browseIndex + 1]

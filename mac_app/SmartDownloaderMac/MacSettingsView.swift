@@ -32,6 +32,10 @@ struct MacSettingsView: View {
     @State private var showsLinkEditor = false
     /// 恢复默认会把外观/启动页/路由开关/保留期/快捷站点一起回默认值，先确认
     @State private var showsRestoreConfirm = false
+    /// 缓存：封面占用 + 清空确认 + 清完的提示（2026-12-12 用户要求加「清空缓存图片等资源」）
+    @State private var coverCacheSummary = ""
+    @State private var showsClearCacheConfirm = false
+    @State private var cacheClearedNote: String?
 
     private static let retentionOptions = [0, 7, 15, 30, 90]
 
@@ -108,6 +112,23 @@ struct MacSettingsView: View {
                         footnote("启动时自动清理超期且从未播放的已下载集；选「关闭」则保留全部。")
                     }
 
+                    group("缓存") {
+                        infoRow("剧集封面", value: coverCacheSummary)
+                        Button {
+                            showsClearCacheConfirm = true
+                        } label: {
+                            Text("清空缓存图片")
+                                .font(PaperFont.cn(12))
+                                .foregroundStyle(PaperColor.paperCinnabar)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 2)
+                        if let note = cacheClearedNote {
+                            footnote(note)
+                        }
+                        footnote("清理已缓存的剧集封面与网页缓存（图片、脚本等临时文件）；收藏、下载、登录状态都保留，图片会在下次打开剧集页时重新获取。")
+                    }
+
                     group("关于") {
                         infoRow("版本", value: versionString)
                         infoRow("下载目录", value: SDDownloadEngine.downloadsDir().path)
@@ -129,6 +150,12 @@ struct MacSettingsView: View {
         }
         .background(PaperColor.paper)
         .onAppear { refreshFromStores() }
+        .confirmationDialog("清空缓存图片？", isPresented: $showsClearCacheConfirm, titleVisibility: .visible) {
+            Button("清空缓存", role: .destructive) { performClearCache() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("会删除已缓存的剧集封面（\(coverCacheSummary)）和网页缓存。收藏、下载、登录状态不受影响，图片下次打开剧集页会重新获取。")
+        }
         .confirmationDialog("恢复默认设置？", isPresented: $showsRestoreConfirm, titleVisibility: .visible) {
             Button("恢复默认", role: .destructive) { performRestoreDefaults() }
             Button("取消", role: .cancel) {}
@@ -163,7 +190,9 @@ struct MacSettingsView: View {
         let store = MacQuickLinkStore()
         quickLinks = store.load()
         defaultLinkID = store.resolvedDefaultID(in: quickLinks)
-        print("MAC_DBG [Settings] onAppear retention=\(retentionDays) appearance=\(appearanceMode.rawValue) launch=\(launchTab.title) links=\(quickLinks.count)")
+        coverCacheSummary = MacCacheCleaner.coverSummary()
+        cacheClearedNote = nil
+        print("MAC_DBG [Settings] onAppear retention=\(retentionDays) appearance=\(appearanceMode.rawValue) launch=\(launchTab.title) links=\(quickLinks.count) coverCache=\(coverCacheSummary)")
     }
 
     // MARK: - 头部
@@ -598,6 +627,17 @@ struct MacSettingsView: View {
     /// 恢复出厂：设置页所有可见项一起回默认值（与 iOS restoreDefaults 同口径，
     /// 只重置一部分会让「恢复默认」名不副实）。默认：外观=跟随系统、启动=浏览、
     /// 剧集页=原生、保留期=15 天、快捷站点=内置列表。
+    /// 清空缓存：封面文件 + 网页缓存，清完刷新占用并给一行提示
+    private func performClearCache() {
+        print("MAC_DBG [Settings] 清空缓存 开始 cover=\(coverCacheSummary)")
+        MacCacheCleaner.clear { report in
+            coverCacheSummary = MacCacheCleaner.coverSummary()
+            let size = MacCacheCleaner.sizeText(report.coverBytes)
+            cacheClearedNote = "已清理 \(report.coverCount) 张封面（\(size)）与网页缓存。"
+            print("MAC_DBG [Settings] 清空缓存 完成 covers=\(report.coverCount) bytes=\(report.coverBytes) 现在=\(coverCacheSummary)")
+        }
+    }
+
     private func performRestoreDefaults() {
         let appearanceStore = MacAppearanceStore()
         appearanceStore.mode = .system
