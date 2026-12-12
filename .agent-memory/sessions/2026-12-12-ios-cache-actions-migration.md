@@ -12,6 +12,7 @@ files:
   - iOS/SmartDownloader/Drama/EpisodeActionsStore.swift
   - iOS/SmartDownloader/Drama/DramaDatabase.swift
   - iOS/smoke/build.sh
+  - iOS/smoke/datatest.swift
   - iOS/smoke/deduptest.swift
 ---
 
@@ -30,6 +31,8 @@ iOS 与 Mac 的剧集缓存 / 行为数据各抄一份 SQL，同一 bug 要修�
   iOS 模拟器 BUILD SUCCEEDED。
 - 模拟器灌夹具剧后「我的」四分类实测 `历史=1 收藏=1 追更=1 点赞=1`，无崩溃。
 - iOS 冒烟恢复：新增 `iOS/smoke/build.sh`（共享包先编成模块），`deduptest 12/12`、`coretest --library` PASS。
+- 新增 `datatest`（33 断言）覆盖写路径，并抓到一个真 bug：`saveDetail` upsert 排除了
+  `api_detail` / `detail_fetched_at`，先被 `saveInfo` 建行的剧详情整包永远写不进去（已修 + 补单测，41 测试全过）。
 - **未验**：详情/页面元数据的写入映射只有单测；播放中 `savePosition`、已下载列表与播放定位未做端到端。
 
 ## 关键决策与取舍
@@ -51,12 +54,17 @@ iOS 与 Mac 的剧集缓存 / 行为数据各抄一份 SQL，同一 bug 要修�
 - 模拟器 Device 数据丢失时 `simctl boot` 报 “cannot be located on disk”，直接 `simctl create` 一台新的；
   模拟器数据库在 `~/Library` 下，工作区沙箱里写会 `attempt to write a readonly database`。
 - XCTest 结果要看 `swift test --filter <Suite>`，`swift test` 汇总只报 swift-testing 的 0 tests。
+- 冒烟夹具目录不会自动创建：`SMARTDOWNLOADER_DIR` 指到不存在的目录时 SQLite 只报
+  「unable to open database file」，测试入口先 `createDirectory`。
+- 写路径冒烟的调用顺序要贴近真实：先 `saveInfo` 建行、再 `saveDetail`，才会走到 upsert 更新分支
+  （只测「新插入」会漏掉更新列遗漏）。
 
 ## 未完成 / 下一步
 
 - [ ] 播放中 `savePosition` 写入回归（点赞/收藏写入同理）。
-- [ ] 详情 `saveDetail` / 页面元数据 `savePageMeta` 在真实站点跑一次，确认字段映射（尤其 access/urge JSON）。
+- [x] 详情 `saveDetail` / 页面元数据 `savePageMeta` 的字段映射：datatest 用夹具 JSON 覆盖；真实站点仍建议跑一次。
 - [ ] 已下载列表 + 播放定位端到端（这轮最大未验面）。
+- [ ] 真实站点跑一次详情收割（确认 access/urge JSON 与站点实况一致）。
 - [ ] 下一步：`DramaAPI` 解析下沉、封面收割器合并。
 
 ## 可复用经验
