@@ -35,12 +35,16 @@ private enum DramaDark {
 struct DramaDetailView: View {
     @StateObject private var viewModel: DramaDetailViewModel
     var onClose: () -> Void = {}
+    /// 「猜你喜欢」点卡：同站点切到另一部剧（由 App 层换目标，本页不自己导航）
+    var onOpenDrama: (SDDramaTarget) -> Void = { _ in }
 
     init(target: SDDramaTarget,
          downloads: DownloadService,
-         onClose: @escaping () -> Void = {}) {
+         onClose: @escaping () -> Void = {},
+         onOpenDrama: @escaping (SDDramaTarget) -> Void = { _ in }) {
         _viewModel = StateObject(wrappedValue: DramaDetailViewModel(target: target, downloads: downloads))
         self.onClose = onClose
+        self.onOpenDrama = onOpenDrama
     }
 
     var body: some View {
@@ -56,6 +60,7 @@ struct DramaDetailView: View {
                         basicInfo(drama)
                         introBlock(drama)
                         episodeSection(drama)
+                        relatedSection
                     } else if viewModel.isLoading {
                         placeholderSkeleton
                     } else {
@@ -398,6 +403,104 @@ struct DramaDetailView: View {
                 statusLine(drama)
             }
         }
+    }
+
+    // MARK: - 猜你喜欢（站点网页版选集下方那一栏）
+
+    /// 数据链路：隐藏 WKWebView 收割网页版「猜你喜欢」→ `drama_related` 表 → ViewModel.related
+    /// （见 MacDramaRelated.swift）。空数据时整块不占位，不显示空标题。
+    private var relatedSection: some View {
+        Group {
+            if !viewModel.related.isEmpty {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("猜你喜欢")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(DramaDark.ink)
+                        Text("\(viewModel.related.count) 部")
+                            .font(.system(size: 11))
+                            .foregroundStyle(DramaDark.inkFaint)
+                        Spacer(minLength: 0)
+                    }
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 14) {
+                            ForEach(viewModel.related, id: \.videoID) { item in
+                                relatedCard(item)
+                            }
+                        }
+                        .padding(.bottom, 4)
+                    }
+                }
+                .padding(.top, 32)
+            }
+        }
+    }
+
+    /// 一张推荐卡：海报 3:4 + 剧名 + 播放量/连载状态。点进去换到那部剧的原生剧集页。
+    private func relatedCard(_ item: SDRecommendation) -> some View {
+        Button {
+            if let target = viewModel.relatedTarget(for: item) {
+                print("MAC_DBG [Related] tap id=\(item.videoID ?? -1) title=\(item.title ?? "nil")")
+                onOpenDrama(target)
+            }
+        } label: {
+            VStack(alignment: .leading, spacing: 7) {
+                relatedPoster(item)
+                Text(item.title?.isEmpty == false ? item.title! : "剧集 \(item.videoID ?? 0)")
+                    .font(.system(size: 12))
+                    .foregroundStyle(DramaDark.ink)
+                    .lineLimit(1)
+                HStack(spacing: 5) {
+                    if let play = item.playCountText, !play.isEmpty {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 8))
+                            .foregroundStyle(DramaDark.inkFaint)
+                        Text(play)
+                            .font(.system(size: 10))
+                            .foregroundStyle(DramaDark.inkFaint)
+                    }
+                    if let badge = item.serializeStatusText, !badge.isEmpty {
+                        Text(badge)
+                            .font(.system(size: 9))
+                            .foregroundStyle(DramaDark.inkSub)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(Capsule().fill(Color.white.opacity(0.10)))
+                    }
+                }
+                .frame(height: 13)
+            }
+            .frame(width: 116, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(item.title ?? "")
+    }
+
+    /// 推荐卡海报：库里的本地文件路径（收割时按 site#dramaID 哈希存的 JPEG）。
+    /// 文件过期被清掉时退回占位块，不露破图。
+    private func relatedPoster(_ item: SDRecommendation) -> some View {
+        Group {
+            if let path = item.cover, let image = NSImage(contentsOfFile: path) {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFill()
+            } else {
+                ZStack {
+                    LinearGradient(colors: [Color.white.opacity(0.14), Color.white.opacity(0.05)],
+                                   startPoint: .top, endPoint: .bottom)
+                    Image(systemName: "film")
+                        .font(.system(size: 17))
+                        .foregroundStyle(DramaDark.inkFaint)
+                }
+            }
+        }
+        .frame(width: 116, height: 155)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8)
+                .stroke(DramaDark.border, lineWidth: 0.8)
+        )
     }
 
     /// 选集格（深色版）：已下载 = 品红描边 + 勾；下载中 = 品红进度环；失败 = 红描边

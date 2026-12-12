@@ -23,6 +23,8 @@ final class DramaDetailViewModel: ObservableObject {
     @Published private(set) var toastText: String?
     /// 海报角标（接口 badge.text，如「新」）；没有就不显示
     @Published private(set) var badgeText: String?
+    /// 「猜你喜欢」（来自 drama_related 快照，由网页 DOM 收割写入）。
+    @Published private(set) var related: [SDRecommendation] = []
     /// 等待用户确认删除的那一集（非 nil 时页面弹确认框）。
     /// 2026-12-12 用户要求：删本地文件前必须先确认，不能一点就没。
     @Published var pendingDeletion: SDCachedEpisode?
@@ -175,6 +177,8 @@ final class DramaDetailViewModel: ObservableObject {
         errorMessage = nil
         // 封面与收藏不依赖接口，进页就并行拉（封面走收割，可能几秒后才有图）
         loadCover()
+        // 猜你喜欢：先给库里的快照（秒开），再后台收割网页版推荐区刷新
+        loadRelated()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             let favorite = SDDramaFavorites.isFavorite(site: self.target.site, dramaID: self.target.dramaID)
@@ -196,6 +200,35 @@ final class DramaDetailViewModel: ObservableObject {
                 self.publishError(message, hasCache: cached != nil, generation: generation)
             }
         }
+    }
+
+    // MARK: - 猜你喜欢
+
+    /// 读库里的推荐快照 + 触发一次网页收割。
+    /// 只收割一次/每次进页（harvester 内部对同一次运行去重），避免每次刷新都开隐藏 webview。
+    private func loadRelated() {
+        let site = target.site
+        let dramaID = target.dramaID
+        let generation = loadGeneration
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let cached = SDDramaCache.relatedDramas(site: site, dramaID: dramaID)
+            DispatchQueue.main.async {
+                guard let self, self.loadGeneration == generation else { return }
+                if !cached.isEmpty { self.related = cached }
+                print("MAC_DBG [Related] cache \(site)#\(dramaID) count=\(cached.count)")
+            }
+        }
+        MacRelatedHarvester.harvest(target: target) { [weak self] items in
+            guard let self else { return }
+            print("MAC_DBG [Related] harvest done count=\(items.count)")
+            if !items.isEmpty { self.related = items }
+        }
+    }
+
+    /// 推荐卡点进去要的剧集目标（同站点、第 1 集）
+    func relatedTarget(for item: SDRecommendation) -> SDDramaTarget? {
+        guard let id = item.videoID else { return nil }
+        return SDDramaTarget(site: target.site, dramaID: String(id), episodeNumber: 1)
     }
 
     // MARK: - 下载入口

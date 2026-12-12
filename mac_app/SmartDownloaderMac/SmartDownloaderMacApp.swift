@@ -17,6 +17,8 @@ struct SmartDownloaderMacApp: App {
     @State private var showDownloads = false
     @State private var downloads = DownloadService()
     @State private var dramaTarget: DramaTargetBox?
+    /// 剧集页返回栈：「猜你喜欢」点进去是**同页切剧**，返回键要能逐层退回上一部（对齐 iOS 的 push/pop）
+    @State private var dramaHistory: [DramaTargetBox] = []
     /// 侧边栏当前页（2026-12-11 用户拍板「像 magpie 一样增加侧边栏」）
     /// 初值 = 设置页「启动时打开」（MacLaunchTab，Service 存 UserDefaults）
     @State private var sidebarSelection: MacSidebarItem.Kind = MacLaunchTab.current.sidebarKind
@@ -49,10 +51,23 @@ struct SmartDownloaderMacApp: App {
                             DramaDetailView(target: box.target,
                                             downloads: downloads,
                                             onClose: {
-                                                dramaTarget = nil
+                                                if let previous = dramaHistory.popLast() {
+                                                    print("MAC_DBG [Drama] 返回上一部 id=\(previous.target.dramaID) 栈剩=\(dramaHistory.count)")
+                                                    dramaTarget = previous
+                                                } else {
+                                                    dramaTarget = nil
+                                                }
                                                 dataRevision += 1
+                                            },
+                                            onOpenDrama: { next in
+                                                // 猜你喜欢：同站点切到另一部剧（换 box → 换 id → 换 ViewModel）
+                                                print("MAC_DBG [Drama] open related id=\(next.dramaID) 栈深=\(dramaHistory.count + 1)")
+                                                dramaHistory.append(DramaTargetBox(target: box.target))
+                                                dramaTarget = DramaTargetBox(target: next)
                                             })
                                 .frame(width: geo.size.width, height: geo.size.height)
+                                // 换剧必须换身份：否则 StateObject 复用旧 ViewModel，页面停在上一部剧
+                                .id(box.id)
                                 .transition(.move(edge: .trailing))
                         }
                     }
@@ -65,6 +80,7 @@ struct SmartDownloaderMacApp: App {
                 if dramaTarget != nil {
                     print("MAC_DBG [Drama] 侧边栏切页 → 关闭剧集页")
                     dramaTarget = nil
+                    dramaHistory.removeAll()
                 }
             }
             .onAppear {

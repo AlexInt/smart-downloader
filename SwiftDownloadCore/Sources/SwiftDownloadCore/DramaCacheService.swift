@@ -303,6 +303,87 @@ public enum SDDramaCache {
         }
     }
 
+    // MARK: - 猜你喜欢（drama_related）
+
+    /// 单独写「猜你喜欢」快照（不依赖 saveDetail）：
+    /// Mac 的详情数据来自加密 App 接口，响应里没有 related；推荐列表是**网页 DOM 收割**来的，
+    /// 所以需要一条独立入口——先清后写，position 保序，与 saveDetail 的 related 分支同表同列。
+    public static func saveRelated(site: String, dramaID: String,
+                                   items: [SDRecommendation], dbURL: URL? = nil) {
+        guard let db = openDB(dbURL) else { return }
+        defer { sqlite3_close(db) }
+        let now = ISO8601DateFormatter().string(from: Date())
+        SDDramaDatabase.execWrite(db, "DELETE FROM drama_related WHERE site=? AND drama_id=?;",
+                                  what: "saveRelated clear") { stmt in
+            SDBind.text(stmt, 1, site)
+            SDBind.text(stmt, 2, dramaID)
+        }
+        var saved = 0
+        for (index, item) in items.enumerated() where item.videoID != nil {
+            SDDramaDatabase.execWrite(db, """
+            INSERT INTO drama_related (
+              site, drama_id, related_video_id, title, cover, tags, play_count,
+              play_count_text, serialize_status_text, content_access_type, position, updated_at
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(site, drama_id, related_video_id) DO UPDATE SET
+              title=excluded.title, cover=excluded.cover, tags=excluded.tags,
+              play_count=excluded.play_count, play_count_text=excluded.play_count_text,
+              serialize_status_text=excluded.serialize_status_text,
+              content_access_type=excluded.content_access_type,
+              position=excluded.position, updated_at=excluded.updated_at
+            """, what: "saveRelated \(index)") { stmt in
+                SDBind.text(stmt, 1, site)
+                SDBind.text(stmt, 2, dramaID)
+                SDBind.int(stmt, 3, item.videoID)
+                SDBind.text(stmt, 4, item.title)
+                SDBind.text(stmt, 5, item.cover)
+                SDBind.text(stmt, 6, item.tags)
+                SDBind.int(stmt, 7, item.playCount)
+                SDBind.text(stmt, 8, item.playCountText)
+                SDBind.text(stmt, 9, item.serializeStatusText)
+                SDBind.text(stmt, 10, item.contentAccessType)
+                SDBind.int(stmt, 11, index)
+                SDBind.text(stmt, 12, now)
+            }
+            saved += 1
+        }
+        print("MAC_DBG [Related] saveRelated \(site)#\(dramaID) items=\(saved)")
+    }
+
+    /// 读「猜你喜欢」快照，按 position 保序（与写入口径一致）。
+    public static func relatedDramas(site: String, dramaID: String,
+                                     dbURL: URL? = nil) -> [SDRecommendation] {
+        guard let db = openDB(dbURL) else { return [] }
+        defer { sqlite3_close(db) }
+        var stmt: OpaquePointer?
+        let sql = """
+        SELECT related_video_id, title, cover, tags, play_count, play_count_text,
+               serialize_status_text, content_access_type
+        FROM drama_related WHERE site=? AND drama_id=?
+        ORDER BY position ASC;
+        """
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            SDDramaDatabase.fail(db, "relatedDramas prepare")
+            return []
+        }
+        defer { sqlite3_finalize(stmt) }
+        SDBind.text(stmt, 1, site)
+        SDBind.text(stmt, 2, dramaID)
+        var result: [SDRecommendation] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            result.append(SDRecommendation(
+                videoID: SDBind.columnInt(stmt, 0),
+                title: SDBind.columnText(stmt, 1),
+                cover: SDBind.columnText(stmt, 2),
+                tags: SDBind.columnText(stmt, 3),
+                playCount: SDBind.columnInt(stmt, 4),
+                playCountText: SDBind.columnText(stmt, 5),
+                serializeStatusText: SDBind.columnText(stmt, 6),
+                contentAccessType: SDBind.columnText(stmt, 7)))
+        }
+        return result
+    }
+
     /// 保存详情整包：drama_cache 一行 + drama_episodes 按集号 upsert（已下载标记保留）。
     /// `apiDetail` 为接口原始响应字符串；`episodes` 已由站点层过滤/排好序。
     public static func saveInfo(site: String, dramaID: String, name: String?,
