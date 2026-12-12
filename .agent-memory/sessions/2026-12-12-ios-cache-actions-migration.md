@@ -74,7 +74,7 @@ iOS 与 Mac 的剧集缓存 / 行为数据各抄一份 SQL，同一 bug 要修�
 - 真正差异：`SwiftDownloadCore` 缺导航器文件夹引用（`PBXFileReference` + Packages 组）；补齐后与 Mac 工程写法一致。
 - 另一发现：GUI 的 `DerivedData/.../SourcePackages/workspace-state.json` 本地包列表残缺/为空；
   排查中用默认 DerivedData 跑 `-resolvePackageDependencies` 会重写它并丢本地包，等于自己把 GUI 状态搞坏。
-- 结果：工程已修（`32622d1`），CLI 模拟器构建通过；GUI 待用户清 DerivedData 后确认，已记入 HANDOFF §4 第 0 条。
+- 结果：工程已修（`32622d1`），CLI 模拟器构建通过；用户清 DerivedData 重开后 **Xcode GUI 可构建并运行**（同日确认），HANDOFF §4 第 0 条已关闭。
 
 ## 可复用经验
 
