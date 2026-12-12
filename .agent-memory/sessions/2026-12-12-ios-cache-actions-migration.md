@@ -11,6 +11,8 @@ files:
   - iOS/SmartDownloader/Drama/DramaCache.swift
   - iOS/SmartDownloader/Drama/EpisodeActionsStore.swift
   - iOS/SmartDownloader/Drama/DramaDatabase.swift
+  - iOS/smoke/build.sh
+  - iOS/smoke/deduptest.swift
 ---
 
 # iOS 剧集缓存与行为数据接入共享包
@@ -27,6 +29,7 @@ iOS 与 Mac 的剧集缓存 / 行为数据各抄一份 SQL，同一 bug 要修�
 - iOS `DramaCache` 809→336 行、`EpisodeActionsStore` 317→150 行，SQL 归零；核心 40 个 XCTest 全过，
   iOS 模拟器 BUILD SUCCEEDED。
 - 模拟器灌夹具剧后「我的」四分类实测 `历史=1 收藏=1 追更=1 点赞=1`，无崩溃。
+- iOS 冒烟恢复：新增 `iOS/smoke/build.sh`（共享包先编成模块），`deduptest 12/12`、`coretest --library` PASS。
 - **未验**：详情/页面元数据的写入映射只有单测；播放中 `savePosition`、已下载列表与播放定位未做端到端。
 
 ## 关键决策与取舍
@@ -54,10 +57,12 @@ iOS 与 Mac 的剧集缓存 / 行为数据各抄一份 SQL，同一 bug 要修�
 - [ ] 播放中 `savePosition` 写入回归（点赞/收藏写入同理）。
 - [ ] 详情 `saveDetail` / 页面元数据 `savePageMeta` 在真实站点跑一次，确认字段映射（尤其 access/urge JSON）。
 - [ ] 已下载列表 + 播放定位端到端（这轮最大未验面）。
-- [ ] 下一步：`DramaAPI` 解析下沉、封面收割器合并、iOS 冒烟工具修复。
+- [ ] 下一步：`DramaAPI` 解析下沉、封面收割器合并。
 
 ## 可复用经验
 
 - 迁移「按字符串键存数据」的模块前，先确认两边的键格式（前导斜杠、大小写、sanitize 规则）；
   键格式一换，旧数据不会报错，只会静默读不到。
 - 惰性迁移钩子要检查反向依赖：迁移里如果调用了触发它的那个适配器，静态初始化会自锁。
+- 依赖共享包的源码没法再用 `swiftc 文件列表` 直编：先用 `swiftc -emit-library -emit-module` 把包编成
+dylib + swiftmodule，再带 `-I/-L/-l` 链；这套清单收进脚本，别散在文档里手抄。

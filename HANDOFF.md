@@ -61,6 +61,9 @@ C2（站点接口）、C3（原生剧集详情页）已完成；真实站点端�
 - 验证：核心 40 个 XCTest 全过（新增 6 条：集列表合并、markDownloaded 补建行、按集号对账、
   追更行、页面元数据保留标签、按 site 取身份）；iOS 模拟器 BUILD SUCCEEDED；灌入夹具剧后
   「我的」四分类实测 `历史=1 收藏=1 追更=1 点赞=1`，无崩溃。
+- iOS 冒烟恢复：新增 `iOS/smoke/build.sh`（先把 `SwiftDownloadCore` / `PlayerCore` 编成模块再链
+  iOS 源码，替代写死的 SMOKE_DEPS）；`deduptest 12/12`、`coretest --library` PASS，
+  顺带跑通了缓存适配器的 `saveInfo` / `savePageMeta` 路径。
 - **未验**：详情整包 / 页面元数据的写入映射只有单测层面证据；播放中 `savePosition` 写入、
   已下载列表与播放定位的端到端仍待真机或模拟器实际操作。
 
@@ -213,7 +216,7 @@ iOS 模拟器 BUILD SUCCEEDED；VM 改读包内单一事实源。
 | D | iOS `DramaAPI`（460 行）强类型解析下沉，顺带替掉 Mac 爬网页拿推荐的兜底 | 待做（先定旧库/字段兼容） |
 | E | 封面收割器合并（iOS 与 Mac 各一套） | 待做 |
 | F | 运行时回归：已下载列表 / 播放定位 / 收藏追更 / 封面缓存 | 部分验：模拟器夹具已过「我的」四分类；播放写入与详情落库未验 |
-| G | 修 iOS 冒烟工具：`SMOKE_DEPS` 里 player 两个文件已迁 `PlayerCore`，`Downloader.swift` 现依赖共享包 | 待做（AGENTS 命令同步改） |
+| G | 修 iOS 冒烟工具：iOS 源码已依赖两个共享包，不能再按文件列表直编 | ✅ 2026-12-12（新增 `iOS/smoke/build.sh`；deduptest 12/12、coretest --library PASS） |
 
 **架构评审 10 项**（用户 2026-11-23「都做了」，逐项提交）：
 

@@ -44,23 +44,11 @@ specs/                 # 设计文档（如存在）
 python3 main.py "<m3u8或网页URL>" -o ~/Downloads/tx
 python3 video_auto.py "<剧集页URL>" --all        # 全剧存到 输出目录/剧名/ 子目录
 
-# iOS 冒烟（Mac 上验证核心，不需手机；公共依赖必须齐全，含 macOS 封面缓存桩）
+# iOS 冒烟（Mac 上验证核心，不需手机；依赖清单统一在 iOS/smoke/build.sh）
+bash iOS/smoke/build.sh                                         # 先编共享包模块，再编 coretest / deduptest
 cd iOS/smoke
-SMOKE_DEPS=(
-  ../SmartDownloader/Shared/DownloadModels.swift ../SmartDownloader/Shared/DramaModels.swift
-  ../SmartDownloader/Shared/PlaybackProgress.swift ../SmartDownloader/Downloads/Downloader.swift
-  ../SmartDownloader/Downloads/StaleDownloadService.swift ../SmartDownloader/Downloads/DiskUsageService.swift
-  ../SmartDownloader/Drama/DramaCache.swift ../SmartDownloader/Drama/DramaDatabase.swift
-  ../SmartDownloader/Drama/DramaDetailData.swift ../SmartDownloader/Drama/EpisodeActionsStore.swift
-  ../SmartDownloader/Drama/RecommendedDrama.swift DramaCoverCacheStub.swift
-  ../SmartDownloader/Infra/WebKitFetcher.swift
-  # 已删除：磁盘索引改用共享包 SwiftDownloadCore 的 SDEpisodeIndex
-  ../SmartDownloader/player/PlayerGesturePolicy.swift ../SmartDownloader/player/PlayerTouchTuning.swift
-)
-swiftc -O -o coretest main.swift "${SMOKE_DEPS[@]}"
 SMARTDOWNLOADER_DIR="$PWD/out" ./coretest                       # Apple 测试流端到端
 SMARTDOWNLOADER_FORCE_WEBKIT=1 ./coretest "<m3u8>" ep1          # 强制走 WebKit 兜底通道
-swiftc -O -o deduptest deduptest.swift "${SMOKE_DEPS[@]}"
 SMARTDOWNLOADER_DIR="$PWD/out/dedup-fixture" ./deduptest        # 同集去重 12 断言（集号 / 下载态派生 / 手势判据）
 
 # iOS 工程
