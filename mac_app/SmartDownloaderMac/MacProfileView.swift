@@ -53,6 +53,8 @@ struct MacProfileView: View {
     @State private var loading = false
 
     var onOpenSettings: () -> Void = {}
+    /// 点卡片进剧集页（2026-12-12 用户报「点击收藏的卡片不能进入剧集页」——卡片当时只是静态 VStack）
+    var onOpenDrama: (SDDramaTarget) -> Void = { _ in }
     /// 外部数据变更信号（剧集页收藏/删除后关闭时 +1）：本页是常驻视图，
     /// 靠 overlay 遮住而非重新 onAppear，不监听就会一直显示旧数据。
     var dataRevision: Int = 0
@@ -176,6 +178,17 @@ struct MacProfileView: View {
     }
 
     private func card(_ item: Item) -> some View {
+        Button {
+            print("MAC_DBG [Profile] tap id=\(item.target.dramaID) name=\(item.name)")
+            onOpenDrama(item.target)
+        } label: {
+            cardBody(item)
+        }
+        .buttonStyle(.plain)
+        .help(item.name)
+    }
+
+    private func cardBody(_ item: Item) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .topTrailing) {
                 cover(item.coverURL)
@@ -200,6 +213,7 @@ struct MacProfileView: View {
             }
         }
         .frame(width: 150, alignment: .leading)
+        .contentShape(Rectangle())
     }
 
     /// 封面永远是**本地文件**（收割落盘的 JPEG），所以直接 NSImage 读盘：

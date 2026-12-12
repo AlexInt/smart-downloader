@@ -112,6 +112,11 @@ struct SmartDownloaderMacApp: App {
             MacDownloadsView(service: downloads)
         case .profile:
             MacProfileView(onOpenSettings: { sidebarSelection = .settings },
+                           onOpenDrama: { target in
+                               print("MAC_DBG [Profile] open drama id=\(target.dramaID)")
+                               dramaHistory.removeAll()   // 从列表页进剧集页，返回栈从零开始
+                               dramaTarget = DramaTargetBox(target: target)
+                           },
                            dataRevision: dataRevision)
         case .settings:
             MacSettingsView()
