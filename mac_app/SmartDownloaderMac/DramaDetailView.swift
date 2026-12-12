@@ -457,16 +457,18 @@ struct DramaDetailView: View {
             if case .done = phase {
                 Button { viewModel.requestDelete(episode) } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(.white)
-                        .frame(width: 18, height: 18)
-                        .background(Circle().fill(Color.black.opacity(0.55)))
-                        .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
+                        .frame(width: 20, height: 20)
+                        .background(Circle().fill(DramaDark.danger))
+                        .overlay(Circle().stroke(Color.white.opacity(0.40), lineWidth: 0.5))
+                        .shadow(color: .black.opacity(0.50), radius: 2.5, y: 1)
                         .contentShape(Circle())
                 }
                 .buttonStyle(.plain)
-                .padding(.top, 4)
-                .padding(.trailing, 4)
+                // 圆片中心压在格子的右上角上（20pt 圆片 → 右移/上移各半边长 10）。
+                // 浮在角上比缩在格子里更像「关闭/删除」角标，也把可点面积加到 20pt。
+                .offset(x: 10, y: -10)
                 .help("删除本集（连同本地文件）")
             }
         }
