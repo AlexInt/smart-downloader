@@ -113,3 +113,20 @@ files: [mac_app/SmartDownloaderMac/DramaDetailView.swift, mac_app/SmartDownloade
 
 ### 未完成
 - 用户尚未目视确认：删除角标位置/红色识别度、猜你喜欢卡片视觉与返回栈手感。
+
+## 追加 2（2026-12-12）封面/元数据「一次缓存，处处可用」
+
+### 结论
+- 新增 `MacDramaPoster`（MacDramaCover.swift）：全 App 封面唯一入口。`cached(site:dramaID:)` 按 `sha256(site#dramaID)` 直接算本地文件（不查库、不存路径），`fillMissing(keys:onChange:)` 串行补收缺图，一张一回调。
+- 「我的」页四类卡片封面改读本地文件 + `NSImage(contentsOf:)`。原来 `AsyncImage(remote)` 双重错：远链是密文（200 + image/png 头但非图片字节）、AsyncImage 走 URLSession 读不了 `file://`。
+- 标题/简介/标签/集数本来就在 `drama_cache`（`SDDramaCache.rows(for:)` 批量读），未新增缓存。
+
+### 关键决策
+- 封面路径不进库：文件名由 `site#dramaID` 哈希决定，剧集页收割一次即可被任何列表页复用；15 天 TTL 过期由 `validURL` 顺手删。
+- 补收只针对**当前分类、最多 6 部**（每次「追更」列出全部缓存剧，全补等于后台开一排隐藏窗口）。
+
+### 踩坑
+- `defaults write com.firefish.smartdownloader.mac Settings.launchTab -int 2` 可让 App 启动落在「我的」，验证完要 `defaults delete` 还原（默认 browse）。
+
+### 未完成
+- 用户尚未目视确认收藏/追更卡片封面。
