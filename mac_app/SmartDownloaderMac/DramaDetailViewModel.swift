@@ -28,6 +28,8 @@ final class DramaDetailViewModel: ObservableObject {
     /// 等待用户确认删除的那一集（非 nil 时页面弹确认框）。
     /// 2026-12-12 用户要求：删本地文件前必须先确认，不能一点就没。
     @Published var pendingDeletion: SDCachedEpisode?
+    /// 记录说下过、但文件在没接上的位置（按集号）。外接盘拔掉时用，见 downloadPhase(.unavailable)。
+    @Published private(set) var unavailableReasons: [Int: String] = [:]
 
     private let target: SDDramaTarget
     private let downloads: DownloadService
@@ -47,6 +49,7 @@ final class DramaDetailViewModel: ObservableObject {
     /// 单集下载阶段。下载中按 current/total 折算（钳到 0.03...0.99）。
     func downloadPhase(_ episode: SDCachedEpisode) -> EpisodeDownloadPhase {
         if episode.downloaded { return .done }
+        if let reason = unavailableReasons[episode.sort] { return .unavailable(reason) }
         guard let snapshot = episodeSnapshots[episode.sort] else { return .idle }
         switch snapshot.state {
         case .done:
@@ -76,6 +79,8 @@ final class DramaDetailViewModel: ObservableObject {
             revealDownloaded(episode)
         case .queued, .active:
             showToast("第\(episode.sort)集正在下载，右键可取消")
+        case .unavailable(let reason):
+            showToast("第\(episode.sort)集的文件在没接上的位置（\(reason)），接回磁盘后再试")
         case .failed:
             downloadEpisode(episode) // 重试
         case .idle:
@@ -150,6 +155,17 @@ final class DramaDetailViewModel: ObservableObject {
     private func reconcileWithDisk(_ cached: SDCachedDrama?, generation: Int) {
         guard let cached, let name = cached.name else { return }
         let onDisk = Set(SDEpisodeIndex.downloadedSorts(seriesName: name))
+        // 外接盘没接上时：磁盘扫描看不到那些集，把它们标成「位置不可用」而不是「未下载」，
+        // 免得用户以为丢了、又重下一份到回落的默认目录（2026-12-12 用户拍板）。
+        let rootStatus = SDDownloadEngine.downloadsDirStatus()
+        var unavailable: [Int: String] = [:]
+        if rootStatus.isFallback {
+            for episode in cached.episodes where !onDisk.contains(episode.sort) {
+                guard let folder = episode.folder, !folder.isEmpty,
+                      !FileManager.default.fileExists(atPath: folder) else { continue }
+                unavailable[episode.sort] = rootStatus.reason ?? "位置不可用"
+            }
+        }
         var changed = false
         var current = cached
         for index in current.episodes.indices {
@@ -165,6 +181,13 @@ final class DramaDetailViewModel: ObservableObject {
                 guard let self, self.loadGeneration == generation else { return }
                 self.drama = current
             }
+        }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.loadGeneration == generation else { return }
+            if self.unavailableReasons != unavailable {
+                print("MAC_DBG [Drama] 位置不可用集数=\(unavailable.count) reason=\(rootStatus.reason ?? "-")")
+            }
+            self.unavailableReasons = unavailable
         }
     }
 
@@ -264,6 +287,7 @@ final class DramaDetailViewModel: ObservableObject {
         var failed = 0
         for episode in drama.episodes {
             switch downloadPhase(episode) {
+            case .unavailable: break
             case .done: downloaded += 1
             case .queued, .active: downloading += 1
             case .failed: failed += 1

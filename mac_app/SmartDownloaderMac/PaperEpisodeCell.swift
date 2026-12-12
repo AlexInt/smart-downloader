@@ -15,6 +15,9 @@ enum EpisodeDownloadPhase: Equatable {
     case active(Double)         // 下载中：0...1 逐渐闭环
     case done                   // 完成：半档墨闭环
     case failed(String)         // 失败：朱砂叹号角标
+    /// 记录说下过、但文件在**现在没接上的位置**（外接盘拔了）。2026-12-12 用户拍板：
+    /// 这种情况既不假装「已下载」（点开没东西），也不假装「没下载」（重下会多一份）。
+    case unavailable(String)
 }
 
 enum PaperEpisodeSelection {
@@ -171,7 +174,7 @@ struct PaperEpisodeCell: View {
         let bar = isFilled ? PaperColor.paper : PaperColor.paperTrackFill
         let done = isFilled ? PaperColor.paper.opacity(0.9) : PaperColor.paperInkSub
         switch phase {
-        case .idle, .failed:
+        case .idle, .failed, .unavailable:
             EmptyView()
         case .queued:
             RoundedRectangle(cornerRadius: 10)

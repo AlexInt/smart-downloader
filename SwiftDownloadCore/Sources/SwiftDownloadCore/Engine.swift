@@ -38,9 +38,28 @@ public final class SDDownloadEngine: @unchecked Sendable {
 
     /// 自定义下载根目录的 UserDefaults 键（Mac 设置页「下载目录」写入，下次读取即生效）
     private static let customDirKey = "sd.downloadRoot"
+    /// 设置时记下的卷 UUID：用来识别「同一路径换了另一块盘」，取不到就留空（弱校验）
+    private static let customDirUUIDKey = "sd.downloadRoot.uuid"
+    /// 可用性检测结果缓存（连续下载多集时别每集都去敲外接盘）
+    private static let statusCacheTTL: TimeInterval = 2
+    private static let statusLock = NSLock()
+    private static var cachedStatus: (at: Date, value: SDDownloadsDirStatus)?
 
-    /// 用户自选的下载根目录（nil = 用默认目录）。
-    /// 与 Python 版同一条安全口径：只允许落在**用户主目录**内，越界的值不认。
+    /// 下载根目录的现状（给 UI 看的一份快照）
+    public struct SDDownloadsDirStatus: Sendable {
+        /// 用户在设置里选的目录（nil = 一直用默认目录）
+        public let configured: URL?
+        /// 实际写入用的目录（回落时 != configured）
+        public let effective: URL
+        /// 正在回落：选定的位置不可用，暂时用默认目录
+        public let isFallback: Bool
+        /// 回落原因（直接显示给用户）
+        public let reason: String?
+        /// 配置位置的卷身份能否校验（网络卷之类拿不到 UUID 时为 false，设置页标注“弱校验”）
+        public let uuidAvailable: Bool
+    }
+
+    /// 用户自选的下载根目录（nil = 用默认目录）。原样返回，不管它现在能不能用。
     public static var customDownloadsDir: URL? {
         guard let path = UserDefaults.standard.string(forKey: customDirKey), !path.isEmpty else {
             return nil
@@ -48,45 +67,72 @@ public final class SDDownloadEngine: @unchecked Sendable {
         return URL(fileURLWithPath: path, isDirectory: true)
     }
 
+    /// 允许的下载位置：用户主目录内，或 macOS 的 `/Volumes/<卷>`（移动硬盘/SMB 卷）及其子目录。
+    /// 系统位置（/System、/Library、/private…）继续拒绝——与 Python 版的安全检查同一意图。
+    public static func isAllowedDownloadsLocation(_ url: URL) -> Bool {
+        let path = url.standardizedFileURL.path
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        if path == home || path.hasPrefix(home + "/") { return true }
+        #if os(macOS)
+        if path.hasPrefix("/Volumes/") { return true }
+        #endif
+        return false
+    }
+
     /// 设置下载根目录（传 nil = 回到默认）。
     /// - Returns: nil 表示设置成功；否则是拒绝原因（设置页直接显示给用户）。
     public static func setCustomDownloadsDir(_ url: URL?) -> String? {
         guard let url else {
             UserDefaults.standard.removeObject(forKey: customDirKey)
+            UserDefaults.standard.removeObject(forKey: customDirUUIDKey)
+            invalidateDownloadsDirCache()
             print("MAC_DBG [DownloadDir] 恢复默认目录 → \(downloadsDir().path)")
             return nil
         }
         let target = url.standardizedFileURL
-        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
-        guard target.path == home.path || target.path.hasPrefix(home.path + "/") else {
-            print("MAC_DBG [DownloadDir] 拒绝主目录之外的路径 path=\(target.path)")
-            return "只能选用户主目录（\(home.path)）里面的目录"
+        guard isAllowedDownloadsLocation(target) else {
+            print("MAC_DBG [DownloadDir] 拒绝不允许的位置 path=\(target.path)")
+            return "只能选用户主目录或 /Volumes 下移动硬盘里的文件夹"
         }
         var isDir: ObjCBool = false
-        if FileManager.default.fileExists(atPath: target.path, isDirectory: &isDir), !isDir.boolValue {
+        let exists = FileManager.default.fileExists(atPath: target.path, isDirectory: &isDir)
+        if exists, !isDir.boolValue {
             print("MAC_DBG [DownloadDir] 拒绝非目录 path=\(target.path)")
             return "这个位置不是文件夹"
         }
-        do {
-            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
-        } catch {
-            print("MAC_DBG [DownloadDir] 创建失败 path=\(target.path) error=\(error.localizedDescription)")
-            return "无法创建目录：\(error.localizedDescription)"
+        if !exists {
+            // 外接盘拔掉时 `/Volumes/xxx` 本身不存在：不能凭空创建（会误判成“选好了”）
+            if target.path.hasPrefix("/Volumes/"), volumeRoot(of: target) == nil {
+                print("MAC_DBG [DownloadDir] 拒绝未挂载的卷 path=\(target.path)")
+                return "这个位置所在的外接盘现在没有连接"
+            }
+            do {
+                try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+            } catch {
+                print("MAC_DBG [DownloadDir] 创建失败 path=\(target.path) error=\(error.localizedDescription)")
+                return "无法创建目录：\(error.localizedDescription)"
+            }
         }
         UserDefaults.standard.set(target.path, forKey: customDirKey)
-        print("MAC_DBG [DownloadDir] 已设置 path=\(target.path)")
+        if let uuid = volumeUUID(of: target) {
+            UserDefaults.standard.set(uuid, forKey: customDirUUIDKey)
+        } else {
+            UserDefaults.standard.removeObject(forKey: customDirUUIDKey)
+        }
+        invalidateDownloadsDirCache()
+        print("MAC_DBG [DownloadDir] 已设置 path=\(target.path) uuid=\(volumeUUID(of: target) ?? "nil(弱校验)")")
         return nil
     }
 
-    /// 输出目录：环境变量 SMARTDOWNLOADER_DIR 优先，其次用户自选目录，
-    /// 默认 ~/Downloads/tx（Mac）/ Documents/Downloads（iOS）。
-    public static func downloadsDir(fileManager: FileManager = .default) -> URL {
-        if let custom = ProcessInfo.processInfo.environment["SMARTDOWNLOADER_DIR"] {
-            return URL(fileURLWithPath: custom, isDirectory: true)
-        }
-        if let custom = customDownloadsDir {
-            return custom
-        }
+    /// 清掉检测缓存（设置变更、App 从后台回到前台时调用）
+    public static func invalidateDownloadsDirCache() {
+        statusLock.lock()
+        cachedStatus = nil
+        statusLock.unlock()
+    }
+
+    /// 默认下载目录（Mac `~/Downloads/tx`，iOS `Documents/Downloads`），永远认为可用
+    public static func defaultDownloadsDir(fileManager: FileManager = .default) -> URL {
         #if os(macOS)
         return fileManager.homeDirectoryForCurrentUser
             .appendingPathComponent("Downloads/tx", isDirectory: true)
@@ -94,6 +140,89 @@ public final class SDDownloadEngine: @unchecked Sendable {
         return fileManager.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Downloads", isDirectory: true)
         #endif
+    }
+
+    /// 下载根目录现状（带 2 秒缓存；缓存让连续下多集时不会反复敲外接盘）
+    public static func downloadsDirStatus(fileManager: FileManager = .default) -> SDDownloadsDirStatus {
+        statusLock.lock(); defer { statusLock.unlock() }
+        if let cached = cachedStatus, Date().timeIntervalSince(cached.at) < statusCacheTTL {
+            return cached.value
+        }
+        let value = computeDownloadsDirStatus(fileManager: fileManager)
+        cachedStatus = (Date(), value)
+        return value
+    }
+
+    private static func computeDownloadsDirStatus(fileManager: FileManager) -> SDDownloadsDirStatus {
+        let fallbackDir = defaultDownloadsDir(fileManager: fileManager)
+        // 开发/冒烟用环境变量压过一切（也压过回落）
+        if let custom = ProcessInfo.processInfo.environment["SMARTDOWNLOADER_DIR"] {
+            let url = URL(fileURLWithPath: custom, isDirectory: true)
+            return SDDownloadsDirStatus(configured: url, effective: url, isFallback: false,
+                                        reason: nil, uuidAvailable: true)
+        }
+        guard let configured = customDownloadsDir else {
+            ensureDirectory(fallbackDir)
+            return SDDownloadsDirStatus(configured: nil, effective: fallbackDir, isFallback: false,
+                                        reason: nil, uuidAvailable: true)
+        }
+        let uuidAvailable = volumeUUID(of: configured) != nil
+        if let reason = unavailabilityReason(of: configured) {
+            ensureDirectory(fallbackDir)
+            print("MAC_DBG [DownloadDir] 回落 configured=\(configured.path) reason=\(reason) → \(fallbackDir.path)")
+            return SDDownloadsDirStatus(configured: configured, effective: fallbackDir, isFallback: true,
+                                        reason: reason, uuidAvailable: uuidAvailable)
+        }
+        return SDDownloadsDirStatus(configured: configured, effective: configured, isFallback: false,
+                                    reason: nil, uuidAvailable: uuidAvailable)
+    }
+
+    /// 位置不可用的原因（nil = 可用）：存在 → 是目录 → 卷身份对得上 → 可写（必要时真写一次探测）
+    private static func unavailabilityReason(of url: URL) -> String? {
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else {
+            return "位置不存在（外接盘可能没连接）"
+        }
+        guard isDir.boolValue else { return "这个位置不是文件夹" }
+        if let recorded = UserDefaults.standard.string(forKey: customDirUUIDKey),
+           !recorded.isEmpty,
+           let current = volumeUUID(of: url),
+           current != recorded {
+            return "挂载在这里的是另一块磁盘"
+        }
+        if FileManager.default.isWritableFile(atPath: url.path) { return nil }
+        // isWritableFile 在外接盘/网络卷上偶尔误报，真写一次小文件确认（写完即删）
+        let probe = url.appendingPathComponent(".sd-write-test")
+        do {
+            try Data("ok".utf8).write(to: probe, options: .atomic)
+            try? FileManager.default.removeItem(at: probe)
+            return nil
+        } catch {
+            return "没有写入权限"
+        }
+    }
+
+    private static func ensureDirectory(_ url: URL) {
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+    }
+
+    /// 卷 UUID（网络卷等可能拿不到 → nil，调用方退化成弱校验）
+    private static func volumeUUID(of url: URL) -> String? {
+        (try? url.resourceValues(forKeys: [.volumeUUIDStringKey]))?.volumeUUIDString
+    }
+
+    /// `/Volumes/<卷>` 的卷根（不是 /Volumes 下的路径时返回 nil）
+    private static func volumeRoot(of url: URL) -> URL? {
+        let parts = url.standardizedFileURL.pathComponents
+        guard parts.count > 2, parts[1] == "Volumes" else { return nil }
+        return URL(fileURLWithPath: "/Volumes/" + parts[2], isDirectory: true)
+    }
+
+    /// 输出目录：环境变量 SMARTDOWNLOADER_DIR 优先，其次用户自选目录（不可用则**临时回落**到默认目录），
+    /// 默认 ~/Downloads/tx（Mac）/ Documents/Downloads（iOS）。
+    /// 调用方无需关心回落：要展示“用户选的是哪、为什么回落”请用 `downloadsDirStatus()`。
+    public static func downloadsDir(fileManager: FileManager = .default) -> URL {
+        downloadsDirStatus(fileManager: fileManager).effective
     }
 
     public static func seriesDirectory(for raw: String, in root: URL? = nil) -> URL {

@@ -19,6 +19,12 @@ struct MacDownloadsView: View {
     @State private var expandedSeries: Set<String> = []
     @State private var pendingDelete: SDLibraryItem?
     @State private var activeTasks: [DownloadService.ActiveTask] = []
+    /// 下载根目录现状（外接盘没接上 → 回落态，页面顶部挂横幅）
+    @State private var dirStatus = SDDownloadEngine.downloadsDirStatus()
+    /// 记录里指向的文件已经不在磁盘上的集数（「另有 N 集在没接上的位置」）
+    @State private var missingRecorded = 0
+    /// 横幅关闭：只关本次运行，状态反复时不再骚扰（2026-12-12 拍板）
+    @State private var bannerDismissed = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -30,6 +36,7 @@ struct MacDownloadsView: View {
         .onAppear {
             refresh()
             refreshTasks()
+            refreshDirStatus()
         }
         .onReceive(Timer.publish(every: 0.8, on: .main, in: .common).autoconnect()) { _ in
             refreshTasks()
@@ -64,9 +71,74 @@ struct MacDownloadsView: View {
                         selected: page == .completed) { page = .completed; refresh() }
                 Spacer()
             }
+            if dirStatus.isFallback, !bannerDismissed { fallbackBanner }
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 12)
+    }
+
+    /// 回落到默认目录时的细横幅：说清「为什么」「现在存哪」「还有多少集在没接上的位置」
+    private var fallbackBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "externaldrive.badge.xmark")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(PaperColor.paperCinnabar)
+            Text(bannerText)
+                .font(PaperFont.cn(11))
+                .foregroundStyle(PaperColor.paperInkSub)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 4)
+            Button {
+                bannerDismissed = true
+                print("MAC_DBG [DownloadDir] 横幅已关闭（本次运行不再提示）")
+            } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(PaperColor.paperFaint)
+                    .frame(width: 18, height: 18)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("本次运行不再提示")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .background(
+            RoundedRectangle(cornerRadius: 7)
+                .fill(PaperColor.paperField.opacity(0.55))
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7)
+                .stroke(PaperColor.paperFieldLine.opacity(0.8), lineWidth: 1)
+        )
+    }
+
+    private var bannerText: String {
+        var text = "选定的下载位置暂时用不了（\(dirStatus.reason ?? "外接盘未连接")），现在先存到默认位置 "
+            + shortDefaultDir
+        if missingRecorded > 0 {
+            text += "；另有 \(missingRecorded) 集在没接上的位置，接回磁盘就能打开"
+        }
+        return text
+    }
+
+    private var shortDefaultDir: String {
+        let path = SDDownloadEngine.defaultDownloadsDir().path
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return path.hasPrefix(home) ? "~" + path.dropFirst(home.count) : path
+    }
+
+    /// 探一次目录现状 + 缺文件集数（不阻塞主线程，缺文件统计走后台）
+    private func refreshDirStatus() {
+        SDDownloadEngine.invalidateDownloadsDirCache()
+        dirStatus = SDDownloadEngine.downloadsDirStatus()
+        print("MAC_DBG [DownloadDir] 下载页 statusFallback=\(dirStatus.isFallback) reason=\(dirStatus.reason ?? "-")")
+        DispatchQueue.global(qos: .utility).async {
+            let missing = SDDramaCache.recordedFoldersMissingCount()
+            DispatchQueue.main.async {
+                missingRecorded = missing
+            }
+        }
     }
 
     private func segment(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {

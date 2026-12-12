@@ -611,6 +611,9 @@ struct DramaDetailView: View {
                 Button("取消下载") { viewModel.requestCancel(episode) }
             case .failed:
                 Button("重试") { viewModel.downloadEpisode(episode) }
+            case .unavailable:
+                Button("文件在没接上的位置（接回磁盘后可打开）") {}
+                    .disabled(true)
             case .done:
                 Button("在 Finder 中显示") { viewModel.revealEpisode(episode) }
                 Button("删除本集") { viewModel.requestDelete(episode) }
@@ -630,7 +633,7 @@ struct DramaDetailView: View {
     @ViewBuilder
     private func progressRing(_ phase: EpisodeDownloadPhase) -> some View {
         switch phase {
-        case .idle, .failed:
+        case .idle, .failed, .unavailable:
             EmptyView()
         case .queued:
             RoundedRectangle(cornerRadius: 10)
@@ -671,6 +674,13 @@ struct DramaDetailView: View {
                       background: DramaDark.danger) {
                 Image(systemName: "exclamationmark").font(.system(size: 9, weight: .bold))
             }
+        case .unavailable:
+            // 外接盘没接上：虚线感的淡白圆片 + 断连硬盘图标（不抢品红，也不冒充已下载）
+            badgeChip(tint: Color.white.opacity(0.75),
+                      background: Color.white.opacity(0.10)) {
+                Image(systemName: "externaldrive.badge.xmark")
+                    .font(.system(size: 8.5, weight: .semibold))
+            }
         case .idle:
             if playable {
                 badgeChip(tint: .white,
@@ -701,7 +711,9 @@ struct DramaDetailView: View {
         switch phase {
         case .done: return Color.white.opacity(0.17)      // 已下载 = 浅纸白实底（不再用品红，2026-12-11 用户要求）
         case .queued, .active: return DramaDark.accent.opacity(0.14)
-        case .failed: return DramaDark.danger.opacity(0.18)
+        case .failed: return DramaDark.danger
+        case .unavailable: return DramaDark.inkFaint.opacity(0.18)
+        case .unavailable: return Color.white.opacity(0.03)
         case .idle: return playable ? Color.white.opacity(0.045) : Color.white.opacity(0.02)
         }
     }
@@ -710,7 +722,9 @@ struct DramaDetailView: View {
         switch phase {
         case .done: return Color.white.opacity(0.30)
         case .queued, .active: return DramaDark.accent.opacity(0.55)
-        case .failed: return DramaDark.danger.opacity(0.85)
+        case .failed: return DramaDark.danger
+        case .unavailable: return DramaDark.inkFaint.opacity(0.85)
+        case .unavailable: return Color.white.opacity(0.14)
         case .idle: return playable ? Color.white.opacity(0.10) : Color.white.opacity(0.05)
         }
     }
@@ -720,6 +734,7 @@ struct DramaDetailView: View {
         case .done: return DramaDark.ink                   // 已下载数字 = 纸白
         case .queued, .active: return DramaDark.ink
         case .failed: return DramaDark.danger
+        case .unavailable: return DramaDark.inkFaint
         case .idle: return playable ? DramaDark.ink.opacity(0.88) : DramaDark.inkFaint
         }
     }
@@ -806,6 +821,7 @@ struct DramaDetailView: View {
         case .queued: return "排队中"
         case .active(let p): return "下载中 \(Int(p * 100))%"
         case .failed: return "下载失败 · 点击重试"
+        case .unavailable(let reason): return "文件在没接上的位置（\(reason)）· 接回磁盘后可打开"
         case .idle: return episode.playable ? "下载第\(episode.sort)集" : "该集暂不可播放"
         }
     }

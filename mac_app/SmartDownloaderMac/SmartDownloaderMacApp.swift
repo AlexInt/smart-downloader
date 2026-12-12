@@ -76,6 +76,12 @@ struct SmartDownloaderMacApp: App {
             .frame(minWidth: 900, minHeight: 520)
             .animation(.easeOut(duration: 0.18), value: dramaTarget?.id)
             // 切侧边栏 = 离开剧集页
+            // 回到前台：磁盘可能刚插上/拔掉，清掉 2 秒缓存重新探
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                SDDownloadEngine.invalidateDownloadsDirCache()
+                let status = SDDownloadEngine.downloadsDirStatus()
+                print("MAC_DBG [DownloadDir] 回到前台 重新探测 fallback=\(status.isFallback) effective=\(status.effective.path)")
+            }
             .onChange(of: sidebarSelection) { _ in
                 if dramaTarget != nil {
                     print("MAC_DBG [Drama] 侧边栏切页 → 关闭剧集页")
@@ -84,6 +90,10 @@ struct SmartDownloaderMacApp: App {
                 }
             }
             .onAppear {
+                // 启动探一次下载根目录（外接盘没接上时设置页/下载页要立刻显示真实状态）
+                let status = SDDownloadEngine.downloadsDirStatus()
+                print("MAC_DBG [DownloadDir] 启动 configured=\(status.configured?.path ?? "默认") "
+                      + "effective=\(status.effective.path) fallback=\(status.isFallback) reason=\(status.reason ?? "-")")
                 SDDramaDatabase.ensureMigrated(dbURL: SDDramaDatabase.dbURL())
                 DownloadPreferences.cleanOnLaunch()
                 MacAppearanceStore().apply()   // init 里 NSApp 可能还没建好，首帧再兜一次

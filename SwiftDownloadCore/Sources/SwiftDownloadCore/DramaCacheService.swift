@@ -321,6 +321,25 @@ public enum SDDramaCache {
     /// 单独写「猜你喜欢」快照（不依赖 saveDetail）：
     /// Mac 的详情数据来自加密 App 接口，响应里没有 related；推荐列表是**网页 DOM 收割**来的，
     /// 所以需要一条独立入口——先清后写，position 保序，与 saveDetail 的 related 分支同表同列。
+    /// 记录里指向的集目录/文件已经不在磁盘上的集数（下载页横幅用：
+    /// 「另有 N 集在未连接的位置」）。不做全盘扫描，只 stat 库里记过的路径。
+    public static func recordedFoldersMissingCount(dbURL: URL? = nil) -> Int {
+        guard let db = openDB(dbURL) else { return 0 }
+        defer { sqlite3_close(db) }
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, "SELECT folder FROM drama_episodes WHERE folder IS NOT NULL AND folder <> '';",
+                                 -1, &stmt, nil) == SQLITE_OK else { return 0 }
+        var missing = 0
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let cString = sqlite3_column_text(stmt, 0) else { continue }
+            let path = String(cString: cString)
+            if !FileManager.default.fileExists(atPath: path) { missing += 1 }
+        }
+        print("MAC_DBG [DownloadDir] 记录里缺文件的集数 missing=\(missing)")
+        return missing
+    }
+
     public static func saveRelated(site: String, dramaID: String,
                                    items: [SDRecommendation], dbURL: URL? = nil) {
         guard !refusesFixture(site: site, dbURL: dbURL, what: "saveRelated") else { return }
