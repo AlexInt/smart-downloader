@@ -785,10 +785,12 @@
 /* Begin XCSwiftPackageProductDependency section */
 		427C1E37C98D25294492A126 /* SwiftDownloadCore */ = {
 			isa = XCSwiftPackageProductDependency;
+			package = D0C0B529BE98421E62BA50A5 /* XCLocalSwiftPackageReference "../SwiftDownloadCore" */;
 			productName = SwiftDownloadCore;
 		};
 		529B95719E598F45DA41932B /* PlayerCore */ = {
 			isa = XCSwiftPackageProductDependency;
+			package = 569769B772697B270F019B9E /* XCLocalSwiftPackageReference "../PlayerCore" */;
 			productName = PlayerCore;
 		};
 /* End XCSwiftPackageProductDependency section */
