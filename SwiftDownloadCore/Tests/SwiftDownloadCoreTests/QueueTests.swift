@@ -2,7 +2,25 @@ import XCTest
 @testable import SwiftDownloadCore
 
 /// 队列并发验证：确认同时在跑的集数不超过 maxConcurrentTasks（4）。
+///
+/// **必须把下载根指到临时目录**（2026-12-12 实报：已下载列表里冒出 mock1…mock8）。
+/// 队列内部是真跑 Engine 落盘的：不带 SMARTDOWNLOADER_DIR 就会把测试产物写进用户
+/// 真实的 `~/Downloads/tx`，被「已下载」当成条目列出来。
 final class QueueTests: XCTestCase {
+    private var root: URL!
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sdqueuetest-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        setenv("SMARTDOWNLOADER_DIR", root.path, 1)
+    }
+
+    override func tearDownWithError() throws {
+        unsetenv("SMARTDOWNLOADER_DIR")
+        try? FileManager.default.removeItem(at: root)
+    }
+
     struct BlockingFetcher: SDFetching {
         func fetchData(_ url: URL, byteRange: SDByteRange?, retries: Int) throws -> Data {
             Thread.sleep(forTimeInterval: 0.08)
