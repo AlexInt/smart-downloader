@@ -1,3 +1,4 @@
+import PlayerCore
 import SwiftUI
 
 // MARK: - 沉浸式播放容器（fullScreenCover 内容）

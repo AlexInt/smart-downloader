@@ -30,8 +30,40 @@ C2（站点接口）、C3（原生剧集详情页）已完成；Mac 真机整条
 
 **2026-12-11 真机验证**（iPhone 17，Leslie_iPhone17）：浏览页初始加载 `-999` 刷屏已修。根因是站点真实失败（WAF 按 TLS 指纹掐连接，-1005/-1200/-1001）触发自动重试 `webView.load`，覆盖在飞导航产生 -999；站点 self-redirect 又和 -999 交替自持。修复在 `BrowserView.swift`：两个 didFail 遇 `NSURLErrorCancelled` 直接忽略；重试用代际令牌 + 新主帧导航（policy/didCommit）取消挂起重试；重试计数按地址累计（上限 2）不因 didCommit 清零。Debug 装真机复跑：旧版 `加载失败 code=-999` 122 条，新版 **0 条**，剩余 7 次 -999 全部按「导航取消」忽略，日志稳定不再刷屏；起始页真实失败码 -1000 正常爆出。站点 WAF 拦截本身仍未解（网络问题，App 侧改不了，下载有 WebKit 兜底通道）。
 
-**已真机验证**（用户逐点确认）：手势 A/B 档回归、全屏旋转与锁定、选集面板集号、收藏更新提示、
-深浅模式、下拉刷新三态、三机型布局快照（`iOS/smoke/snapshot3.sh`）。
+**2026-12-11 Mac 端到端验证**（本地 Swift 驱动 SwiftDownloadCore）：真实站点 yeguodj.com 全链路通过——
+`DramaTarget.parse` → 登录/剧集 API（3 集全 playable）→ 新鲜直链 → 引擎下载 39 片 TS → 0/20/100% → ffprobe h264 720×1280 / 262.2s 完整可封装 MP4。
+Mac App 侧连续修复并用户验证：MP4 导出后先移出 HLS 目录再清理（此前 MP4 被自删）、下载完成路径回写、顶栏/浮层/选集格三处状态同源、剧集播放页浮层下载带剧集上下文落 `剧名/S02/剧名_s02epNN.mp4`。
+Mac 新功能：magpie 式侧边栏（可收起、下载/我的/设置页、我的页设置入口）、剧集页左右布局 + 收藏、浏览页剧集链接路由策略（整页导航 + SPA pushState 双入口）、调试日志镜像 `~/Library/Application Support/SmartDownloader/mac-dbg.log`。
+
+**2026-12-11 剧集页布局返工（根因是 SwiftUI 骨架，不是设计）**：第一版把顶栏放进 ScrollView 外的
+VStack + ZStack，实测页内容被排到视口上方 250pt（`content global y=-224`），而 ScrollView 的 ideal 高度
+= 内容高度，不钉尺寸时还把窗口撑到 1349（屏幕 949），顶栏与海报整块顶出可视区——用户看到的「只剩简介和选集」
+就是这个。改成 `GeometryReader(page) { ScrollView { … }.safeAreaInset(edge:.top){顶栏}.frame(page.size) }`
+后实测：页 1012×728 / 内容 y=86 / 海报 y=96，全部回到正确位置。**改这页前先看这段**，别把顶栏移回 VStack。
+
+**2026-12-11 Mac 剧集页重做（按站点网页版观感）**：深色底 + 品红 CTA，封面同时做整页模糊背景与左侧海报；
+页面从浮窗改成**导航页**（侧边栏留在左侧，返回即回原页；用 overlay 保住浏览页 WKWebView 不重载）；
+顶栏保留 返回/刷新/收藏/下载全部 图标与选集格的下载动作，按钮行是一键下载/播放/分享链接。
+两个真实缺陷一并修掉：
+① **拿不到封面** 是两层原因——接口字段读错（`cover_img`/`description`/`tags` 数组/`total_serial`，旧代码全读 nil），
+且图床 `pic.*` 下发密文、URLSession 直拉必败；改为隐藏 WKWebView 收割（站点 JS 解密成 blob → canvas 导出 JPEG →
+`~/Library/Application Support/SmartDownloader/covers/`，15 天），判据排除页面自带的模糊背景图、要求竖版海报位。
+② **心形点不动** 是命中区：`.stroke()` 形状的 Button 只有描边算可点；收藏改成顶栏圆形图标按钮（contentShape 在 label 内）。
+编译通过；App 内实测日志：`fetchInfo meta cover=y intro=213 tags=… epCount=8`、`[Cover] harvest OK pick 1086x1448 … blob:1`、
+二次进页 `[Cover] use cache`。**视觉与点击手感待用户点验**（未截图自验）。
+
+**2026-12-11 Mac 设置页补齐（对齐 iOS，用户「与 iOS 比设置里的内容缺的太多」）**：
+设置页六组齐 = 显示·外观（写入即下发 `NSApp.appearance`）/ 启动进入·启动时打开（下次启动生效，App 根读初值）/
+浏览·打开 Web 剧集页开关 / 浏览页快捷站点（增删改 + 默认加载单选，浏览页地址栏下方同源显示快捷条）/
+下载管理·未播放视频保留期 / 关于（版本、下载目录、日志位置、恢复默认带确认弹窗，全量回默认）。
+新增三个 Service：`MacAppearanceStore` / `MacLaunchTab` / `MacQuickLinkStore`（UserDefaults 读写，View 不碰）。
+`xcodebuild` **BUILD SUCCEEDED**；**视觉与交互待用户开 App 点验**（未截图自验）。
+iOS 的「播放器 · 全屏手势调节音量」Mac 无原生播放器，不设（不编造 iOS 专属项）。
+
+**2026-12-11 PlayerCore 独立包**（分支 feat/player-package）：`PlayerCore/` SPM 包已接入 iOS 工程，
+零数据依赖的播放判据下沉完成 6 类（手势阈值 / 倍速记账 PlaybackRatePolicy / 片尾 PlaybackEndPolicy /
+seek 锁 SeekPolicy / 姿态 OrientationPolicy / 手势几何 PlayerGesturePolicy），22 个纯单测全过，
+iOS 模拟器 BUILD SUCCEEDED；VM 改读包内单一事实源。
 
 **2026-12-02 横屏缺陷修复（模拟器 XCUITest 探针 + 像素/日志双向取证，待用户真机确认手感）**：
 
@@ -83,9 +115,9 @@ C2（站点接口）、C3（原生剧集详情页）已完成；Mac 真机整条
 - 全屏控件收起时长按：只出 2x 提示，不唤出整套控件
 - 剧集页「查看全部」13 集以后：点带下载图标的格子直接入队（批量仍用全选/下载所选）
 - 离开播放页倍速复位 1.0（换剧不继承上一部倍速）
-- macOS 原生 Swift 壳（`9b4c5a9`）+ 下载域 B2–B7：下载已全部走 `SwiftDownloadCore`（MP4 导出 / 4 集并发 / 取消重试 / 已下载面板 / 保留期清理），不再桥接 Python；Debug 构建与核心单测通过，**真机整条下载链路未验**
-- macOS 数据层 C1 + 站点接口 C2：SQLite schema 与 iOS 逐字一致，站点接口按 `video_auto.py` 同一协议（token 缓存 / AES 解密 / 每集重取新鲜直链）；离线单测全绿，**真实站点联网未验**
-- macOS 原生剧集详情页 C3：缓存优先显示、后台刷新详情、选集下载状态回写；嗅探下载与剧集下载共享同一个队列实例（全局 4 并发不变）。URL KVO、同文档导航与 JS history 钩子三路同步 SPA 地址。Debug 构建与 10 项相关单测通过，**真实站点详情/下载链路未验**
+- macOS 原生 Swift 壳（`9b4c5a9`）+ 下载域 B2–B7：下载已全部走 `SwiftDownloadCore`（MP4 导出 / 4 集并发 / 取消重试 / 已下载面板 / 保留期清理），不再桥接 Python；Debug 构建与核心单测通过；**2026-12-11 真实站点端到端已验证**（见 §3），MP4 自删 bug 已修
+- macOS 数据层 C1 + 站点接口 C2：SQLite schema 与 iOS 逐字一致，站点接口按 `video_auto.py` 同一协议（token 缓存 / AES 解密 / 每集重取新鲜直链）；**2026-12-11 真实站点登录/剧集接口/新鲜直链全通，离线单测全绿**
+- macOS 原生剧集详情页 C3：缓存优先显示、后台刷新详情、选集下载状态回写；嗅探下载与剧集下载共享同一个队列实例（全局 4 并发不变）。URL KVO、同文档导航与 JS history 钩子三路同步 SPA 地址；2026-12-11 改左右布局 + 收藏按钮 + 剧集链接路由策略，**真实站点详情链路已验**
 - macOS UI 主题与 iOS 一致：纸底/墨字/朱砂、浅深双外观、共用 `PaperGlyphs` 线稿；19 个纸本 token 已逐值对齐
 - macOS App 图标已补齐（`mac_app/SmartDownloaderMac/Assets.xcassets/AppIcon.appiconset`，与 iOS 同一套设计稿图层合成，macOS 圆角形状 + 824 留白）；Debug 构建产物含 `AppIcon.icns`，**Finder/Dock 实际显示待用户确认**
 
@@ -139,15 +171,15 @@ C2（站点接口）、C3（原生剧集详情页）已完成；Mac 真机整条
 | ① | 手势仲裁一个主人 | 阈值/判据 ✅；begin/changed/ended 串成状态机待做 |
 | ② | 下载账本一个索引 | `DownloadedEpisodeIndex` + 镜像回写 ✅；启动清理并入、时间/行为聚合待做 |
 | ③ | 集身份（`task.sort`） | ✅ |
-| ④ | 浏览页路由一个策略 | 未开工（= §4 第 2 条） |
+| ④ | 浏览页路由一个策略 | ✅ Mac 2026-12-11（剧集链接双入口 + 去重 + Web 开关）；iOS 真机待验 |
 | ⑤ | 底部栏可见性一个状态 | ✅（下载页已上报） |
 | ⑥ | 下载态 / 选集格一份 | ✅（派生 + 样式判据） |
 | ⑦ | 卡片快照一个值 | ✅（`refreshKey`） |
 | ⑧ | 图标坐标一份 + 删死图元 | ✅（458 → 128 行；三处重复坐标仍待合并） |
 | ⑨ | 半屏/二级页零件统一 | 选 m3u8 ✅；设置页站点编辑框例外待定 |
-| ⑩ | 播放域可测接缝 | 未开工（倍速记账 / 片尾 / seek 锁 / 姿态）；横屏这三项已用 XCUITest 探针工程 `iOS/smoke/out/ltest` 临时覆盖，可作为 ⑩ 的雏形 |
+| ⑩ | 播放域可测接缝 | ✅ 2026-12-11 PlayerCore 独立包：手势/倍速/片尾/seek 锁/姿态 6 类判据下沉 + 22 单测；iOS BUILD 通过 |
 
-顺序：⑩ → ④（④ 最后，需真机验）。
+顺序：⑩ ✅ → ④ Mac ✅（iOS 真机验待用户配合）。剩下：① 手势状态机、② 启动清理聚合、⑧ 三处重复坐标合并（均低优先，用户逐项拍板后排期）。
 
 **等用户配合的一件事**：横屏「偶发两条竖线」需要真机复现一次（2026-12-02 埋好取证通道，见 §4 第 2 条）；
 拿到 `player-dbg.log` 里的 `hidden leftover` / `hiddenWatch tick` / `frameRing ANOMALY` 行即可定案。

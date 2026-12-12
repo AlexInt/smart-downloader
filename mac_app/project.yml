@@ -33,6 +33,7 @@ targets:
       PRODUCT_BUNDLE_IDENTIFIER: com.firefish.smartdownloader.mac
       PRODUCT_NAME: Smart Downloader
       INFOPLIST_FILE: SmartDownloaderMac/Info.plist
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       CODE_SIGN_IDENTITY: "-"
       CODE_SIGN_STYLE: Automatic
       ENABLE_HARDENED_RUNTIME: NO

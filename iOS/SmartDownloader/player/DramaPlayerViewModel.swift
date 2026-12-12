@@ -1,3 +1,4 @@
+import PlayerCore
 import AVFoundation
 import UIKit
 import Combine
@@ -168,7 +169,8 @@ final class DramaPlayerViewModel: ObservableObject {
     }
     /// 倍速档位（2026-11-15 用户拍板移除 3.0×，现五档）：2.0 / 1.5 / 1.25 / 1.0 / 0.75
     /// 降序，与全屏抽屉和竖屏弹层同一份列表——两处不要各写一套
-    static let rateOptions: [Double] = [2.0, 1.5, 1.25, 1.0, 0.75]
+    /// 倍速档位单一事实源在 PlayerCore（全屏抽屉/竖屏弹层/VM 共用）
+    static let rateOptions: [Double] = PlaybackRatePolicy.rateOptions
     /// 倍速数字文案（不带「倍速」二字）：2.0 / 1.5 / 1.25 / 1.0 / 0.75。
     /// 做法是先按两位小数格式化再去掉末位的 0——旧实现用
     /// `replacingOccurrences(of: "0$")`（那是正则写法，字符串替换匹配不到字面量 "0$"），
@@ -402,7 +404,9 @@ final class DramaPlayerViewModel: ObservableObject {
         if let item = player.currentItem {
             let total = CMTimeGetSeconds(item.duration)
             let now = CMTimeGetSeconds(player.currentTime())
-            if total.isFinite, total > 0, now >= total - 0.2 {
+            // 片尾判定下沉 PlayerCore（PlaybackEndPolicy）——纯逻辑可单测，
+            // 末帧停帧口径全库一份（架构评审 ⑩）
+            if PlaybackEndPolicy.isAtEnd(current: now, duration: total) {
                 print("PLAYER_DBG [Playback] togglePlayback SKIP reason=atEnd at=\(Int(now))/\(Int(total))")
                 return
             }
@@ -621,7 +625,7 @@ final class DramaPlayerViewModel: ObservableObject {
             }
             return
         }
-        let ratio = min(max(fraction, 0), 1)
+        let ratio = SeekPolicy.clamp(fraction)
         scrubPreviewFraction = ratio
         if let item = player.currentItem {
             let total = CMTimeGetSeconds(item.duration)
@@ -637,11 +641,12 @@ final class DramaPlayerViewModel: ObservableObject {
     // MARK: - 触摸归属的共享判据（卡片 / 全屏 / 分页都问这里，别再各记一份）
 
     /// 长按 2x 能否起手：seek 已独占本次触摸时不允许插队
-    func canBeginFastForward() -> Bool { !isSeekGestureActive }
+    func canBeginFastForward() -> Bool { SeekPolicy.canBeginFastForward(seekGestureActive: isSeekGestureActive) }
 
     /// 长按松手后开吞单击窗（与横滑抬手同一存储：tapSuppressionDeadline）
     func suppressTapAfterLongPress() {
-        tapSuppressionDeadline = Date().addingTimeInterval(PlayerTouchTuning.tapSuppression)
+        tapSuppressionDeadline = SeekPolicy.tapSuppressionDeadline(now: Date(),
+                                                                   suppression: PlayerTouchTuning.tapSuppression)
     }
 
     /// 这次单击是否应被吞（长按松手 / 横滑抬手的 250ms 内）
@@ -697,7 +702,8 @@ final class DramaPlayerViewModel: ObservableObject {
         isSeekGestureActive = false
         // seek 独占过的触摸抬手：开吞单击窗，吞掉 SwiftUI tap 在横滑抬手时的误触发
         //（不设窗则每次横滑结束大概率误暂停，调查结论见 tapSuppressionDeadline 注释）
-        tapSuppressionDeadline = Date().addingTimeInterval(PlayerTouchTuning.tapSuppression)
+        tapSuppressionDeadline = SeekPolicy.tapSuppressionDeadline(now: Date(),
+                                                                   suppression: PlayerTouchTuning.tapSuppression)
         scheduleScrubLinger()
         print("PLAYER_DBG [Playback] seekGesture end")
     }
@@ -777,7 +783,7 @@ final class DramaPlayerViewModel: ObservableObject {
     /// 切换常驻倍速（倍速抽屉点选）。正在播则立即生效；暂停中只记账，
     /// 恢复播放时由 applyRate 下发（AVPlayer 在 rate=0 时设 rate 会直接开播，不能盲设）。
     func setPlaybackRate(_ rate: Double) {
-        guard Self.rateOptions.contains(rate) else {
+        guard PlaybackRatePolicy.isValidRate(rate) else {
             print("PLAYER_DBG [Playback] setRate SKIP reason=notInOptions rate=\(rate)")
             return
         }

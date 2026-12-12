@@ -8,6 +8,9 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-12-11 | [mac-drama-page-dark](sessions/2026-12-11-mac-drama-page-dark.md) | Mac 剧集页按网页版重做（深色+封面模糊背景、导航页、封面收割） | done |
+| 2026-12-11 | [mac-settings-ios-parity](sessions/2026-12-11-mac-settings-ios-parity.md) | Mac 设置页补齐对齐 iOS（外观/启动/快捷站点/恢复默认） | done |
+| 2026-12-11 | [2026-12-11-mac-sidebar-playercore](sessions/2026-12-11-2026-12-11-mac-sidebar-playercore.md) | Mac 侧边栏/下载修复 + PlayerCore 独立包 | done |
 | 2026-12-11 | [browser-1005-addressbar](sessions/2026-12-11-browser-1005-addressbar.md) | 浏览页 -1005 与地址栏清空修复（Shadowrocket 全局路由定案） | done |
 | 2026-12-11 | [browser-999-fix](sessions/2026-12-11-browser-999-fix.md) | iOS 浏览页初始加载 -999 刷屏修复 | done |
 | 2026-12-04 | [agegate-adclass-collision](sessions/2026-12-04-agegate-adclass-collision.md) | 浏览页年龄门被广告词表误删（iOS 首次进站只剩半透明背板） | partial |
@@ -31,3 +34,4 @@
 | 2026-11-26 | [three-ui-fixes-1126](sessions/2026-11-26-three-ui-fixes-1126.md) | 全屏长按/查看全部直点/换剧倍速复位 | partial |
 | 2026-11-23 | [doc-single-source](sessions/2026-11-23-doc-single-source.md) | 文档收敛：HANDOFF 只留当前状态 | done |
 | 2026-11-23 | [architecture-review-10-items](sessions/2026-11-23-architecture-review-10-items.md) | 架构评审 10 项：集号/账本/索引/手势/底栏/卡片快照（8/10） | partial |
+| 2026-12-12 | [mac-drama-related](sessions/2026-12-11-mac-drama-page-dark.md) | 剧集页删除确认 + 猜你喜欢 + 封面统一缓存 + 推荐点卡进错剧（站点卡面≠href） | done |

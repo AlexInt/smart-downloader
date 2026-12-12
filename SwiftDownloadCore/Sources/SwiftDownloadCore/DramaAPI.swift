@@ -86,13 +86,31 @@ public final class SDDramaSession {
                                    sort: ep["sort"] as? Int ?? 0,
                                    playable: Self.isTrue(access?["can_play"]),
                                    canPlay: access == nil ? nil : Self.isTrue(access?["can_play"]),
-                                   downloaded: false, folder: nil)
+                                   downloaded: false, folder: nil,
+                                   isNew: Self.isTrue(ep["is_new"]))
         }
+        // 字段映射（2026-12-11 实证修正）：接口真实键名与旧代码假设不一致，旧代码读
+        // drama["cover"] / ["intro"] / ["tags"] as? String 全部落 nil，导致 Mac 剧集页
+        // 没有封面、没简介、没标签。接口真实结构：
+        //   cover_img（不是 cover；social_cover 常为空串）、description（不是 intro，
+        //   缺省时退 episode_description）、tags 是**数组**、total_serial（不是 episode_count）。
+        let cover = Self.firstNonEmpty(drama["cover_img"], drama["episode_cover"], drama["social_cover"])
+        let intro = Self.firstNonEmpty(drama["description"], drama["episode_description"])
+        let tags: String? = {
+            if let list = drama["tags"] as? [String] {
+                let joined = list.filter { !$0.isEmpty }.joined(separator: " ")
+                return joined.isEmpty ? nil : joined
+            }
+            return drama["tags"] as? String
+        }()
+        let episodeCount = (drama["total_serial"] as? Int) ?? (drama["episode_count"] as? Int)
+        print("MAC_DBG [CHECK] fetchInfo meta name=\(name) cover=\(cover?.isEmpty == false ? "y" : "n") "
+              + "intro=\(intro?.count ?? 0) tags=\(tags ?? "nil") epCount=\(episodeCount.map(String.init) ?? "nil")")
         SDDramaCache.saveInfo(site: target.site, dramaID: target.dramaID, name: name,
                               updateStatus: drama["update_status"] as? String,
-                              cover: drama["cover"] as? String, intro: drama["intro"] as? String,
-                              tags: drama["tags"] as? String,
-                              episodeCount: drama["episode_count"] as? Int,
+                              cover: cover, intro: intro,
+                              tags: tags,
+                              episodeCount: episodeCount,
                               apiDetail: String(data: try JSONSerialization.data(withJSONObject: drama,
                                                                                   options: [.sortedKeys]),
                                                 encoding: .utf8),
@@ -168,11 +186,57 @@ public final class SDDramaSession {
         return ""
     }
 
+    /// 只查剧名（推荐卡配对用）：`playlet/play` 一部一次，不发 DB 写、不要求有剧集。
+    ///
+    /// 为什么需要它：网页版「猜你喜欢」的卡片文字/海报与卡片 href **可能不是同一部剧**
+    /// （2026-12-12 实证：卡面「姨见钟情」的 href 指向 4665「神豪外挂」；用户实报
+    /// 「点进去是另外一个剧集」）。本站接口按剧号返回的剧名是权威的，所以配对口径改为
+    /// 「接口剧名 ↔ 卡片文字」，剧号取接口那一个——iOS 的 bindRecCovers 就是这个算法。
+    /// - Returns: [href 里的剧号: 接口剧名]（查不到的 id 不出现）
+    public func fetchNames(playletIDs: [String], concurrency: Int = 3) -> [String: String] {
+        guard let constants = try? self.constants() else {
+            print("MAC_DBG [Related] names FAIL reason=noConstants")
+            return [:]
+        }
+        token = login(constants)
+        let ids = Array(Set(playletIDs.filter { Int($0) != nil })).sorted()
+        guard !ids.isEmpty else { return [:] }
+        var result: [String: String] = [:]
+        let lock = NSLock()
+        let semaphore = DispatchSemaphore(value: max(1, concurrency))
+        let group = DispatchGroup()
+        for id in ids {
+            semaphore.wait()
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                defer { semaphore.signal(); group.leave() }
+                do {
+                    let data = try self.fetchDramaData(constants, playletID: id)
+                    guard let drama = data["data"] as? [String: Any],
+                          let name = drama["drama_name"] as? String, !name.isEmpty else {
+                        print("MAC_DBG [Related] names id=\(id) → 无剧名")
+                        return
+                    }
+                    lock.lock(); result[id] = name; lock.unlock()
+                    print("MAC_DBG [Related] names id=\(id) name=\(name)")
+                } catch {
+                    print("MAC_DBG [Related] names id=\(id) FAIL \(error)")
+                }
+            }
+        }
+        _ = group.wait(timeout: .now() + 40)
+        return result
+    }
+
     private func fetchDramaData(_ constants: Constants) throws -> [String: Any] {
+        try fetchDramaData(constants, playletID: target.dramaID)
+    }
+
+    private func fetchDramaData(_ constants: Constants, playletID: String) throws -> [String: Any] {
         do {
             return try apiPost(target.site, "api/playlet/play", token,
-                               ["playlet_id": target.dramaID,
-                                "video_id": target.dramaID,
+                               ["playlet_id": playletID,
+                                "video_id": playletID,
                                 "episode_id": "0"], constants)
         } catch let error as SDDramaAPIError where error == .apiError("HTTP 0 errcode=-1 token expired") {
             defaults.removeObject(forKey: "SDDramaAPI.token.\(target.site)")
@@ -292,5 +356,15 @@ public final class SDDramaSession {
         if let number = value as? NSNumber { return number.boolValue }
         if let string = value as? String { return string == "1" || string == "true" }
         return false
+    }
+
+    /// 取第一个非空字符串（接口里同义字段常互缺，social_cover 等还可能是空串）
+    private static func firstNonEmpty(_ values: Any?...) -> String? {
+        for value in values {
+            if let text = value as? String, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                return text
+            }
+        }
+        return nil
     }
 }

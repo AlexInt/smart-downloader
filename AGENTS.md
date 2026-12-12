@@ -286,6 +286,25 @@ cd iOS && xcodebuild -project SmartDownloader.xcodeproj -scheme SmartDownloader 
 
 所以模拟器排障**唯一可靠通道是屏幕**：临时在界面上压一层 `Text` 显示探针值 → 截图 → 读图；要判几何就从 `simctl io screenshot` 的 PNG 里按列扫颜色找边界（Swift + CoreGraphics 写个小脚本，本机无 PIL）。真机走 `devicectl --console` + `PLAYER_DBG` 日志，不受此限。
 
+## Mac App 注意事项（2026-12-11 剧集页重做时沉淀）
+
+- **剧集页是导航页，不是浮窗**（用户 2026-12-11 明确要求）：`SmartDownloaderMacApp` 里是「侧边栏 + 内容区」，
+  剧集页用 `content(...)` 上的 `overlay` 覆盖内容区，返回即回到原页；**不要改回 `paperModal`**。
+  用 overlay 而不是 switch 的原因：浏览页 `WKWebView` 保持挂载，返回时不用重新加载。
+  剧集页顶栏保留动作图标（返回 / 刷新 / 收藏 / 下载全部），按钮行是一键下载 / 播放 / 分享。
+- **剧集页走网页版视觉（深色 + 品红 CTA）**，不跟随纸本浅色 token（`DramaDark` 是页内私有配色，
+  不要把它搬进 `PaperColor`）；封面同时用作整页模糊背景与左侧海报。
+- **站点接口字段真实键名**（旧代码读错的三个，2026-12-11 实证）：`cover_img`（不是 `cover`）、
+  `description`（不是 `intro`）、`tags` 是**数组**、集数在 `total_serial`（不是 `episode_count`）。
+  读错的表现是「剧集页没封面/没简介/没标签」，不是接口坏了——先看 `MAC_DBG [CHECK] fetchInfo meta` 行。
+- **封面只能靠隐藏 WebView 收割**：图床 `pic.*` 下发的是密文（curl 200 + `image/png` 头但字节不是图片），
+  URLSession / AsyncImage 直拉必失败；做法与 iOS `DramaMetaHarvester` 同路——隐藏 WKWebView 打开
+  `{site}/drama/detail/{id}/`，等站点 JS 解密成 `blob:`，再 canvas 导出 JPEG 落
+  `~/Library/Application Support/SmartDownloader/covers/`（15 天）。判据必须**排除页面自带的模糊背景图**
+  （同页有两张同源 img，class 含 `blur` 那张面积最大），并要求竖版海报位——否则存下来的是品牌 banner 或一片糊。
+- **`MacDebugLogMirror` 必须关 stdio 缓冲**：stdout 重定向到文件默认全缓冲，日志要攒满 4KB 才落盘，
+  表现为「刚操作了但日志里什么都没有」（已加 `setvbuf(_IONBF)`）。Debug 定帧参数 `-dramaPreview <剧集页 URL>`。
+
 ## 文档与提交
 
 - 交接状态（已完成 / 待办 / 进度）见根目录 `HANDOFF.md`；本文档只维护规则与约定。每完成一个任务**只更新 HANDOFF 的状态段（§3 已验证/未测、§4 已知问题、§7 下一步）**，不要往 HANDOFF 或本文堆变更日志。

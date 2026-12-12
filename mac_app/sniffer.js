@@ -17,6 +17,11 @@
     try { return /\.m3u8(\?|#|$)/i.test(u); } catch (e) { return false; }
   }
 
+  // 已下载完成的视频 URL：完成按钮变「已下载 ✓」禁用，换视频才恢复
+  //（2026-12-11 用户实报「下载完显示下载视频，不会再次误点击下载吗」——
+  //  终态后任务已出队，再点会真的重新下载）
+  var downloadedURL = null;
+
   function record(u, source) {
     if (!u) return;
     u = String(u);
@@ -201,6 +206,7 @@
   var dlBtn = makeBtn();
 
   function setBtn(text, bg, color, disabled) {
+    if (window.__sdDbg) console.log('[SNIFFER] setBtn:', text);
     dlBtn.textContent = text;
     dlBtn.disabled = !!disabled;
     if (nativeShell) {
@@ -216,11 +222,29 @@
   function updateButton() {
     if (!found.length) {
       setBtn('未检测到视频', '#48484a', '#8e8e93', true);
-    } else {
-      setBtn('下载视频', '#30d158', '#fff', false);
+      return;
     }
+    var url = sel.value || (found.length ? found[found.length - 1].url : '');
+    if (url && url === downloadedURL) {
+      setBtn('已下载 ✓', '#48484a', '#fff', true);
+      return;
+    }
+    // 本集已在下载库（原生注入 __sdDownloadedSorts）：再进页面浮层直接显示已下载
+    // （2026-12-11 用户实报：ep09.mp4 已有，浮层却还是「下载视频」）
+    var epNum = null;
+    try {
+      var m = (location.pathname || '').match(/\/ep-(\d+)/);
+      if (m) epNum = parseInt(m[1], 10);
+    } catch (e) {}
+    if (epNum && window.__sdDownloadedSorts && window.__sdDownloadedSorts.indexOf(epNum) >= 0) {
+      setBtn('已下载 ✓', '#48484a', '#fff', true);
+      return;
+    }
+    setBtn('下载视频', '#30d158', '#fff', false);
   }
   updateButton();
+  // 原生重注入已下载集号表（SPA 软导航进 ep-N 页）后重算按钮态
+  document.addEventListener('sd-downloaded-sorts', function () { updateButton(); });
 
   // 取消 / 重试：下载中显示「取消」，失败后显示「重试」（B4）。
   var lastKnownURL = '';
@@ -252,7 +276,15 @@
     lastKnownURL = url;
     setBtn('开始下载...', '#0a84ff', '#fff', true);
     showCancel();
-    pywebview.api.download(url, document.title || '');
+    // Bug B（2026-12-11）：入队被去重跳过（同 URL 已在排队/飞行）时
+    // 原来忽略返回值，按钮永远停在「开始下载...」。ok=false → 直接回「下载视频」。
+    pywebview.api.download(url, document.title || '').then(function (r) {
+      if (r && r.ok === false) {
+        setBtn('已在下载队列', '#5e5ce6', '#fff', false);
+        setTimeout(function () { updateButton(); }, 1500);
+        hideAux();
+      }
+    });
   }
   dlBtn.onclick = startDownload;
 
@@ -283,28 +315,48 @@
   }
 
   // ---- 轮询下载状态 ----
+  // 主通道：window.__sdStatus（原生每次状态变化经 __sdSetStatus 推送，同步变量）。
+  // 2026-12-11 用户实报「浮层一直开始下载...」：原轮询走 pywebview.api.get_status()
+  // 桥调用——桥 Promise 任何一环断掉（页面导航重注入/桥重建）按钮就永远卡死。
+  // 现在轮询读推送变量（无桥依赖），桥 get_status 只做兜底（每 2s 一次）。
   var lastState = 'idle';
-  setInterval(function () {
-    if (!window.pywebview || !pywebview.api) return;
-    pywebview.api.get_status().then(function (st) {
-      if (!st) return;
-      if (st.state === 'downloading') {
-        var pct = st.total ? Math.round(st.current / st.total * 100) : 0;
-        setBtn('下载中 ' + st.current + '/' + st.total + ' (' + pct + '%)', '#0a84ff', '#fff', true);
-        showCancel();
-      } else if (st.state !== lastState) {
-        if (st.state === 'done') {
-          // 原生顶栏已经显示「下载完成」；不再弹 JS alert（与 iOS 一致，用户要求无弹窗）
-          hideAux();
-          updateButton();
-        } else if (st.state === 'error') {
-          // 错误详情显示在原生顶栏；浮层给「重试」入口（B4）
-          hideAux();
-          setBtn('下载视频', '#30d158', '#fff', false);
-          if (lastKnownURL) showRetry();
-        }
+  var lastBridgePoll = 0;
+  function applyState(st) {
+    if (!st) return;
+    if (window.__sdDbg && st.state !== lastState) console.log('[SNIFFER] poll state:', lastState, '→', st.state);
+    if (st.state === 'downloading') {
+      var pct = st.total ? Math.round(st.current / st.total * 100) : 0;
+      setBtn('下载中 ' + st.current + '/' + st.total + ' (' + pct + '%)', '#0a84ff', '#fff', true);
+      showCancel();
+    } else if (st.state === 'waiting' || st.state === 'parsing') {
+      setBtn(st.state === 'waiting' ? '排队中...' : '解析中...', '#5e5ce6', '#fff', true);
+      showCancel();
+    } else if (st.state === 'done' || st.state === 'error') {
+      // 终态：完成 →「已下载 ✓」禁用（防止误点重复下载，2026-12-11 用户实报）；
+      // 失败 → 恢复「下载视频」+ 重试入口。详情都在原生顶栏。
+      if (st.state === 'done') {
+        var finURL = sel.value || (found.length ? found[found.length - 1].url : '');
+        if (finURL) downloadedURL = finURL;
+        setBtn('已下载 ✓', '#48484a', '#fff', true);
+        hideAux();
+      } else {
+        hideAux();
+        setBtn('下载视频', '#30d158', '#fff', false);
+        if (lastKnownURL) showRetry();
       }
-      lastState = st.state;
-    });
+    } else if (st.state === 'idle' && st.state !== lastState) {
+      updateButton();
+    }
+    lastState = st.state;
+  }
+  setInterval(function () {
+    // 主通道：原生推送的 __sdStatus
+    if (window.__sdStatus) applyState(window.__sdStatus);
+    // 兜底：每 2s 走一次桥（推送链因页面重注入断掉时仍能追上状态）
+    var now = Date.now();
+    if (now - lastBridgePoll > 2000 && window.pywebview && pywebview.api) {
+      lastBridgePoll = now;
+      pywebview.api.get_status().then(applyState).catch(function () {});
+    }
   }, 500);
 })();

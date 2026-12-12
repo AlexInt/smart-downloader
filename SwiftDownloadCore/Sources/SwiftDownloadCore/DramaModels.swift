@@ -26,15 +26,18 @@ public struct SDCachedEpisode: Equatable, Sendable {
     public var canPlay: Bool?
     public var downloaded: Bool
     public var folder: String?
+    /// 接口 `is_new`：站点标记的新集（剧集页选集格的金/品红「新」角标用它）
+    public var isNew: Bool
 
     public init(id: Int, sort: Int, playable: Bool, canPlay: Bool? = nil,
-                downloaded: Bool = false, folder: String? = nil) {
+                downloaded: Bool = false, folder: String? = nil, isNew: Bool = false) {
         self.id = id
         self.sort = sort
         self.playable = playable
         self.canPlay = canPlay
         self.downloaded = downloaded
         self.folder = folder
+        self.isNew = isNew
     }
 }
 
