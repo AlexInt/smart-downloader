@@ -537,7 +537,7 @@ struct DramaDetailView: View {
             .padding(1)
         case .done:
             RoundedRectangle(cornerRadius: 10)
-                .stroke(DramaDark.accent.opacity(0.9), lineWidth: 1.5)
+                .stroke(Color.white.opacity(0.30), lineWidth: 1.2)
                 .padding(1)
         }
     }
@@ -549,7 +549,7 @@ struct DramaDetailView: View {
         case .done:
             Image(systemName: "folder.fill")
                 .font(.system(size: 9))
-                .foregroundStyle(DramaDark.accent)
+                .foregroundStyle(Color.white.opacity(0.75))
         case .failed:
             Image(systemName: "exclamationmark")
                 .font(.system(size: 9, weight: .bold))
@@ -572,7 +572,7 @@ struct DramaDetailView: View {
 
     private func cellFill(_ phase: EpisodeDownloadPhase, playable: Bool) -> Color {
         switch phase {
-        case .done: return DramaDark.accent.opacity(0.22)
+        case .done: return Color.white.opacity(0.17)      // 已下载 = 浅纸白实底（不再用品红，2026-12-11 用户要求）
         case .queued, .active: return DramaDark.accent.opacity(0.14)
         case .failed: return DramaDark.danger.opacity(0.18)
         case .idle: return playable ? Color.white.opacity(0.045) : Color.white.opacity(0.02)
@@ -581,7 +581,7 @@ struct DramaDetailView: View {
 
     private func cellBorder(_ phase: EpisodeDownloadPhase, playable: Bool) -> Color {
         switch phase {
-        case .done: return DramaDark.accent.opacity(0.95)
+        case .done: return Color.white.opacity(0.30)
         case .queued, .active: return DramaDark.accent.opacity(0.55)
         case .failed: return DramaDark.danger.opacity(0.85)
         case .idle: return playable ? Color.white.opacity(0.10) : Color.white.opacity(0.05)
@@ -590,7 +590,7 @@ struct DramaDetailView: View {
 
     private func textColor(_ phase: EpisodeDownloadPhase, playable: Bool) -> Color {
         switch phase {
-        case .done: return DramaDark.accent
+        case .done: return DramaDark.ink                   // 已下载数字 = 纸白
         case .queued, .active: return DramaDark.ink
         case .failed: return DramaDark.danger
         case .idle: return playable ? DramaDark.ink.opacity(0.88) : DramaDark.inkFaint
