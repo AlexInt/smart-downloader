@@ -181,15 +181,19 @@ struct DramaDetailView: View {
     private var heroBlock: some View {
         HStack(alignment: .top, spacing: 24) {
             poster
-            VStack(alignment: .leading, spacing: 14) {
+            // 剧名 / 标签 / 主按钮三段之间留足呼吸（2026-12-12 用户要求加大间距）：
+            // 原来统一 spacing 14 挤在一起，28pt 剧名下面紧贴标签胶囊，标签下面又紧贴实心按钮。
+            VStack(alignment: .leading, spacing: 0) {
                 Text(viewModel.drama?.name ?? "剧集")
                     .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(DramaDark.ink)
                     .fixedSize(horizontal: false, vertical: true)
 
                 tagsRow
+                    .padding(.top, 20)
 
                 actionRow
+                    .padding(.top, 26)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 4)
