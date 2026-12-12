@@ -221,3 +221,25 @@ files: [mac_app/SmartDownloaderMac/DramaDetailView.swift, mac_app/SmartDownloade
 ### 踩坑
 - 第一次验证第三态失败：选的那集在回落目录里**真的有文件**，磁盘扫描认为它「在」，自然不会判不可用——验状态要挑磁盘上确实没有的集。
 - 并行启动两个 App 实例时日志会交叉缺失（同一个日志文件），验证前先 `pkill` 干净。
+
+## 追加 7（2026-12-12）同剧名不同季互相串已下载集
+
+### 现象
+用户实报「有五个姐姐的我 S01 没下载却显示下载了几集」。磁盘上只有 `tx/有五个姐姐的我/S02/ep08-10.mp4`。
+
+### 根因
+`SDEpisodeIndex.downloadedSorts(seriesName:)` 把 `<stem>/` 下**所有** `S\d+` 目录都扫了，
+而「X」与「X第二季」剥季号后 stem 相同（共用剧目录，季信息只在 S01/S02 子目录里），
+于是第二季下过的集被算到第一季头上。返回的集号直接决定选集格 done 态与「已下载✓」。
+
+### 修法
+`downloadedSorts` 用 `seasonNumber(fromSeriesName:)` 算出本剧季号，只扫同名季目录
+（`seasonNumber(ofDirectory:)` 解析 S01/S1/s2；兼容零填充与否）。
+加日志 `[Index] downloadedSorts name=… season=S… sorts=[…]`，一眼可核对。
+
+### 验证
+- 3445「有五个姐姐的我」→ `season=S1 sorts=[]`（修复前会是 [8,9,10]）
+- 3935「有五个姐姐的我第二季」→ `season=S2 sorts=[8, 9, 10]`（没被修坏）
+
+### 教训
+凡「按剧名找目录」的地方都要显式带上季号——剧目录是 stem 共享的，季只在下一层。
