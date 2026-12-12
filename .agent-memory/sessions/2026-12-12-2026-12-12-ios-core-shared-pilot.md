@@ -70,6 +70,16 @@ iOS 与 Mac 的公共逻辑长期各抄一份（数据层/接口/引擎/索引/�
 - iOS：`DramaCoverCache` 的目录/文件名/有效期/写入全部委派（保留自己的 URLSession 兜底 `fetch` 与 v1 遗留清理）。
 - 验证：Mac / iOS 双端构建通过，核心 34 测试全过。**仍未真机运行验证封面与推荐绑定**。
 
+## 第四刀（同日）浏览页脚本进核心
+
+- `AdCleanerScript`（698 行）、`AgeGateScript`（367 行）从 `iOS/SmartDownloader/Browser/` 迁到
+  `SwiftDownloadCore/Sources/SwiftDownloadCore/`，类型改 `public enum` + `public static let source`。
+- Mac 工程里那两条跨目录引用（`path = ../iOS/SmartDownloader/Browser`）连同空 group 一起删掉；
+  iOS pbxproj 里的两条文件引用也删掉。两端消费者补 `import SwiftDownloadCore`。
+- 现在 Mac 只剩**一条**跨树引用：`PaperGlyphs.swift`（SwiftUI 设计文件），它不属于逻辑层，
+  下一步要么并进纸本设计模块，要么保留——不该塞进不依赖 SwiftUI 的核心包。
+- 验证：Mac / iOS 双端构建通过，核心 34 测试全过。
+
 ## 未完成 / 下一步
 
 - [ ] 在模拟器/真机实测一次「已下载列表 + 播放定位」是否与改动前一致（只验证了构建）。
