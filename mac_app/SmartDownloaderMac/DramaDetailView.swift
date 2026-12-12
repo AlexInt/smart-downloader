@@ -121,13 +121,13 @@ struct DramaDetailView: View {
             Button { onClose() } label: {
                 HStack(spacing: 6) {
                     Image(systemName: "chevron.left")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
                     Text("返回")
-                        .font(.system(size: 12))
+                        .font(.system(size: 13))
                 }
                 .foregroundStyle(DramaDark.inkSub)
-                .padding(.horizontal, 11)
-                .frame(height: 30)
+                .padding(.horizontal, 13)
+                .frame(height: 36)
                 .background(Capsule().fill(Color.white.opacity(0.08)))
                 .contentShape(Capsule())
             }
@@ -143,13 +143,13 @@ struct DramaDetailView: View {
 
             Spacer()
 
-            // 刷新
+            // 刷新（2026-12-12 用户要求放大：图标 13→16，圆片 30→38）
             Button { viewModel.load() } label: {
                 Image(systemName: "arrow.clockwise")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(DramaDark.inkSub)
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(Color.white.opacity(0.08)))
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill(Color.white.opacity(0.09)))
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -158,10 +158,10 @@ struct DramaDetailView: View {
             // 收藏（与下面按钮行的收藏同一状态）
             Button { viewModel.toggleFavorite() } label: {
                 Image(systemName: viewModel.isFavorite ? "star.fill" : "star")
-                    .font(.system(size: 13, weight: .medium))
+                    .font(.system(size: 16, weight: .medium))
                     .foregroundStyle(viewModel.isFavorite ? DramaDark.accent : DramaDark.inkSub)
-                    .frame(width: 30, height: 30)
-                    .background(Circle().fill(Color.white.opacity(0.08)))
+                    .frame(width: 38, height: 38)
+                    .background(Circle().fill(Color.white.opacity(0.09)))
                     .contentShape(Circle())
             }
             .buttonStyle(.plain)
@@ -169,7 +169,7 @@ struct DramaDetailView: View {
 
         }
         .padding(.horizontal, 22)
-        .frame(height: 54)
+        .frame(height: 58)
         .background(
             LinearGradient(colors: [Color.black.opacity(0.72), Color.black.opacity(0.0)],
                            startPoint: .top, endPoint: .bottom)
