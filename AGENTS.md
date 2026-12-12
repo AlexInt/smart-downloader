@@ -19,7 +19,7 @@
 | 站点全自动 CLI | `video_auto.py` | 调站点加密 API 取全剧集直链（**站点地址从输入的剧集页 URL 推导，代码内不硬编码站点**） |
 | GUI | `streamlit_app.py` | Streamlit Web 界面 |
 | Mac App | `mac_app/build_swift_app.sh` | SwiftUI + WKWebView + JS 嗅探；下载/数据/站点接口走 `SwiftDownloadCore`，旧 pywebview 入口待 F 段退役 |
-| iOS App | `iOS/SmartDownloader.xcodeproj` | WKWebView 嗅探 + Swift 版下载核心 + 本地 HLS 离线播放 |
+| iOS App | `iOS/SmartDownloader.xcodeproj` | WKWebView 嗅探 + 本地 HLS 离线播放；磁盘索引等已改用 `SwiftDownloadCore` 共享包 |
 
 ## 代码布局
 
@@ -29,7 +29,7 @@ core/                  # Python 下载核心（全形态共用，勿做站点特
   extractor.py         #   网页 m3u8 提取（Selenium）
   queue.py / utils.py  #   队列 / 工具
 video_auto.py          # 视频资源站全自动脚本（独立，勿把站点逻辑混入 core/）
-SwiftDownloadCore/     # 跨平台 Swift 下载/数据/站点接口核心（Mac App 在用，iOS 暂不切换）
+SwiftDownloadCore/     # 跨平台 Swift 下载/数据/站点接口核心（Mac 已在用；iOS 2026-12-12 起接入本地包，逐步换掉自抄副本）
 mac_app/               # Mac 桌面 App（SwiftUI + WKWebView + sniffer.js；旧 pywebview 入口待退役）
 iOS/                   # iPhone App（详见 iOS/README.md）
   SmartDownloader/     #   Swift 源码（folder-sync，新文件放入即自动编译）
