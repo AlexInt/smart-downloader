@@ -47,6 +47,7 @@ xcuserdata/
 *.xcuserstate
 
 # iOS 冒烟测试产物
+iOS/smoke/wkrouteprobe
 iOS/smoke/coretest
 iOS/smoke/deduptest
 iOS/smoke/datatest

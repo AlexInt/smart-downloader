@@ -44,13 +44,18 @@ specs/                 # 设计文档（如存在）
 python3 main.py "<m3u8或网页URL>" -o ~/Downloads/tx
 python3 video_auto.py "<剧集页URL>" --all        # 全剧存到 输出目录/剧名/ 子目录
 
-# iOS 冒烟（Mac 上验证核心，不需手机；依赖清单统一在 iOS/smoke/build.sh）
-bash iOS/smoke/build.sh                                         # 先编共享包模块，再编 coretest / deduptest
+# iOS 冒烟与站点调查工具（Mac 上跑，不需手机；依赖清单统一在 iOS/smoke/build.sh）
+bash iOS/smoke/build.sh                                         # 先编共享包模块，再编全部 9 个工具
 cd iOS/smoke
 SMARTDOWNLOADER_DIR="$PWD/out" ./coretest                       # Apple 测试流端到端
 SMARTDOWNLOADER_FORCE_WEBKIT=1 ./coretest "<m3u8>" ep1          # 强制走 WebKit 兜底通道
 SMARTDOWNLOADER_DIR="$PWD/out/dedup-fixture" ./deduptest        # 同集去重 12 断言（集号 / 下载态派生 / 手势判据）
 SMARTDOWNLOADER_DIR="$PWD/out/data-fixture" ./datatest          # 缓存/行为数据写路径 33 断言（详情落库 / 元数据合并 / 进度）
+SMARTDOWNLOADER_DIR="$PWD/out/coretest-run" ./playtest "$PWD/out/coretest-run/smoke_test"  # 本地 HLS 播放
+./videocli "<剧集页URL>"                                         # 真实站点取 m3u8（供 coretest 端到端）
+./dumpdrama "<剧集页URL>"                                        # 剧集接口整包 + 页面 HTML 调查
+./ageprobe "http://127.0.0.1:8899/agegate-fixture.html" 6 both 402 569   # 年龄门/广告清理探针（先在 iOS/smoke 起静态服务）
+./wkrouteprobe "<首页URL>"                                       # 卡片是真 <a href> 还是 SPA 跳转
 
 # iOS 工程
 xcodebuild -project iOS/SmartDownloader.xcodeproj -scheme SmartDownloader \
