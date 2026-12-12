@@ -147,6 +147,99 @@ public enum SDDramaCache {
         return result
     }
 
+    /// 追更行（「我的 · 追更」用）：连载中（非完结）的剧按最近抓取倒序，
+    /// 每部附「最后一集是否已下载」——「已下完」筛选需要它，调用方只装配不写 SQL。
+    public struct SDChasingRow: Sendable {
+        public let site: String
+        public let dramaID: String
+        public let name: String
+        public let status: String
+        public let cover: String?
+        /// 最后一集（sort 最大）是否已下载；无剧集行 → false
+        public let lastEpisodeDownloaded: Bool
+
+        public init(site: String, dramaID: String, name: String, status: String,
+                    cover: String?, lastEpisodeDownloaded: Bool) {
+            self.site = site
+            self.dramaID = dramaID
+            self.name = name
+            self.status = status
+            self.cover = cover
+            self.lastEpisodeDownloaded = lastEpisodeDownloaded
+        }
+    }
+
+    public static func chasingRows(dbURL: URL? = nil) -> [SDChasingRow] {
+        guard let db = openDB(dbURL) else { return [] }
+        defer { sqlite3_close(db) }
+        var stmt: OpaquePointer?
+        let sql = """
+        SELECT site, drama_id, name, update_status, cover, fetched_at,
+               (SELECT e.downloaded FROM drama_episodes e
+                 WHERE e.site = drama_cache.site AND e.drama_id = drama_cache.drama_id
+                 ORDER BY e.sort DESC LIMIT 1) AS last_downloaded
+        FROM drama_cache
+        WHERE update_status IS NOT NULL AND update_status != ''
+          AND update_status NOT LIKE '%完结%' AND update_status NOT LIKE '%全%'
+        ORDER BY fetched_at DESC;
+        """
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            SDDramaDatabase.fail(db, "chasingRows prepare")
+            return []
+        }
+        defer { sqlite3_finalize(stmt) }
+        var rows: [SDChasingRow] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            rows.append(SDChasingRow(site: SDBind.columnText(stmt, 0) ?? "",
+                                     dramaID: SDBind.columnText(stmt, 1) ?? "",
+                                     name: SDBind.columnText(stmt, 2) ?? "",
+                                     status: SDBind.columnText(stmt, 3) ?? "",
+                                     cover: SDBind.columnText(stmt, 4),
+                                     // 无剧集行时 last_downloaded 为 NULL → 未下完，符合口径
+                                     lastEpisodeDownloaded: (SDBind.columnInt(stmt, 6) ?? 0) != 0))
+        }
+        return rows
+    }
+
+    /// 详情整包最近一次抓取时间（detail_fetched_at，ISO8601）；从未抓过返回 nil。
+    /// 新鲜度判定用：15 天内不重抓详情（harvesting 的闸门）。
+    public static func detailFetchedAt(site: String, dramaID: String, dbURL: URL? = nil) -> Date? {
+        guard let db = openDB(dbURL) else { return nil }
+        defer { sqlite3_close(db) }
+        var stmt: OpaquePointer?
+        let sql = "SELECT detail_fetched_at FROM drama_cache WHERE site=? AND drama_id=?;"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        defer { sqlite3_finalize(stmt) }
+        SDBind.text(stmt, 1, site)
+        SDBind.text(stmt, 2, dramaID)
+        guard sqlite3_step(stmt) == SQLITE_ROW, let raw = SDBind.columnText(stmt, 0) else { return nil }
+        return ISO8601DateFormatter().date(from: raw)
+    }
+
+    /// 已知 (site, drama_id) 时直接取身份：剧集页入口带 target 过来，不必按剧名猜。
+    /// 无剧集行返回 nil（调用方拿不到 集号→集 id 映射时本就无法定位）。
+    public static func seriesIdentity(site: String, dramaID: String,
+                                      dbURL: URL? = nil) -> SDSeriesIdentity? {
+        guard let db = openDB(dbURL) else { return nil }
+        defer { sqlite3_close(db) }
+        var ids: [Int: Int] = [:]
+        var stmt: OpaquePointer?
+        let sql = "SELECT episode_id, sort FROM drama_episodes WHERE site=? AND drama_id=?;"
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            SDDramaDatabase.fail(db, "seriesIdentity episodes prepare")
+            return nil
+        }
+        defer { sqlite3_finalize(stmt) }
+        SDBind.text(stmt, 1, site)
+        SDBind.text(stmt, 2, dramaID)
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            let sort = SDBind.columnInt(stmt, 1) ?? 0
+            if sort > 0 { ids[sort] = SDBind.columnInt(stmt, 0) ?? 0 }
+        }
+        guard !ids.isEmpty else { return nil }
+        return SDSeriesIdentity(site: site, dramaID: dramaID, episodeIDsBySort: ids)
+    }
+
     /// 全剧总集数：取详情声明与已缓存最大集号的较大者；从未抓过则 nil（不编数）。
     public static func episodeTotal(site: String, dramaID: String, dbURL: URL? = nil) -> Int? {
         guard let db = openDB(dbURL) else { return nil }
@@ -163,6 +256,78 @@ public enum SDDramaCache {
         let maxSort = episodes(site: site, dramaID: dramaID, db: db).map(\.sort).max() ?? 0
         let total = max(declared, maxSort)
         return total > 0 ? total : nil
+    }
+
+    /// 下载接口返回的集列表合并落库（iOS 剧集页 SWR 用）：只更新 名称/连载状态/抓取时间，
+    /// 按集 id 合并式 upsert——新集合入、接口已不存在的集删除、既有集的 downloaded/folder
+    /// 与详情接口写入的每集元数据全部保留。
+    /// **不能先 DELETE 全表再插**（先删后插 ON CONFLICT 永不触发，下载标记会一起冲掉）；
+    /// 也**不能**走 `saveInfo`（那个入口会把 cover/intro/tags/episode_count 一起覆盖成 nil）。
+    public static func saveEpisodeList(site: String, dramaID: String, name: String?,
+                                       updateStatus: String?, episodes: [SDCachedEpisode],
+                                       dbURL: URL? = nil) {
+        guard !refusesFixture(site: site, dbURL: dbURL, what: "saveEpisodeList") else { return }
+        guard let db = openDB(dbURL) else { return }
+        defer { sqlite3_close(db) }
+        let now = ISO8601DateFormatter().string(from: Date())
+        let newIDs = Set(episodes.map(\.id))
+        var vanished: [Int] = []
+
+        SDDramaDatabase.transaction(db) {
+            SDDramaDatabase.execWrite(db, """
+            INSERT INTO drama_cache (site, drama_id, name, update_status, fetched_at)
+            VALUES (?,?,?,?,?)
+            ON CONFLICT(site, drama_id) DO UPDATE SET
+              name=excluded.name, update_status=excluded.update_status, fetched_at=excluded.fetched_at
+            """, what: "episodeList info upsert") { stmt in
+                SDBind.text(stmt, 1, site)
+                SDBind.text(stmt, 2, dramaID)
+                SDBind.text(stmt, 3, name)
+                SDBind.text(stmt, 4, updateStatus ?? "")
+                SDBind.text(stmt, 5, now)
+            }
+
+            // 以最新列表为准清掉接口已不存在的集：读现有 id 后逐个删，不 DELETE 全表
+            var sel: OpaquePointer?
+            if sqlite3_prepare_v2(db, "SELECT episode_id FROM drama_episodes WHERE site=? AND drama_id=?;",
+                                  -1, &sel, nil) == SQLITE_OK {
+                SDBind.text(sel, 1, site)
+                SDBind.text(sel, 2, dramaID)
+                while sqlite3_step(sel) == SQLITE_ROW {
+                    let id = SDBind.columnInt(sel, 0) ?? 0
+                    if !newIDs.contains(id) { vanished.append(id) }
+                }
+            } else {
+                SDDramaDatabase.fail(db, "episodeList existing prepare")
+            }
+            sqlite3_finalize(sel)
+            for id in vanished {
+                SDDramaDatabase.execWrite(db,
+                    "DELETE FROM drama_episodes WHERE site=? AND drama_id=? AND episode_id=?;",
+                    what: "episodeList drop \(id)") { stmt in
+                    SDBind.text(stmt, 1, site)
+                    SDBind.text(stmt, 2, dramaID)
+                    SDBind.int(stmt, 3, id)
+                }
+            }
+
+            for episode in episodes {
+                SDDramaDatabase.execWrite(db, """
+                INSERT INTO drama_episodes (site, drama_id, episode_id, sort, playable, downloaded, folder, updated_at)
+                VALUES (?,?,?,?,?,0,NULL,?)
+                ON CONFLICT(site, drama_id, episode_id) DO UPDATE SET
+                  sort=excluded.sort, playable=excluded.playable, updated_at=excluded.updated_at
+                """, what: "episodeList upsert \(episode.id)") { stmt in
+                    SDBind.text(stmt, 1, site)
+                    SDBind.text(stmt, 2, dramaID)
+                    SDBind.int(stmt, 3, episode.id)
+                    SDBind.int(stmt, 4, episode.sort)
+                    SDBind.int(stmt, 5, episode.playable ? 1 : 0)
+                    SDBind.text(stmt, 6, now)
+                }
+            }
+        }
+        print("MAC_DBG [Cache] saveEpisodeList \(site)#\(dramaID) episodes=\(episodes.count) dropped=\(vanished.count)")
     }
 
     /// 详情接口整包落库（AGENTS 第 8 条）：原文进 api_detail，常用字段提升为列，
@@ -417,6 +582,64 @@ public enum SDDramaCache {
         return result
     }
 
+    /// 页面元数据（封面/简介/标签，DOM 收割）合并进已有行：cover/intro 存列，原始字段并入
+    /// page_meta JSON。本轮没抓到 tags 时保留旧值；**绝不写空串**——空串会被上层当成
+    /// 「已缓存」而永久跳过收割（P7 采集失败不可恢复的 bug），历史空串也归为「无」。
+    public static func savePageMeta(site: String, dramaID: String, update: [String: Any],
+                                    dbURL: URL? = nil) {
+        guard !refusesFixture(site: site, dbURL: dbURL, what: "savePageMeta") else { return }
+        guard let db = openDB(dbURL) else { return }
+        defer { sqlite3_close(db) }
+        var existingCover: String?
+        var existingIntro: String?
+        var existingTags: String?
+        var pageMeta: [String: Any] = [:]
+        var stmt: OpaquePointer?
+        let sql = "SELECT cover, intro, tags, page_meta FROM drama_cache WHERE site=? AND drama_id=?;"
+        if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+            SDBind.text(stmt, 1, site)
+            SDBind.text(stmt, 2, dramaID)
+            if sqlite3_step(stmt) == SQLITE_ROW {
+                existingCover = SDBind.columnText(stmt, 0)
+                existingIntro = SDBind.columnText(stmt, 1)
+                existingTags = SDBind.columnText(stmt, 2)
+                if let raw = SDBind.columnText(stmt, 3),
+                   let old = try? JSONSerialization.jsonObject(with: Data(raw.utf8)) as? [String: Any] {
+                    pageMeta = old
+                }
+            }
+        } else {
+            SDDramaDatabase.fail(db, "savePageMeta prepare")
+        }
+        sqlite3_finalize(stmt)
+
+        let cover = (update["cover"] as? String) ?? (update["ogImage"] as? String) ?? existingCover ?? ""
+        let intro = (update["intro"] as? String) ?? (update["desc"] as? String) ?? existingIntro ?? ""
+        let oldTags = existingTags.flatMap { $0.isEmpty ? nil : $0 }
+        let newTags = (update["tags"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let tags = newTags ?? oldTags
+        for (key, value) in update { pageMeta[key] = value }
+        let metaJSON = (try? JSONSerialization.data(withJSONObject: pageMeta, options: [.sortedKeys]))
+            .flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+
+        SDDramaDatabase.execWrite(db, """
+        INSERT INTO drama_cache (site, drama_id, cover, intro, tags, page_meta, fetched_at)
+        VALUES (?,?,?,?,?,?,?)
+        ON CONFLICT(site, drama_id) DO UPDATE SET
+          cover=excluded.cover, intro=excluded.intro, tags=excluded.tags,
+          page_meta=excluded.page_meta
+        """, what: "savePageMeta upsert") { stmt in
+            SDBind.text(stmt, 1, site)
+            SDBind.text(stmt, 2, dramaID)
+            SDBind.text(stmt, 3, cover)
+            SDBind.text(stmt, 4, intro)
+            SDBind.text(stmt, 5, tags)
+            SDBind.text(stmt, 6, metaJSON)
+            SDBind.text(stmt, 7, ISO8601DateFormatter().string(from: Date()))
+        }
+        print("MAC_DBG [Cache] savePageMeta \(site)#\(dramaID) keys=\(update.keys.sorted())")
+    }
+
     /// 保存详情整包：drama_cache 一行 + drama_episodes 按集号 upsert（已下载标记保留）。
     /// `apiDetail` 为接口原始响应字符串；`episodes` 已由站点层过滤/排好序。
     public static func saveInfo(site: String, dramaID: String, name: String?,
@@ -477,19 +700,23 @@ public enum SDDramaCache {
     }
 
     /// 下载完成写镜像：磁盘才是权威，这里只记 folder + downloaded=1。
+    /// 行不存在时补建（下载回调可能早于任何一次 saveInfo/详情落库），sort 留空，
+    /// 等下一次集列表/详情落库补齐；`episodes()` 读取时会跳过 sort 缺失的行。
     public static func markDownloaded(site: String, dramaID: String, episodeID: Int,
                                       folder: String, dbURL: URL? = nil) {
         guard let db = openDB(dbURL) else { return }
         defer { sqlite3_close(db) }
         SDDramaDatabase.execWrite(db, """
-        UPDATE drama_episodes SET downloaded=1, folder=?, updated_at=?
-        WHERE site=? AND drama_id=? AND episode_id=?;
+        INSERT INTO drama_episodes (site, drama_id, episode_id, downloaded, folder, updated_at)
+        VALUES (?,?,?,1,?,?)
+        ON CONFLICT(site, drama_id, episode_id) DO UPDATE SET
+          downloaded=1, folder=excluded.folder, updated_at=excluded.updated_at
         """, what: "cache markDownloaded \(episodeID)") { stmt in
-            SDBind.text(stmt, 1, folder)
-            SDBind.text(stmt, 2, ISO8601DateFormatter().string(from: Date()))
-            SDBind.text(stmt, 3, site)
-            SDBind.text(stmt, 4, dramaID)
-            SDBind.int(stmt, 5, episodeID)
+            SDBind.text(stmt, 1, site)
+            SDBind.text(stmt, 2, dramaID)
+            SDBind.int(stmt, 3, episodeID)
+            SDBind.text(stmt, 4, folder)
+            SDBind.text(stmt, 5, ISO8601DateFormatter().string(from: Date()))
         }
     }
 
@@ -516,6 +743,36 @@ public enum SDDramaCache {
                                            foldersByEpisodeID: [Int: String], dbURL: URL? = nil) {
         guard let db = openDB(dbURL) else { return }
         defer { sqlite3_close(db) }
+        reconcile(db: db, site: site, dramaID: dramaID, foldersByEpisodeID: foldersByEpisodeID)
+    }
+
+    /// 按集号对账：下载页入口拿到的磁盘索引只有集号（sort），没有服务端集 id。
+    /// 先读 集号→集 id，再复用与上面相同的写入，避免调用方自己摸库。
+    public static func reconcileDownloaded(site: String, dramaID: String,
+                                           foldersBySort: [Int: String], dbURL: URL? = nil) {
+        guard let db = openDB(dbURL) else { return }
+        var foldersByEpisodeID: [Int: String] = [:]
+        var stmt: OpaquePointer?
+        let sql = "SELECT episode_id, sort FROM drama_episodes WHERE site=? AND drama_id=?;"
+        if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
+            SDBind.text(stmt, 1, site)
+            SDBind.text(stmt, 2, dramaID)
+            while sqlite3_step(stmt) == SQLITE_ROW {
+                let episodeID = SDBind.columnInt(stmt, 0) ?? 0
+                let sort = SDBind.columnInt(stmt, 1) ?? 0
+                if let folder = foldersBySort[sort] { foldersByEpisodeID[episodeID] = folder }
+            }
+        } else {
+            SDDramaDatabase.fail(db, "reconcile bySort prepare")
+        }
+        sqlite3_finalize(stmt)
+        sqlite3_close(db)
+        reconcileDownloaded(site: site, dramaID: dramaID,
+                            foldersByEpisodeID: foldersByEpisodeID, dbURL: dbURL)
+    }
+
+    private static func reconcile(db: OpaquePointer?, site: String, dramaID: String,
+                                  foldersByEpisodeID: [Int: String]) {
         let now = ISO8601DateFormatter().string(from: Date())
         SDDramaDatabase.execWrite(db, """
         UPDATE drama_episodes SET downloaded=0, folder=NULL, updated_at=?

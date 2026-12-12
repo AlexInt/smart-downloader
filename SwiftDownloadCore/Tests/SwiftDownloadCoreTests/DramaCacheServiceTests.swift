@@ -114,4 +114,113 @@ final class DramaCacheServiceTests: XCTestCase {
         XCTAssertEqual(SDBind.columnInt(stmt, 1), 0)
         sqlite3_finalize(stmt)
     }
+
+    /// 下载接口的集列表合并：新增集入、消失集删、已下载与详情元数据都不被覆盖；
+    /// 也不能把 DOM/详情写入的 cover/intro/tags 冲成 nil（与 saveInfo 的分工）。
+    func testSaveEpisodeListDropsVanishedAndPreservesMetadata() throws {
+        SDDramaCache.saveInfo(site: "https://smoke.test", dramaID: "1", name: "剧一",
+                              updateStatus: "更新中", cover: "cover-1", intro: "简介-1", tags: "悬疑",
+                              episodeCount: 12, apiDetail: nil, pageMeta: nil,
+                              episodes: [SDCachedEpisode(id: 11, sort: 1, playable: true),
+                                         SDCachedEpisode(id: 12, sort: 2, playable: true)],
+                              dbURL: dbURL)
+        SDDramaCache.markDownloaded(site: "https://smoke.test", dramaID: "1",
+                                    episodeID: 11, folder: "剧一/第01集", dbURL: dbURL)
+
+        SDDramaCache.saveEpisodeList(site: "https://smoke.test", dramaID: "1", name: "剧一",
+                                     updateStatus: "已完结",
+                                     episodes: [SDCachedEpisode(id: 12, sort: 2, playable: true),
+                                                SDCachedEpisode(id: 13, sort: 3, playable: true)],
+                                     dbURL: dbURL)
+        let loaded = try XCTUnwrap(SDDramaCache.load(site: "https://smoke.test", dramaID: "1", dbURL: dbURL))
+        XCTAssertEqual(loaded.cover, "cover-1")
+        XCTAssertEqual(loaded.intro, "简介-1")
+        XCTAssertEqual(loaded.tags, "悬疑")
+        XCTAssertEqual(loaded.updateStatus, "已完结")
+        XCTAssertEqual(loaded.episodes.map(\.id), [12, 13])
+        XCTAssertNil(loaded.episodes.first(where: { $0.id == 11 }))
+        XCTAssertEqual(loaded.episodes.first(where: { $0.id == 12 })?.downloaded, false)
+    }
+
+    /// 下载回调早于集列表落库时，镜像行要被补建；下一次集列表补齐 sort 后仍保持已下载。
+    func testMarkDownloadedUpsertsMissingRow() throws {
+        SDDramaCache.markDownloaded(site: "https://smoke.test", dramaID: "2",
+                                    episodeID: 500, folder: "剧二/第05集", dbURL: dbURL)
+        XCTAssertNil(SDDramaCache.load(site: "https://smoke.test", dramaID: "2", dbURL: dbURL),
+                     "sort 未补齐前不上选集列表")
+
+        SDDramaCache.saveEpisodeList(site: "https://smoke.test", dramaID: "2", name: "剧二",
+                                     updateStatus: nil,
+                                     episodes: [SDCachedEpisode(id: 500, sort: 5, playable: true)],
+                                     dbURL: dbURL)
+        let episode = try XCTUnwrap(SDDramaCache.load(site: "https://smoke.test", dramaID: "2", dbURL: dbURL)?
+            .episodes.first)
+        XCTAssertTrue(episode.downloaded)
+        XCTAssertEqual(episode.folder, "剧二/第05集")
+        XCTAssertEqual(episode.sort, 5)
+    }
+
+    /// 磁盘索引只有集号：按 sort 对账要能正确映射到服务端集 id。
+    func testReconcileDownloadedBySort() throws {
+        SDDramaCache.saveInfo(site: "https://smoke.test", dramaID: "3", name: "剧三",
+                              updateStatus: nil, cover: nil, intro: nil, tags: nil, episodeCount: nil,
+                              apiDetail: nil, pageMeta: nil,
+                              episodes: [SDCachedEpisode(id: 31, sort: 1, playable: true),
+                                         SDCachedEpisode(id: 32, sort: 2, playable: true)],
+                              dbURL: dbURL)
+        SDDramaCache.reconcileDownloaded(site: "https://smoke.test", dramaID: "3",
+                                         foldersBySort: [2: "剧三/第02集"], dbURL: dbURL)
+        let loaded = try XCTUnwrap(SDDramaCache.load(site: "https://smoke.test", dramaID: "3", dbURL: dbURL))
+        XCTAssertEqual(loaded.episodes.first(where: { $0.sort == 1 })?.downloaded, false)
+        XCTAssertEqual(loaded.episodes.first(where: { $0.sort == 2 })?.folder, "剧三/第02集")
+    }
+
+    /// 追更行只列未完结的剧，并带上「最后一集是否已下载」。
+    func testChasingRows() throws {
+        SDDramaCache.saveInfo(site: "https://smoke.test", dramaID: "4", name: "连载剧",
+                              updateStatus: "更新中", cover: "c", intro: nil, tags: nil, episodeCount: nil,
+                              apiDetail: nil, pageMeta: nil,
+                              episodes: [SDCachedEpisode(id: 41, sort: 1, playable: true),
+                                         SDCachedEpisode(id: 42, sort: 2, playable: true)],
+                              dbURL: dbURL)
+        SDDramaCache.markDownloaded(site: "https://smoke.test", dramaID: "4",
+                                    episodeID: 42, folder: "连载剧/第02集", dbURL: dbURL)
+        SDDramaCache.saveInfo(site: "https://smoke.test", dramaID: "5", name: "已完结剧",
+                              updateStatus: "已完结", cover: nil, intro: nil, tags: nil, episodeCount: nil,
+                              apiDetail: nil, pageMeta: nil,
+                              episodes: [SDCachedEpisode(id: 51, sort: 1, playable: true)], dbURL: dbURL)
+
+        let rows = SDDramaCache.chasingRows(dbURL: dbURL)
+        XCTAssertEqual(rows.count, 1)
+        XCTAssertEqual(rows.first?.dramaID, "4")
+        XCTAssertEqual(rows.first?.lastEpisodeDownloaded, true)
+    }
+
+    /// 页面元数据合并：本轮没抓到 tags 时保留旧值，绝不被空串覆盖。
+    func testSavePageMetaKeepsTagsWhenMissing() throws {
+        SDDramaCache.savePageMeta(site: "https://smoke.test", dramaID: "6",
+                                  update: ["cover": "c1", "intro": "i1", "tags": "悬疑 都市"],
+                                  dbURL: dbURL)
+        SDDramaCache.savePageMeta(site: "https://smoke.test", dramaID: "6",
+                                  update: ["cover": "c2"], dbURL: dbURL)
+        let loaded = try XCTUnwrap(SDDramaCache.load(site: "https://smoke.test", dramaID: "6", dbURL: dbURL))
+        XCTAssertEqual(loaded.cover, "c2")
+        XCTAssertEqual(loaded.intro, "i1")
+        XCTAssertEqual(loaded.tags, "悬疑 都市")
+
+        SDDramaCache.savePageMeta(site: "https://smoke.test", dramaID: "6",
+                                  update: ["tags": ""], dbURL: dbURL)
+        XCTAssertEqual(SDDramaCache.load(site: "https://smoke.test", dramaID: "6", dbURL: dbURL)?.tags,
+                       "悬疑 都市")
+    }
+
+    func testSeriesIdentityBySite() throws {
+        SDDramaCache.saveInfo(site: "https://smoke.test", dramaID: "8", name: "剧八",
+                              updateStatus: nil, cover: nil, intro: nil, tags: nil, episodeCount: nil,
+                              apiDetail: nil, pageMeta: nil,
+                              episodes: [SDCachedEpisode(id: 81, sort: 1, playable: true)], dbURL: dbURL)
+        XCTAssertEqual(SDDramaCache.seriesIdentity(site: "https://smoke.test", dramaID: "8", dbURL: dbURL)?
+            .episodeIDsBySort[1], 81)
+        XCTAssertNil(SDDramaCache.seriesIdentity(site: "https://smoke.test", dramaID: "missing", dbURL: dbURL))
+    }
 }

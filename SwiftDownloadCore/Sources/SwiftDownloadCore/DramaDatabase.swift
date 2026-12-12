@@ -69,6 +69,13 @@ public enum SDDramaDatabase {
         sqlite3_close(db)
     }
 
+    /// 简单事务包裹（与 iOS 原 `DramaDatabase.transaction` 同形）：BEGIN → body → COMMIT。
+    public static func transaction(_ db: OpaquePointer?, _ body: () -> Void) {
+        sqlite3_exec(db, "BEGIN;", nil, nil, nil)
+        body()
+        sqlite3_exec(db, "COMMIT;", nil, nil, nil)
+    }
+
     @discardableResult
     public static func execWrite(_ db: OpaquePointer?, _ sql: String, what: String,
                                  bindValues: (OpaquePointer?) -> Void) -> Bool {

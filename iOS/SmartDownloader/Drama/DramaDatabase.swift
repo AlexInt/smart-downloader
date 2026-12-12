@@ -32,6 +32,14 @@ enum DramaDatabase {
         return db
     }
 
+    /// 只保证「旧 UserDefaults → SQLite」搬迁跑过一次，不把连接交给调用方。
+    /// 共享包里的 `SDDramaCache` 直连数据库、不会经过 `open()`，缓存适配器在第一次
+    /// 取库路径时调用这里，避免行为数据搬迁被绕过。
+    static func ensureLegacyMigration() {
+        guard let db = open() else { return }
+        sqlite3_close(db)
+    }
+
     // MARK: 旧 UserDefaults 行为数据搬迁（v1 的数据部分，与 schema 版本解耦）
 
     private struct LegacyRecord {
@@ -138,12 +146,14 @@ enum DramaDatabase {
         print("CACHE OK[legacy migrate] records=\(records.count) moved=\(moved)")
     }
 
-    /// 旧路径 → 新身份：能按剧名+集号反查到服务端 id 就走主表，否则走本地路径表（不猜 id）
+    /// 旧路径 → 新身份：能按剧名+集号反查到服务端 id 就走主表，否则走本地路径表（不猜 id）。
+    /// 这里直接用共享包查，不走 `DramaCache` 适配器——适配器首次取库路径会反过来触发搬迁，
+    /// 经适配器会形成「搬迁 → 适配器 → 搬迁」的递归。
     private static func legacyIdentity(forResourcePath path: String) -> MediaIdentity {
         let parts = path.split(separator: "/").map(String.init)
         guard parts.count >= 3, parts.last == "playlist.m3u8",
               let sort = DownloadManager.episodeSort(fromFolderName: parts[parts.count - 2]),
-              let series = DramaCache.seriesIdentity(forSeriesName: parts[0]),
+              let series = SDDramaCache.seriesIdentity(forSeriesName: parts[0]),
               let episodeID = series.episodeIDsBySort[sort] else {
             return .localPath(path)
         }
