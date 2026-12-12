@@ -213,7 +213,7 @@ final class MacCoverHarvester: NSObject, WKNavigationDelegate {
                 self.scheduleNextPoll()
                 return
             }
-            let diag = dict["diag"] as? String ?? "nil"
+            let diag = dict["coverDiag"] as? String ?? "nil"
             let coverData = dict["coverData"] as? String ?? ""
             if coverData.hasPrefix("data:image"),
                let comma = coverData.firstIndex(of: ","),
@@ -252,91 +252,8 @@ final class MacCoverHarvester: NSObject, WKNavigationDelegate {
         handler?(url)
     }
 
-    /// 收割 JS（判据 2026-12-11 在真实剧集页 dump 全部 img 后定的）：
-    /// 主海报 = 竖版、不在别的剧卡片里、**不是页面自带的那张模糊背景图**、alt 命中剧名的那张。
-    /// 实测该站点每页有两张同一张封面的 img：
-    ///   #4 铺满整页的模糊背景（class 含 `blur`、shown 1320×1100）、#6 海报位 156×208；
-    /// 老规则「可见面积最大」会挑到模糊那张，拿来做封面就是一片糊，必须显式排除 blur。
-    private static let coverJS = """
-    (function () {
-      function idFromHref(h) {
-        if (!h) return '';
-        var m = String(h).match(/\\/drama\\/(?:detail|video)\\/(\\d+)/);
-        return m ? m[1] : '';
-      }
-      function linkVideoId(im) {
-        var a = im.closest ? im.closest('a[href]') : null;
-        if (!a) return '';
-        var h = a.getAttribute('href') || '';
-        if (h.indexOf('/drama/') < 0) return '';
-        return idFromHref(h);
-      }
-      function shownArea(im) {
-        var r = im.getBoundingClientRect ? im.getBoundingClientRect() : { width: 0, height: 0 };
-        return Math.max(0, r.width) * Math.max(0, r.height);
-      }
-      function clsOf(im) {
-        var own = String(im.className || '');
-        var p = im.parentElement ? String(im.parentElement.className || '') : '';
-        return (own + ' ' + p).toLowerCase();
-      }
-      var nodes = document.querySelectorAll('img');
-      var ownId = idFromHref(location.pathname);
-      var title = document.title || '';
-      var coverData = '';
-      var diag = 'none';
-      try {
-        var portrait = [], plain = [], anyBig = [];
-        for (var i = 0; i < nodes.length; i++) {
-          var im = nodes[i];
-          if (!im.complete || im.naturalWidth < 200) continue;
-          var vid = linkVideoId(im);
-          if (ownId && vid && vid !== ownId) continue;
-          var blurred = clsOf(im).indexOf('blur') >= 0;
-          var isPortrait = im.naturalHeight > im.naturalWidth * 1.1;
-          var alt = (im.getAttribute('alt') || '').trim();
-          var altHit = alt.length >= 2 && title.indexOf(alt) >= 0 ? 1 : 0;
-          var cand = { im: im, blurred: blurred, portrait: isPortrait, altHit: altHit,
-                       area: shownArea(im), w: im.naturalWidth, h: im.naturalHeight };
-          anyBig.push(cand);
-          if (!blurred) {
-            plain.push(cand);
-            if (isPortrait) portrait.push(cand);
-          }
-        }
-        function pick(list, requireAlt) {
-          var best = null, bestScore = -1;
-          for (var k = 0; k < list.length; k++) {
-            var c = list[k];
-            if (requireAlt && !c.altHit) continue;
-            var score = c.altHit * 3000 + Math.min(c.area, 600000) + c.w * 2;
-            if (score > bestScore) { bestScore = score; best = c; }
-          }
-          return best;
-        }
-        // 只有竖版（海报位）才算数：本页有宽幅 banner 的大图（品牌条 440×126，
-        // alt 也是站点名、会被剧名命中），先让它等着，避免把 logo 条当封面存下来。
-        // 等到第 5 轮（≈7s）还没有竖版图，才允许退而求其次用其它大图。
-        var allowWide = !!window.__sdAllowWide;
-        var chosen = pick(portrait, true) || pick(portrait, false);
-        if (!chosen && allowWide) chosen = pick(plain, true) || pick(plain, false) || pick(anyBig, false);
-        diag = 'cand portrait:' + portrait.length + ' plain:' + plain.length
-          + ' all:' + anyBig.length + ' allowWide:' + (allowWide ? 1 : 0);
-        if (chosen) {
-          var cv = document.createElement('canvas');
-          cv.width = chosen.w; cv.height = chosen.h;
-          cv.getContext('2d').drawImage(chosen.im, 0, 0);
-          coverData = cv.toDataURL('image/jpeg', 0.85);
-          diag = 'pick ' + chosen.w + 'x' + chosen.h
-            + ' shown:' + Math.round(chosen.area)
-            + ' alt:' + chosen.altHit
-            + ' blob:' + ((chosen.im.currentSrc || chosen.im.src || '').indexOf('blob:') === 0 ? 1 : 0)
-            + ' | ' + diag;
-        }
-      } catch (e) {
-        diag = 'err:' + (e && e.name ? e.name : 'e');
-      }
-      return JSON.stringify({ coverData: coverData, diag: diag, title: title });
-    })()
-    """
+    /// 收割脚本：与 iOS 共用 `SDDramaMetaScript.metaJS`（合并了「排除别的剧卡片 /
+    /// 排除模糊背景 / 竖版优先 / alt 命中剧名 / 宽图延后放行」全部判据）。
+    /// 前 4 轮把 `window.__sdAllowWide` 置 false，等海报位懒加载完再允许宽图兜底。
+    private static let coverJS = SDDramaMetaScript.metaJS
 }
