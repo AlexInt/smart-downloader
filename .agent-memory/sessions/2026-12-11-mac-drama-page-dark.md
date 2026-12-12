@@ -93,3 +93,23 @@ files: [mac_app/SmartDownloaderMac/DramaDetailView.swift, mac_app/SmartDownloade
   4. 页面底色 `#111111`（不是纯黑）
 - 按这套复刻后用 PIL 模拟合成，与用户给的参考截图同区域亮度：模拟 32.5/31.0/29.6 vs 参考 35.3/30.3/28.2，基本吻合。
 - 教训：**对齐网页观感别靠猜参数，直接读站点 computed style**；CSS 的渐变方向、色值、单位都能一次拿全。
+
+## 追加（2026-12-12）已下载集删除按钮 + 猜你喜欢
+
+### 结论
+- 已下载集右上角有红色圆形 `xmark` 角标（圆心压在格子角点上，20pt → offset 10/-10），点击弹确认框，确认后才真删（文件 + `SDDramaCache.markNotDownloaded` + 清下载快照）。之前 `requestDelete` 只改内存，刷新即复活。
+- 剧集页新增「猜你喜欢」横向卡片（10 部，海报 116×155 + 剧名 + 播放量 + 完结角标），点卡同页切剧，返回键逐层退栈。
+
+### 关键决策
+- 推荐数据**只能从网页 DOM 收割**：加密 App 接口 `drama/detail` 的 `api_detail` 里没有 `related_list`（键已 dump 确认）。做法与封面同路——隐藏 WKWebView 开剧集页 → `scrollTo(bottom)` 触发懒加载 → 按 `a[href*="/drama/detail/"]` 取卡片 → canvas 导 200×267 JPEG（`object-fit: cover`）→ `SDDramaCache.saveRelated` 写 `drama_related`。
+- 卡片文案从 `innerText` 拆：实测 `11W播放 时间停止` / `完结5.8W播放 杭州…`，正则剥 `完结|连载|更新至…` 与 `([\d.]+[Ww万]?)\s*播放`。
+- 删除角标挂**格子 Button 外层 overlay**：SwiftUI 按钮套按钮时内层收不到点击。
+- 切剧必须 `.id(box.id)` 重建页面，否则 `@StateObject` 复用旧 ViewModel 页面停在上一部。
+- Mac 工程是**显式 pbxproj 文件清单**（非 folder-sync），新 Swift 文件必须手动加 PBXBuildFile/PBXFileReference/group/Sources 四处。
+
+### 踩坑
+- `DramaCacheService.markNotDownloaded` 不存在 → 核心类型名是 `SDDramaCache`。
+- 首交 `requestDelete` 注释写着「核心暂无 unmark API」，实际留下了「删了刷新又回来」的 bug，用户点删除才暴露。
+
+### 未完成
+- 用户尚未目视确认：删除角标位置/红色识别度、猜你喜欢卡片视觉与返回栈手感。
