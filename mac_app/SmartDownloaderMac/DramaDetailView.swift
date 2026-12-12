@@ -451,6 +451,25 @@ struct DramaDetailView: View {
         }
         .buttonStyle(.plain)
         .disabled(tapLocked)
+        // 已下载的集在右上角给一个直接删除的图标按钮（2026-12-12 用户要求）。
+        // 挂在 Button 外层 overlay 上而不是塞进 label 里：按钮套按钮时内层收不到点击。
+        .overlay(alignment: .topTrailing) {
+            if case .done = phase {
+                Button { viewModel.requestDelete(episode) } label: {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 8, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(width: 18, height: 18)
+                        .background(Circle().fill(Color.black.opacity(0.55)))
+                        .overlay(Circle().stroke(Color.white.opacity(0.18), lineWidth: 0.5))
+                        .contentShape(Circle())
+                }
+                .buttonStyle(.plain)
+                .padding(.top, 4)
+                .padding(.trailing, 4)
+                .help("删除本集（连同本地文件）")
+            }
+        }
         .contextMenu {
             switch phase {
             case .queued, .active:

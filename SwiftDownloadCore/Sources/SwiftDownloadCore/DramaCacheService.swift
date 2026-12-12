@@ -378,6 +378,24 @@ public enum SDDramaCache {
         }
     }
 
+    /// 单集「取消已下载」写回：删掉本地文件后把镜像复位（downloaded=0, folder=NULL）。
+    /// 与 `markDownloaded` 成对；磁盘才是权威，这里只清镜像，不碰文件。
+    public static func markNotDownloaded(site: String, dramaID: String, episodeID: Int,
+                                         dbURL: URL? = nil) {
+        guard let db = openDB(dbURL) else { return }
+        defer { sqlite3_close(db) }
+        SDDramaDatabase.execWrite(db, """
+        UPDATE drama_episodes SET downloaded=0, folder=NULL, updated_at=?
+        WHERE site=? AND drama_id=? AND episode_id=?;
+        """, what: "cache markNotDownloaded \(episodeID)") { stmt in
+            SDBind.text(stmt, 1, ISO8601DateFormatter().string(from: Date()))
+            SDBind.text(stmt, 2, site)
+            SDBind.text(stmt, 3, dramaID)
+            SDBind.int(stmt, 4, episodeID)
+        }
+        print("MAC_DBG [Cache] markNotDownloaded ep=\(episodeID) site=\(site) drama=\(dramaID)")
+    }
+
     /// 用磁盘索引对账下载镜像：旧目录删掉后库里的 downloaded 不能是真。
     public static func reconcileDownloaded(site: String, dramaID: String,
                                            foldersByEpisodeID: [Int: String], dbURL: URL? = nil) {

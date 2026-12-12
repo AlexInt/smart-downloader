@@ -279,17 +279,58 @@ final class DramaDetailViewModel: ObservableObject {
         downloads.cancelEpisode(sort: episode.sort)
     }
 
-    /// 删除本集（对齐 iOS contextMenu 删除）：本地内存先回未下载态。
-    /// SwiftDownloadCore 暂无 unmark API（markDownloaded 不接受空 folder），
-    /// 磁盘文件与缓存库落盘的持久清除留待核心补 API，这里不越界直写 SQLite。
+    /// 删除本集（对齐 iOS contextMenu 删除，真正落盘删除）。
+    /// 2026-12-12 补：之前只把内存里的 downloaded 置 false（注释写着「核心暂无 unmark API」），
+    /// 磁盘文件与 SQLite 镜像都没动 —— 刷新一次又变回「已下载」。现在三步一起做：
+    ///   ① 删本地文件/目录  ② SDDramaCache.markNotDownloaded 复位镜像  ③ 内存回未下载态
+    /// 同时清掉这一集的下载快照，否则 downloadPhase 会因残留的 .done 快照继续judged 成已下载。
     func requestDelete(_ episode: SDCachedEpisode) {
+        let site = target.site
+        let dramaID = target.dramaID
+        var removedPath: String?
+
+        if let folder = episode.folder, !folder.isEmpty {
+            let url = URL(fileURLWithPath: folder)
+            let fm = FileManager.default
+            var isDir: ObjCBool = false
+            if fm.fileExists(atPath: url.path, isDirectory: &isDir) {
+                // MP4-only 布局回写的是文件；旧 HLS 布局是集目录（可能还带 .m3u8/ts）
+                let target = isDir.boolValue ? url : (url.pathExtension.lowercased() == "mp4"
+                                                     ? url : url.deletingLastPathComponent())
+                do {
+                    try fm.removeItem(at: target)
+                    removedPath = target.path
+                    print("MAC_DBG [Drama] delete ep=\(episode.sort) removed=\(target.path)")
+                    // MP4 删掉后如果所在集目录空了，顺手清掉空目录
+                    if !isDir.boolValue {
+                        let parent = target.deletingLastPathComponent()
+                        if let rest = try? fm.contentsOfDirectory(atPath: parent.path), rest.isEmpty {
+                            try? fm.removeItem(at: parent)
+                            print("MAC_DBG [Drama] delete ep=\(episode.sort) removed empty dir=\(parent.path)")
+                        }
+                    }
+                } catch {
+                    print("MAC_DBG [Drama] delete ep=\(episode.sort) FAILED \(target.path): \(error.localizedDescription)")
+                    showToast("删除失败：\(error.localizedDescription)")
+                    return
+                }
+            } else {
+                print("MAC_DBG [Drama] delete ep=\(episode.sort) 文件不存在，只清镜像 folder=\(folder)")
+            }
+        } else {
+            print("MAC_DBG [Drama] delete ep=\(episode.sort) folder=nil，只清镜像")
+        }
+
+        SDDramaCache.markNotDownloaded(site: site, dramaID: dramaID, episodeID: episode.id)
+
+        episodeSnapshots.removeValue(forKey: episode.sort)
         if var current = drama,
            let index = current.episodes.firstIndex(where: { $0.id == episode.id }) {
             current.episodes[index].downloaded = false
             current.episodes[index].folder = nil
             drama = current
         }
-        print("MAC_DBG [Drama] delete(unmark in-memory) ep=\(episode.sort)")
+        showToast(removedPath == nil ? "第\(episode.sort)集已取消下载标记" : "已删除第\(episode.sort)集")
     }
 
     /// Finder 里显示已下载的这一集（Mac 没有 iOS 的原生播放器，退而打开所在文件夹）
