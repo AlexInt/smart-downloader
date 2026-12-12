@@ -217,7 +217,7 @@ iOS 模拟器 BUILD SUCCEEDED；VM 改读包内单一事实源。
   只剩 `rgba(0,0,0,.72)` 背板，年龄门脚本也因按钮不可见永不点击。已加双向保护（判定/还原/重渲染重置，
   规则见 `docs/agents/conventions-browser-downloads.md` #18 末段）。验证：合成页 `iOS/smoke/agegate-fixture.html`
   正反用例 + 真实站点 402×569 / 402×874 复跑全通过（`ageGateKept` → `clicked` → `age-ok`，站点
-  确认后广告层仍照常清掉）。**iOS 真机首次进站未验**（需重装清站点存储后看日志）。
+  确认后广告层仍照常清掉）。**2026-12-12 用户确认 iOS 真机已正常**。
 
 - 竖屏卡片换 UIKit 后的手感：点按暂停、长按 2x、点按钮不连带暂停、点选集/清屏/静音、拖动 seek
 - 拖动预览缩略图（竖屏 + 全屏气泡上方）
@@ -251,7 +251,9 @@ iOS 模拟器 BUILD SUCCEEDED；VM 改读包内单一事实源。
 1. ~~全屏收起后残留两条白条~~（2026-11-22 用户实报，**2026-12-02 定位并修复**）：残留物是 2pt 细进度线
    （`miniProgressTrack`），设计本意「解锁态收起也留一条进度线」，但用户读作白条；已改为只在清屏模式保留。
    探针复测见 §3。若用户在**清屏模式**下仍看到该线属预期，请反馈再议。
-2. **横屏偶发「屏幕中央两条竖线、其他 UI 全不见」**（2026-12-02 用户实报，**未复现**）：模拟器全套
+2. ~~横屏偶发「屏幕中央两条竖线、其他 UI 全不见」~~（2026-12-02 用户实报；模拟器与真机多轮均未复现，
+   **2026-12-12 用户确认已解决**）。取证通道仍保留在 Debug 构建里（抓帧默认关闭，`-frameRing` 才开），
+   排查链见 §3 与 `docs/agents/conventions-player.md` 末节。历史记录：模拟器全套
    探针（test01–test12，1140 张收起态抓帧）都没有出现。已埋三条取证通道（详见
    `docs/agents/conventions-player.md` 末节）：收起态 `hidden leftover` 一行审计、0.4s
    `hiddenWatch` 变化巡检、`DebugFrameRing` 每 0.5s 抓一帧（视频层不进图，只剩 UI 墨迹）并带
@@ -264,10 +266,10 @@ iOS 模拟器 BUILD SUCCEEDED；VM 改读包内单一事实源。
    `docs/agents/conventions-browser-downloads.md` 与本轮记忆；**未开工，需真机验**。
 4. **手势残余边界**（可接受）：带外慢速横拖仍可能起 2x——慢拖与「长按+慢漂移」不可区分。
 5. **架构评审剩余 2 项**：⑩ 播放器测试接缝、④ 浏览页路由（即第 3 条）；另有 3 个尾巴见 §7。
-6. **iOS 首次进站年龄门不显示**（2026-12-04 用户实报；Mac 已修一类成因、**iOS 真机待验**）：Mac 探针排除了
-   视口裁切；已修的成因是广告词表删掉年龄门正文（见 §3）。若重装后仍复现，抓 `BROWSER: ageGate scan/unhide/
-   clicked` 与 `adClean ageGateKept` 日志，确认是否还有「弹窗节点在 30s 观察窗之后才出现」或「站点按 UA
-   发了另一套 DOM」这类剩余差异（`AgeGateScript` 的 MutationObserver 会补扫，30s 定时器停掉不影响）。
+6. ~~iOS 首次进站年龄门不显示~~（2026-12-04 用户实报；Mac 已修一类成因，**2026-12-12 用户确认 iOS 已解决**）。
+   若日后复现，抓 `BROWSER: ageGate scan/unhide/clicked` 与 `adClean ageGateKept` 日志。历史记录：Mac 探针排除了
+   视口裁切；已修的成因是广告词表删掉年龄门正文（见 §3）。剩余可能的差异是「弹窗节点在 30s 观察窗之后才出现」
+   或「站点按 UA 发了另一套 DOM」（`AgeGateScript` 的 MutationObserver 会补扫，30s 定时器停掉不影响）。
 
 ## 5. 已确认决策（无需再议）
 
@@ -320,11 +322,8 @@ iOS 模拟器 BUILD SUCCEEDED；VM 改读包内单一事实源。
 顺序：A–E、H 已完成，共享主线收口，F 主要路径已验；剩下的是可选项（架构评审 ①②⑧ 尾巴、Mac 功能对齐 C4/C5/D/F）。
 架构评审剩 ① 手势状态机、② 启动清理聚合、⑧ 三处重复坐标合并（均低优先，用户逐项拍板后排期）。
 
-**等用户配合的几件事**：横屏「偶发两条竖线」需要真机复现一次（2026-12-02 埋好取证通道，见 §4 第 2 条）；
-拿到 `player-dbg.log` 里的 `hidden leftover` / `hiddenWatch tick` / `frameRing ANOMALY` 行即可定案。
-另一件：**重装 App（清掉站点存储）后首次进站**，确认浏览页年龄门能完整显示并被自动放行
-（见 §4 第 6 条），日志过滤 `BROWSER: ageGate` / `BROWSER: adClean`。
-另一个悬着的是用户本机 Xcode 打包曾报 `actool … AppIcon … "thinned"` + `Command Ld failed`，待用户确认是否仍复现。
+**等用户配合的几件事**：~~横屏「偶发两条竖线」~~ 与 ~~iOS 首次进站年龄门~~ 均已 2026-12-12 确认解决（见 §4）。
+仍悬着的是用户本机 Xcode 打包曾报 `actool … AppIcon … "thinned"` + `Command Ld failed`，待确认是否仍复现；
 Mac 侧还有三项要开 App 点验：设置页六组、剧集页封面/收藏手感、Dock 图标显示（见 §3）。
 
 ## 8. 不要回退的坑（一句一条，细节在 AGENTS）
