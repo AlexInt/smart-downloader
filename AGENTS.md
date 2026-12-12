@@ -54,7 +54,7 @@ SMOKE_DEPS=(
   ../SmartDownloader/Drama/DramaDetailData.swift ../SmartDownloader/Drama/EpisodeActionsStore.swift
   ../SmartDownloader/Drama/RecommendedDrama.swift DramaCoverCacheStub.swift
   ../SmartDownloader/Infra/WebKitFetcher.swift
-  ../SmartDownloader/Downloads/DownloadedEpisodeIndex.swift
+  # 已删除：磁盘索引改用共享包 SwiftDownloadCore 的 SDEpisodeIndex
   ../SmartDownloader/player/PlayerGesturePolicy.swift ../SmartDownloader/player/PlayerTouchTuning.swift
 )
 swiftc -O -o coretest main.swift "${SMOKE_DEPS[@]}"

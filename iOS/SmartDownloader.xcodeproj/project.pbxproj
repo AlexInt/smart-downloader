@@ -8,6 +8,7 @@
 
 /* Begin PBXBuildFile section */
 		029EE6C52B7FC970FD12974E /* PlayerCore in Frameworks */ = {isa = PBXBuildFile; productRef = 529B95719E598F45DA41932B /* PlayerCore */; };
+		3EB152857C3423FCA7590B15 /* SwiftDownloadCore in Frameworks */ = {isa = PBXBuildFile; productRef = 427C1E37C98D25294492A126 /* SwiftDownloadCore */; };
 		02A4339983A9A712143AA869 /* LaunchSplashView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2758A30CB6BF52B36152CD76 /* LaunchSplashView.swift */; };
 		0577CDED0E11D8DEF19F34B4 /* DownloadRetentionPreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 41E01B45FDAF52FC84FF539E /* DownloadRetentionPreferences.swift */; };
 		070E2C334EDC01CF01C38B5A /* AppearancePreferences.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52008149C77B040AE2034F8F /* AppearancePreferences.swift */; };
@@ -71,7 +72,6 @@
 		A6218CCCAC6BC0AC890E62FD /* EpisodePanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E84849E865A63C4324DDD69 /* EpisodePanel.swift */; };
 		AD1F8B87E7626751EA3BA2C5 /* MainTab.swift in Sources */ = {isa = PBXBuildFile; fileRef = E7744515156F4751B70B1F5B /* MainTab.swift */; };
 		ADB83DCCB0B18EFF0D9F2613 /* video_auto.py in Resources */ = {isa = PBXBuildFile; fileRef = 427DA8EF6A3D6AD4C80FC684 /* video_auto.py */; };
-		AF24B8C9BAD3C140CBC54C38 /* DownloadedEpisodeIndex.swift in Sources */ = {isa = PBXBuildFile; fileRef = 80C8507D7A19E6B2C06F50CF /* DownloadedEpisodeIndex.swift */; };
 		B005E6762527490EBD55B4D2 /* PlayerSurfaceContainer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0FF2CFF0A9D676EFC5802B66 /* PlayerSurfaceContainer.swift */; };
 		B49FAFC10DEF1537FDB965DA /* DramaDetailEpisodeGrid.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7B9C633F56D76AD841E7330C /* DramaDetailEpisodeGrid.swift */; };
 		B5674FCCBCC8504240316E18 /* DownloadsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C4EF037948033E05E21385F /* DownloadsView.swift */; };
@@ -164,7 +164,6 @@
 		7B9C633F56D76AD841E7330C /* DramaDetailEpisodeGrid.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DramaDetailEpisodeGrid.swift; sourceTree = "<group>"; };
 		7C4EF037948033E05E21385F /* DownloadsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadsView.swift; sourceTree = "<group>"; };
 		7D4A12B5878C6F5379BCA5A9 /* ScrollCollapsePolicy.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollCollapsePolicy.swift; sourceTree = "<group>"; };
-		80C8507D7A19E6B2C06F50CF /* DownloadedEpisodeIndex.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadedEpisodeIndex.swift; sourceTree = "<group>"; };
 		8514144B80291E05C6FBBD3F /* AnchoredMenu.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AnchoredMenu.swift; sourceTree = "<group>"; };
 		89BF4BB9753A5F5D0B3C894A /* DownloadsSortPreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DownloadsSortPreferences.swift; sourceTree = "<group>"; };
 		8C10A14BCDD64019D36FDDFB /* WebKitFetcher.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WebKitFetcher.swift; sourceTree = "<group>"; };
@@ -214,6 +213,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				029EE6C52B7FC970FD12974E /* PlayerCore in Frameworks */,
+				3EB152857C3423FCA7590B15 /* SwiftDownloadCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -224,7 +224,6 @@
 			isa = PBXGroup;
 			children = (
 				F0D8200EA5BEB884083F9356 /* DiskUsageService.swift */,
-				80C8507D7A19E6B2C06F50CF /* DownloadedEpisodeIndex.swift */,
 				C41797A4EFF0078D8DEE2BEB /* Downloader.swift */,
 				89BF4BB9753A5F5D0B3C894A /* DownloadsSortPreferences.swift */,
 				7C4EF037948033E05E21385F /* DownloadsView.swift */,
@@ -439,6 +438,7 @@
 			name = SmartDownloader;
 			packageProductDependencies = (
 				529B95719E598F45DA41932B /* PlayerCore */,
+				427C1E37C98D25294492A126 /* SwiftDownloadCore */,
 			);
 			productName = SmartDownloader;
 			productReference = 145729CBEF94BD13D3812E19 /* SmartDownloader.app */;
@@ -469,6 +469,7 @@
 			minimizedProjectReferenceProxies = 1;
 			packageReferences = (
 				569769B772697B270F019B9E /* XCLocalSwiftPackageReference "../PlayerCore" */,
+				D0C0B529BE98421E62BA50A5 /* XCLocalSwiftPackageReference "../SwiftDownloadCore" */,
 			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = 3BCBCCA8CA988F08B5E14927 /* Products */;
@@ -512,7 +513,6 @@
 				333B1E5851767061B191C369 /* DiskUsageService.swift in Sources */,
 				EC37FABE4E438C27861B5EEE /* DownloadModels.swift in Sources */,
 				0577CDED0E11D8DEF19F34B4 /* DownloadRetentionPreferences.swift in Sources */,
-				AF24B8C9BAD3C140CBC54C38 /* DownloadedEpisodeIndex.swift in Sources */,
 				394240313E365763F56F62A4 /* Downloader.swift in Sources */,
 				1FDF5282C667BDA14580230E /* DownloadsSortPreferences.swift in Sources */,
 				B5674FCCBCC8504240316E18 /* DownloadsView.swift in Sources */,
@@ -778,6 +778,10 @@
 /* End XCConfigurationList section */
 
 /* Begin XCLocalSwiftPackageReference section */
+		D0C0B529BE98421E62BA50A5 /* XCLocalSwiftPackageReference "../SwiftDownloadCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../SwiftDownloadCore;
+		};
 		569769B772697B270F019B9E /* XCLocalSwiftPackageReference "../PlayerCore" */ = {
 			isa = XCLocalSwiftPackageReference;
 			relativePath = ../PlayerCore;
@@ -785,6 +789,10 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		427C1E37C98D25294492A126 /* SwiftDownloadCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = SwiftDownloadCore;
+		};
 		529B95719E598F45DA41932B /* PlayerCore */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = PlayerCore;

@@ -67,11 +67,20 @@ public final class SDDownloadEngine: @unchecked Sendable {
         return URL(fileURLWithPath: path, isDirectory: true)
     }
 
+    /// 用户主目录路径：macOS 是 `/Users/<name>`，iOS 是 App 沙盒根（`homeDirectoryForCurrentUser` 在 iOS 不可用）。
+    static var userHomePath: String {
+        #if os(macOS)
+        return FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        #else
+        return NSHomeDirectory()
+        #endif
+    }
+
     /// 允许的下载位置：用户主目录内，或 macOS 的 `/Volumes/<卷>`（移动硬盘/SMB 卷）及其子目录。
     /// 系统位置（/System、/Library、/private…）继续拒绝——与 Python 版的安全检查同一意图。
     public static func isAllowedDownloadsLocation(_ url: URL) -> Bool {
         let path = url.standardizedFileURL.path
-        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL.path
+        let home = userHomePath
         if path == home || path.hasPrefix(home + "/") { return true }
         #if os(macOS)
         if path.hasPrefix("/Volumes/") { return true }

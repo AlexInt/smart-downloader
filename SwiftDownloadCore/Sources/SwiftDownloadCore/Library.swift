@@ -113,6 +113,24 @@ public struct SDEpisodeIndex: Sendable {
                               unparsed: unparsed, seriesDirectory: dir)
     }
 
+    /// 按剧名扫（剧目录由 `SDDownloadEngine.seriesDirectory(for:)` 推导）。
+    /// iOS 侧原先自己算一遍目录再扫，现在两个 App 都走这一个入口。
+    public static func scan(seriesName: String, fileManager: FileManager = .default) -> SDEpisodeIndex {
+        scan(seriesDirectory: SDDownloadEngine.seriesDirectory(for: seriesName, in: nil))
+    }
+
+    /// 集号 → 目录名（缓存对账/镜像用的形态）
+    public var folderNamesBySort: [Int: String] {
+        bySort.mapValues(\.folderName)
+    }
+
+    /// 集号 → playlist.m3u8（播放侧槽位用的形态）
+    public var playlistsBySort: [Int: URL] {
+        bySort.mapValues { $0.folderURL.appendingPathComponent("playlist.m3u8") }
+    }
+
+    public var isEmpty: Bool { bySort.isEmpty }
+
     /// 同集多份时的优先规则：终态 epNN.mp4 最优先 → 无「(1)」后缀目录 → 创建时间最新（与 iOS 同规则）。
     public static func preferredEpisodeFolder(_ urls: [URL], sort: Int) -> URL? {
         guard urls.count > 1 else { return urls.first }

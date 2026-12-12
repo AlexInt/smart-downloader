@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDownloadCore
 
 // MARK: - 上下滑动资源调度服务
 // 数据类型见 PlaybackModels.swift；本文件只放调度逻辑（单一职责）。
@@ -197,8 +198,8 @@ struct PlaybackQueueService {
     /// 下载页入口只有剧名则按名反查；集号查不到服务端 id 的（散装、缓存缺失）退化成本地路径，
     /// 宁可退回路径键也不猜一个 id 把数据挂到别的集上。
     private static func buildSlots(forSeries name: String, knownSorts: [Int], target: DramaTarget?) -> SlotBuild {
-        // 磁盘账本只有一份：DownloadedEpisodeIndex（同集多目录时与列表/删除共用同一去重规则）
-        let index = DownloadedEpisodeIndex.scan(seriesName: name)
+        // 磁盘账本只有一份：核心 SDEpisodeIndex（同集多目录时与列表/删除共用同一去重规则）
+        let index = SDEpisodeIndex.scan(seriesName: name)
         let downloaded = index.playlistsBySort
         let unparsedFolders = index.unparsed.map(\.lastPathComponent)
         let dir = index.seriesDirectory

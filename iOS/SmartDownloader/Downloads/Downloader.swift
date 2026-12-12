@@ -1,4 +1,5 @@
 import PlayerCore
+import SwiftDownloadCore
 import Darwin
 import Foundation
 import Combine
@@ -397,9 +398,9 @@ final class DownloadManager: ObservableObject {
     }
 
     /// 剧目录下 已下载集号 -> 集目录名（含防覆盖后缀），供缓存对账与播放定位。
-    /// 去重规则只在 `DownloadedEpisodeIndex` 一处（无后缀优先，其次最新）。
+    /// 去重规则只在核心 `SDEpisodeIndex` 一处（无后缀优先，其次最新）。
     func downloadedEpisodeFolders(forSeries rawSeriesName: String) -> [Int: String] {
-        let index = DownloadedEpisodeIndex.scan(seriesName: rawSeriesName)
+        let index = SDEpisodeIndex.scan(seriesName: rawSeriesName)
         for dup in index.duplicates {
             print("LIBRARY: 同集多目录 series=\(rawSeriesName) sort=\(dup.sort) "
                   + "pick=\(dup.kept) dropped=\(dup.dropped)")
@@ -519,8 +520,8 @@ final class DownloadManager: ObservableObject {
                     tasks.append(makeHLSTask(title: entry.lastPathComponent, playlist: playlist, series: nil))
                     continue
                 }
-                // 剧目录：索引给出「每个集号一份」（规则只在 DownloadedEpisodeIndex）
-                let index = DownloadedEpisodeIndex.scan(seriesDirectory: entry)
+                // 剧目录：索引给出「每个集号一份」（规则只在核心 SDEpisodeIndex）
+                let index = SDEpisodeIndex.scan(seriesDirectory: entry)
                 for dup in index.duplicates {
                     print("LIBRARY: 同集目录去重 series=\(entry.lastPathComponent) sort=\(dup.sort) "
                           + "keep=\(dup.kept) drop=\(dup.dropped)")
