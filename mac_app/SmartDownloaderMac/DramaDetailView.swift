@@ -71,6 +71,18 @@ struct DramaDetailView: View {
             .background(backdrop)
             .clipped()
             .overlay(alignment: .bottom) { toast }
+            // 删除确认：挂在页面根部（不是每个格子各挂一个），确认后才真删本地文件
+            .alert("删除第 \(viewModel.pendingDeletion?.sort ?? 0) 集？",
+                   isPresented: Binding(
+                       get: { viewModel.pendingDeletion != nil },
+                       set: { if !$0 { viewModel.cancelDelete() } }
+                   ),
+                   presenting: viewModel.pendingDeletion) { _ in
+                Button("删除", role: .destructive) { viewModel.confirmDelete() }
+                Button("取消", role: .cancel) { viewModel.cancelDelete() }
+            } message: { episode in
+                Text("会同时删除本集已下载到本地的文件，删除后需要重新下载。")
+            }
             .onAppear { viewModel.load() }
         }
     }

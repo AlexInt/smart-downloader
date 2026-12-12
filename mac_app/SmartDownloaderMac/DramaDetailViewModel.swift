@@ -23,6 +23,9 @@ final class DramaDetailViewModel: ObservableObject {
     @Published private(set) var toastText: String?
     /// 海报角标（接口 badge.text，如「新」）；没有就不显示
     @Published private(set) var badgeText: String?
+    /// 等待用户确认删除的那一集（非 nil 时页面弹确认框）。
+    /// 2026-12-12 用户要求：删本地文件前必须先确认，不能一点就没。
+    @Published var pendingDeletion: SDCachedEpisode?
 
     private let target: SDDramaTarget
     private let downloads: DownloadService
@@ -279,12 +282,28 @@ final class DramaDetailViewModel: ObservableObject {
         downloads.cancelEpisode(sort: episode.sort)
     }
 
-    /// 删除本集（对齐 iOS contextMenu 删除，真正落盘删除）。
-    /// 2026-12-12 补：之前只把内存里的 downloaded 置 false（注释写着「核心暂无 unmark API」），
+    /// 点删除图标/右键删除：**只登记待删集**，由页面弹确认框，确认后才真删。
+    /// 落盘删除是不可逆操作（本地文件直接移除），不能一次误点就没了。
+    func requestDelete(_ episode: SDCachedEpisode) {
+        print("MAC_DBG [Drama] requestDelete ep=\(episode.sort) → 等确认")
+        pendingDeletion = episode
+    }
+
+    func cancelDelete() {
+        if let ep = pendingDeletion {
+            print("MAC_DBG [Drama] cancelDelete ep=\(ep.sort)（用户取消）")
+        }
+        pendingDeletion = nil
+    }
+
+    /// 确认删除（对齐 iOS contextMenu 删除，真正落盘删除）。
+    /// 之前只把内存里的 downloaded 置 false（注释写着「核心暂无 unmark API」），
     /// 磁盘文件与 SQLite 镜像都没动 —— 刷新一次又变回「已下载」。现在三步一起做：
     ///   ① 删本地文件/目录  ② SDDramaCache.markNotDownloaded 复位镜像  ③ 内存回未下载态
-    /// 同时清掉这一集的下载快照，否则 downloadPhase 会因残留的 .done 快照继续judged 成已下载。
-    func requestDelete(_ episode: SDCachedEpisode) {
+    /// 同时清掉这一集的下载快照，否则 downloadPhase 会因残留的 .done 快照继续判成已下载。
+    func confirmDelete() {
+        guard let episode = pendingDeletion else { return }
+        pendingDeletion = nil
         let site = target.site
         let dramaID = target.dramaID
         var removedPath: String?
