@@ -2,14 +2,8 @@
 // 声称的 5 项断言此前只在排障会话里跑过（产物 out/library_check_v2…v10 已被
 // .gitignore 忽略、源码不在仓库），承重逻辑无可跑回归。本文件即为那份冒烟。
 //
-// 编译（清单与 coretest 一致，把 main.swift 换成本文件；DramaCoverCache 桩见 coretest 说明）：
-//   cd iOS/smoke && swiftc -O -o deduptest deduptest.swift \
-//     ../SmartDownloader/Shared/DownloadModels.swift ../SmartDownloader/Shared/DramaModels.swift \
-//     ../SmartDownloader/Shared/PlaybackProgress.swift ../SmartDownloader/Downloads/Downloader.swift \
-//     ../SmartDownloader/Drama/DramaCache.swift ../SmartDownloader/Drama/DramaDatabase.swift \
-//     ../SmartDownloader/Drama/DramaDetailData.swift ../SmartDownloader/Drama/EpisodeActionsStore.swift \
-//     ../SmartDownloader/Drama/RecommendedDrama.swift <DramaCoverCache 桩> \
-//     ../SmartDownloader/Infra/WebKitFetcher.swift
+// 编译（依赖清单在 build.sh 里统一维护，共享包先编成模块）：
+//   bash iOS/smoke/build.sh
 // 运行（SMARTDOWNLOADER_DIR 指向 fixture 根，DownloadEngine.downloadsDir 会重定向过去）：
 //   SMARTDOWNLOADER_DIR="$PWD/out/dedup-fixture" ./deduptest
 //
@@ -26,6 +20,7 @@
 // 注：多文件 swiftc 只允许 main.swift 写顶层语句，故入口用 @main 包装。
 
 import Foundation
+import PlayerCore
 
 @main
 struct DedupTest {

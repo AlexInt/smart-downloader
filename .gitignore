@@ -48,6 +48,7 @@ xcuserdata/
 
 # iOS 冒烟测试产物
 iOS/smoke/coretest
+iOS/smoke/deduptest
 iOS/smoke/playtest
 iOS/smoke/fetchtest
 iOS/smoke/videocli
