@@ -542,27 +542,44 @@ struct DramaDetailView: View {
         }
     }
 
-    /// 角落状态角标：已下载 = 文件夹（点它去 Finder）、待下载 = 下箭头、失败 = 叹号
+    /// 角落状态角标。统一做成**带底的圆片**：之前只是一枚 8pt 白色 40% 的箭头直接画在
+    /// 近黑格子上，远看等于没有（用户 2026-12-11 实报「下载箭头不明显」）。
+    /// 圆片底 + 高亮图标三个状态共用一套语汇，角落一眼能扫出来：
+    ///   待下载 = 白底圆片 + 亮白下箭头（＝点我就下）
+    ///   已下载 = 白底圆片 + 白文件夹（Mac 没有播放，落点是 Finder）
+    ///   失败   = 红底圆片 + 白叹号
     @ViewBuilder
     private func statusBadge(_ phase: EpisodeDownloadPhase, playable: Bool) -> some View {
         switch phase {
         case .done:
-            Image(systemName: "folder.fill")
-                .font(.system(size: 9))
-                .foregroundStyle(Color.white.opacity(0.75))
+            badgeChip(tint: Color.white.opacity(0.92),
+                      background: Color.white.opacity(0.16)) {
+                Image(systemName: "folder.fill").font(.system(size: 8.5, weight: .semibold))
+            }
         case .failed:
-            Image(systemName: "exclamationmark")
-                .font(.system(size: 9, weight: .bold))
-                .foregroundStyle(DramaDark.danger)
+            badgeChip(tint: .white,
+                      background: DramaDark.danger) {
+                Image(systemName: "exclamationmark").font(.system(size: 9, weight: .bold))
+            }
         case .idle:
             if playable {
-                Image(systemName: "arrow.down")
-                    .font(.system(size: 8, weight: .medium))
-                    .foregroundStyle(DramaDark.inkFaint)
+                badgeChip(tint: .white,
+                          background: Color.white.opacity(0.20)) {
+                    Image(systemName: "arrow.down")
+                        .font(.system(size: 9.5, weight: .bold))
+                }
             }
         case .queued, .active:
             EmptyView()   // 边缘进度环已经表达了
         }
+    }
+
+    private func badgeChip<Icon: View>(tint: Color, background: Color,
+                                       @ViewBuilder icon: () -> Icon) -> some View {
+        icon()
+            .foregroundStyle(tint)
+            .frame(width: 18, height: 18)
+            .background(Circle().fill(background))
     }
 
     private func cellBorderWidth(_ phase: EpisodeDownloadPhase) -> CGFloat {
