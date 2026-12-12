@@ -144,6 +144,13 @@ public final class SDDownloadEngine: @unchecked Sendable {
 
     /// 下载根目录现状（带 2 秒缓存；缓存让连续下多集时不会反复敲外接盘）
     public static func downloadsDirStatus(fileManager: FileManager = .default) -> SDDownloadsDirStatus {
+        // 环境变量直通不缓存：单测/冒烟会在同一进程里换 SMARTDOWNLOADER_DIR，
+        // 缓存住第一次的根目录会让后面的用例写到上一个用例的目录里去（已踩过）。
+        if let custom = ProcessInfo.processInfo.environment["SMARTDOWNLOADER_DIR"] {
+            let url = URL(fileURLWithPath: custom, isDirectory: true)
+            return SDDownloadsDirStatus(configured: url, effective: url, isFallback: false,
+                                        reason: nil, uuidAvailable: true)
+        }
         statusLock.lock(); defer { statusLock.unlock() }
         if let cached = cachedStatus, Date().timeIntervalSince(cached.at) < statusCacheTTL {
             return cached.value
