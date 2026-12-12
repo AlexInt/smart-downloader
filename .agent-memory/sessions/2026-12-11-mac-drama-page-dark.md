@@ -188,3 +188,36 @@ files: [mac_app/SmartDownloaderMac/DramaDetailView.swift, mac_app/SmartDownloade
 ### 验证
 - `-downloadDir <路径|default>`（DEBUG）验证：`~/Downloads/tx-自定义` → 日志「已设置」、设置页 onAppear 回显新路径、目录被创建；
   `/tmp/不该允许` → 日志「拒绝主目录之外的路径」。测完 `-downloadDir default` + 删测试目录恢复。
+
+## 追加 6（2026-12-12）下载目录不可用检测与临时回落（/grilling 三轮定案）
+
+### 定案（用户逐轮拍板）
+1. 目标目录不可用 → **自动回落到默认目录并继续下**，但**不静默**（任务/页面要标明）。
+2. 已下载内容在缺盘时：标记「位置不可用」，记录保留，不自动删除、不自动重下。
+3. 可用性判据：存在 && 是目录 && 可写（isWritableFile，必要时真写 `.sd-write-test` 再删）&& **卷 UUID 与设置时记录一致**。
+4. 所有依赖下载根目录的地方统一走 `downloadsDir()`（= 现状的 effective），带 2 秒缓存；设置变更/回到前台失效。
+5. 提示通道：下载页顶部细横幅（可关，本次运行不再提示）+ 设置页红字；不做系统通知、不弹模态。
+6. 回落是**临时**的：设置里的路径不动，磁盘接回来自动恢复。
+7. 允许选 `/Volumes/<卷>`（移动硬盘/SMB），其余系统位置仍拒绝。
+8. 回落目录撞同名剧集**续用同一目录**（命名已幂等）。
+9. UI 先只标「不可用 + 说明原因」，一键重下/迁回不做（进 HANDOFF 待办）。
+10. 取不到卷 UUID（网络卷）→ 退化成「存在+可写」，设置页小字注明。
+11. 启动异步探一次盘；横幅关闭只影响本次运行。
+
+### 落地
+- 核心 `SDDownloadEngine`：`SDDownloadsDirStatus`（configured/effective/isFallback/reason/uuidAvailable）+ `downloadsDirStatus()`（2s 缓存）
+  + `invalidateDownloadsDirCache()` + `isAllowedDownloadsLocation()` + `setCustomDownloadsDir` 记 `sd.downloadRoot.uuid`；
+  `downloadsDir()` 语义改为「实际生效目录」，设置页展示配置值另取 `customDownloadsDir`。
+- 剧集页：`EpisodeDownloadPhase` 新增 `.unavailable(String)`，VM 用 `unavailableReasons[sort]`，对账时「记录有 folder、文件不在、当前在回落态」→ 第三态；点它弹提示不重下。
+- 下载页：顶部横幅（原因 + 现在存哪 + 「另有 N 集在没接上的位置」，`SDDramaCache.recordedFoldersMissingCount()` 后台统计）。
+- App 启动探一次、`didBecomeActive` 再探一次（插拔盘立即生效）。
+
+### 验证（都是真跑，不是推断）
+- 模拟缺盘（UserDefaults 直写 `/Volumes/FakeDisk/tx`）：日志 `[DownloadDir] 回落 … reason=位置不存在（外接盘可能没连接）→ ~/Downloads/tx`，
+  设置页 `fallback=true`，下载页 `statusFallback=true` + `记录里缺文件的集数 missing=4`。
+- 第三态：临时把 4768 第 3 集记录指到假卷 → `磁盘对账 ep=3 downloaded=false` + `位置不可用集数=1 reason=…`。
+- 清理：数据库行/偏好全部还原，重启后日志 `fallback=false`、`effective=~/Downloads/tx`。
+
+### 踩坑
+- 第一次验证第三态失败：选的那集在回落目录里**真的有文件**，磁盘扫描认为它「在」，自然不会判不可用——验状态要挑磁盘上确实没有的集。
+- 并行启动两个 App 实例时日志会交叉缺失（同一个日志文件），验证前先 `pkill` 干净。
