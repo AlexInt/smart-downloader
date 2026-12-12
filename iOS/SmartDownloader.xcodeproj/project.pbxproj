@@ -176,6 +176,7 @@
 		B5EFC08AEFEB0A60D4869D7E /* LocalMediaServer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalMediaServer.swift; sourceTree = "<group>"; };
 		B62FBED070C380ECF30798B2 /* DramaDetailView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DramaDetailView.swift; sourceTree = "<group>"; };
 		B6C957058CD3F9289F957E7B /* PlayerCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = PlayerCore; path = ../PlayerCore; sourceTree = SOURCE_ROOT; };
+		C4E7A19B5D2F48A0B6C3D7E1 /* SwiftDownloadCore */ = {isa = PBXFileReference; lastKnownFileType = folder; name = SwiftDownloadCore; path = ../SwiftDownloadCore; sourceTree = SOURCE_ROOT; };
 		B7C7AE35A9BB32CD7E21D2CB /* DramaPlayerViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DramaPlayerViewModel.swift; sourceTree = "<group>"; };
 		BB8548E91CB38E10664C9413 /* PlayerFullscreenController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerFullscreenController.swift; sourceTree = "<group>"; };
 		BCED78F96039F8C47536E885 /* KeyboardObserver.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyboardObserver.swift; sourceTree = "<group>"; };
@@ -313,6 +314,7 @@
 			isa = PBXGroup;
 			children = (
 				B6C957058CD3F9289F957E7B /* PlayerCore */,
+				C4E7A19B5D2F48A0B6C3D7E1 /* SwiftDownloadCore */,
 			);
 			name = Packages;
 			sourceTree = "<group>";
@@ -785,12 +787,10 @@
 /* Begin XCSwiftPackageProductDependency section */
 		427C1E37C98D25294492A126 /* SwiftDownloadCore */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = D0C0B529BE98421E62BA50A5 /* XCLocalSwiftPackageReference "../SwiftDownloadCore" */;
 			productName = SwiftDownloadCore;
 		};
 		529B95719E598F45DA41932B /* PlayerCore */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = 569769B772697B270F019B9E /* XCLocalSwiftPackageReference "../PlayerCore" */;
 			productName = PlayerCore;
 		};
 /* End XCSwiftPackageProductDependency section */
