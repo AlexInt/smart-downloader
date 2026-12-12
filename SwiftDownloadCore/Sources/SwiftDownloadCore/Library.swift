@@ -28,18 +28,23 @@ public struct SDEpisodeIndex: Sendable {
     }
 
     /// 磁盘对账（2026-12-11 统一下载通道的事实源）：剧名 →「已下载集号集合」。
-    /// 扫 tx/<剧名(剥季尾巴)>/SNN/ 下的 epNN.mp4（MP4-only 布局终态）。
+    /// 扫 tx/<剧名(剥季尾巴)>/<SNN>/ 下的 epNN.mp4（MP4-only 布局终态）。
     /// 浮层按钮「已下载✓」、选集格 done 态、已下载面板都以这份为准——
     /// SQLite 的 downloaded 标记不可靠（浮层管道不回写、旧布局迁移后路径失效）。
+    ///
+    /// **只认这部剧自己的那一季**（2026-12-12 用户实报「有五个姐姐的我 S01 没下载却显示
+    /// 下载了几集」）：「X」与「X第二季」剥完季号后 stem 相同、共享同一个剧目录，
+    /// 各自的集放在 S01 / S02 子目录里；把 S* 全扫等于把第二季下过的集算到第一季头上。
     public static func downloadedSorts(seriesName: String, fileManager: FileManager = .default) -> [Int] {
         guard let display = SDDownloadEngine.seriesDisplayName(seriesName),
               let stem = SDDownloadEngine.sanitizeTitle(display) else { return [] }
+        let season = SDDownloadEngine.seasonNumber(fromSeriesName: seriesName)
         let root = SDDownloadEngine.downloadsDir()
         let seasonDirs = (try? fileManager.contentsOfDirectory(
             at: root.appendingPathComponent(stem, isDirectory: true),
             includingPropertiesForKeys: nil)) ?? []
         var sorts: Set<Int> = []
-        for dir in seasonDirs where dir.lastPathComponent.range(of: #"^S\d+$"#, options: .regularExpression) != nil {
+        for dir in seasonDirs where Self.seasonNumber(ofDirectory: dir.lastPathComponent) == season {
             let files = (try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
             for file in files where file.pathExtension.lowercased() == "mp4" {
                 if let sort = SDDownloadEngine.episodeSort(fromFolderName: file.lastPathComponent) {
@@ -47,7 +52,15 @@ public struct SDEpisodeIndex: Sendable {
                 }
             }
         }
-        return sorts.sorted()
+        let result = sorts.sorted()
+        print("MAC_DBG [Index] downloadedSorts name=\(seriesName) season=S\(season) sorts=\(result)")
+        return result
+    }
+
+    /// 季目录名（S1 / S01 / s02）→ 季号；不是季目录返回 nil
+    static func seasonNumber(ofDirectory name: String) -> Int? {
+        guard let first = name.first, first == "S" || first == "s" else { return nil }
+        return Int(name.dropFirst())
     }
 
     private static func stamp(_ url: URL) -> Date {
