@@ -1,5 +1,41 @@
 import Foundation
 
+// MARK: - 落盘布局（平台注入）
+
+/// 平台决定「集内容放哪」：
+/// - Mac `.macFlat`：`<根>/<剧名>_S02/<剧名>_s02ep10/`（导出 MP4 与播放库共用同一命名）；
+/// - iOS：`<根>/<剧名>/第NN集/`（保持历史目录与已下载判定不变）。
+/// 只决定父目录与集目录名；同集替换、去重后缀、切片命名等仍由引擎统一处理。
+public struct SDDownloadLayout: Sendable {
+    public let parentDirectory: @Sendable (SDDownloadTask, URL) -> URL
+    public let folderBase: @Sendable (SDDownloadTask) -> String
+
+    public init(parentDirectory: @escaping @Sendable (SDDownloadTask, URL) -> URL,
+                folderBase: @escaping @Sendable (SDDownloadTask) -> String) {
+        self.parentDirectory = parentDirectory
+        self.folderBase = folderBase
+    }
+
+    /// Mac 平铺布局（2026-12-11 用户两次拍板）：
+    /// ① 每集不再套「第NN集」子目录，集内容直接躺剧目录下；
+    /// ② 目录与 MP4 文件名带剧名 + SXX 季号；剧名里的「第N季」折算成 SNN，无季号默认 S01。
+    public static let macFlat = SDDownloadLayout(
+        parentDirectory: { task, root in
+            guard let seriesName = task.seriesName, task.episodeSort != nil else { return root }
+            let season = SDDownloadEngine.seasonNumber(fromSeriesName: seriesName)
+            let stem = SDDownloadEngine.seriesDisplayName(seriesName)
+                ?? (SDDownloadEngine.sanitizeTitle(seriesName) ?? "download")
+            return root.appendingPathComponent("\(stem)/\(String(format: "S%02d", season))", isDirectory: true)
+        },
+        folderBase: { task in
+            guard let seriesName = task.seriesName, let sort = task.episodeSort else { return task.title }
+            let season = SDDownloadEngine.seasonNumber(fromSeriesName: seriesName)
+            let stem = SDDownloadEngine.seriesDisplayName(seriesName)
+                ?? (SDDownloadEngine.sanitizeTitle(seriesName) ?? "download")
+            return "\(stem)_\(String(format: "s%02d", season))ep\(String(format: "%02d", sort))"
+        })
+}
+
 // MARK: - 核心下载引擎（GCD + 信号量，纯 Foundation）
 
 /// 流程：解析 m3u8（多级选流）→ 预取 AES 密钥 → 流水窗口并发切片下载+解密 → 保存本地 HLS 文件夹。
@@ -10,12 +46,14 @@ public final class SDDownloadEngine: @unchecked Sendable {
     private static let globalSliceSlots = DispatchSemaphore(value: globalSliceBudget)
 
     private let fetcher: any SDFetching
+    private let layout: SDDownloadLayout
     private var activeCancelled: [String: Bool] = [:]
     private var activeSnapshots: [String: SDTaskSnapshot] = [:]
     private let cancelLock = NSLock()
 
-    public init(fetcher: any SDFetching) {
+    public init(fetcher: any SDFetching, layout: SDDownloadLayout = .macFlat) {
         self.fetcher = fetcher
+        self.layout = layout
     }
 
     /// 查询任务最近一次状态快照（供宿主/冒烟脚本轮询）
@@ -252,10 +290,11 @@ public final class SDDownloadEngine: @unchecked Sendable {
     ///   - onStatus: 状态回调
     ///   - completion: 结束回调（在管线线程触发）
     public func run(task: SDDownloadTask, taskID: String,
+                    isCancelled: (@Sendable () -> Bool)? = nil,
                     onStatus: @escaping (SDTaskSnapshot) -> Void,
                     completion: @escaping () -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
-            self.perform(task: task, taskID: taskID, onStatus: { snapshot in
+            self.perform(task: task, taskID: taskID, isCancelled: isCancelled, onStatus: { snapshot in
                 self.recordSnapshot(snapshot, id: taskID)
                 onStatus(snapshot)
             })
@@ -269,7 +308,9 @@ public final class SDDownloadEngine: @unchecked Sendable {
     }
 
     private func perform(task: SDDownloadTask, taskID: String,
+                         isCancelled external: (@Sendable () -> Bool)?,
                          onStatus: @escaping (SDTaskSnapshot) -> Void) {
+        func cancelled() -> Bool { external?() ?? isCancelled(taskID) }
         emit(.parsing, onStatus: onStatus)
         do {
             guard let startURL = URL(string: task.url), startURL.scheme != nil else {
@@ -316,7 +357,7 @@ public final class SDDownloadEngine: @unchecked Sendable {
                     defer { slots.signal() }
                     Self.globalSliceSlots.wait()
                     defer { Self.globalSliceSlots.signal() }
-                    if self.isCancelled(taskID) { return }
+                    if cancelled() { return }
                     do {
                         var data = try self.fetcher.fetchData(segment.url,
                                                               byteRange: segment.byteRange, retries: 3)
@@ -344,40 +385,14 @@ public final class SDDownloadEngine: @unchecked Sendable {
             }
             group.wait()
             if let batchError { throw batchError }
-            if isCancelled(taskID) { throw SDDownloadError.cancelled }
+            if cancelled() { throw SDDownloadError.cancelled }
 
             emit(.saving, onStatus: onStatus)
             let isTS = Self.isTSStream(tempDir: tempDir, hasInit: initData != nil)
             let root = Self.downloadsDir()
-            // Mac 平铺布局（2026-12-11 用户两次拍板）：
-            // ① 每集不再套「第NN集」子目录，集内容直接躺剧目录下；
-            // ② 目录与 MP4 文件名带剧名 + SXX 季号：
-            //    「有五个姐姐的我 第二季」→ 目录「有五个姐姐的我_S02」/
-            //    HLS 中间态「有五个姐姐的我_S02/有五个姐姐的我_s02ep10/」
-            //    → 导出后「有五个姐姐的我_S02/有五个姐姐的我s02ep10.mp4」。
-            // 剧名里的「第N季」折算成 SNN；无季号默认 S01。
-            let season = Self.seasonNumber(fromSeriesName: task.seriesName)
-            let seasonTag = String(format: "S%02d", season)
-            let parentDir: URL
-            let folderBase: String
-            let mp4Base: String
-            if let seriesName = task.seriesName, let sort = task.episodeSort {
-                // 剧名剥掉季号尾巴（2026-12-11 用户拍板）：sNN 就代替了「第二季」——
-                // 「有五个姐姐的我第二季」+S02 目录 = 双重季标记；剥成
-                // 「有五个姐姐的我」→ 剧名/S02/剧名_s02epN.mp4，季信息只在 S02 与 sNN。
-                let stem = Self.seriesDisplayName(seriesName) ?? (Self.sanitizeTitle(seriesName) ?? "download")
-                // 季目录独立一层：第一季/第三季直接落到同一剧名下（2026-12-11 用户拍板）
-                parentDir = root.appendingPathComponent("\(stem)/\(seasonTag)", isDirectory: true)
-                // sNN 两位零填充（S%02d 同源）：episodeSort 的 s\d+ep 口径按任意位数字解析，
-                // s2ep10 与 s02ep10 等价；文件名统一零填充避免「同一集两种名字」
-                // sNN/epNN 全两位零填充（2026-12-11 用户拍板 s02ep09；排序才不会 ep9<ep10 乱序）：
-                folderBase = "\(stem)_\(seasonTag.lowercased())ep\(String(format: "%02d", sort))"
-                mp4Base = folderBase
-            } else {
-                parentDir = root
-                folderBase = task.title
-                mp4Base = task.title
-            }
+            // 落盘布局由平台注入：Mac 平铺季目录、iOS 保留「剧名/第NN集」。
+            let parentDir = layout.parentDirectory(task, root)
+            let folderBase = layout.folderBase(task)
             try FileManager.default.createDirectory(at: parentDir, withIntermediateDirectories: true)
             if task.seriesName != nil, let sort = task.episodeSort {
                 let siblings = (try? FileManager.default.contentsOfDirectory(
