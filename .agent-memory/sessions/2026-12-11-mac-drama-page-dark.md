@@ -243,3 +243,26 @@ files: [mac_app/SmartDownloaderMac/DramaDetailView.swift, mac_app/SmartDownloade
 
 ### 教训
 凡「按剧名找目录」的地方都要显式带上季号——剧目录是 stem 共享的，季只在下一层。
+
+## 追加 8（2026-12-12）已下载列表里的 mock1…mock8 从哪来的
+
+### 现象
+用户实报「已下载有 mock 数据」。磁盘上 `~/Downloads/tx/mock1…mock8`，各含 `playlist.m3u8` + `seg_000000.m4s`，
+被 `SDLibrary.scan()` 当 HLS 条目列进「已下载」。
+
+### 根因
+`QueueTests`（队列并发用例）内部真跑 Engine 落盘，但**没有把下载根指到临时目录**——
+不带 `SMARTDOWNLOADER_DIR` 就写进用户真实 `~/Downloads/tx`（每跑一次单测就多 8 个）。
+`EngineSaveTests` 早就做了 env 隔离，QueueTests 漏了。
+
+### 修法
+QueueTests 加 setUp/tearDown：临时目录 + `setenv("SMARTDOWNLOADER_DIR", …)` / `unsetenv` + 清理；
+顺手删掉用户目录里已生成的 mock1…mock8。
+
+### 验证
+- 跑完 34 个用例后清点 `~/Downloads/tx`：测试前 12 个目录，测试后仍是 12 个，无 mock 目录再生。
+- 34 tests / 0 failures。
+
+### 教训
+「测试产物跑进用户真实数据」这类问题只有**比对跑前跑后的真实目录**才能发现；
+跑单测前先确认用例有没有用 env 隔离落盘。
