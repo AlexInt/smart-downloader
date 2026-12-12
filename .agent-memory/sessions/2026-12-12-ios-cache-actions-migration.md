@@ -67,6 +67,15 @@ iOS 与 Mac 的剧集缓存 / 行为数据各抄一份 SQL，同一 bug 要修�
 - [ ] 真实站点跑一次详情收割（确认 access/urge JSON 与站点实况一致）。
 - [ ] 下一步：`DramaAPI` 解析下沉、封面收割器合并。
 
+## 附带：Xcode GUI 报 Missing package product（同日）
+
+- 现象：CLI 解析/构建都过，Xcode GUI 一直报两个本地包 `Missing package product`。
+- 第一次误判：给产物依赖加 `package = <本地包引用>`（已撤回——Mac 工程与 XcodeGen 产物都不写这个字段）。
+- 真正差异：`SwiftDownloadCore` 缺导航器文件夹引用（`PBXFileReference` + Packages 组）；补齐后与 Mac 工程写法一致。
+- 另一发现：GUI 的 `DerivedData/.../SourcePackages/workspace-state.json` 本地包列表残缺/为空；
+  排查中用默认 DerivedData 跑 `-resolvePackageDependencies` 会重写它并丢本地包，等于自己把 GUI 状态搞坏。
+- 结果：工程已修（`32622d1`），CLI 模拟器构建通过；GUI 待用户清 DerivedData 后确认，已记入 HANDOFF §4 第 0 条。
+
 ## 可复用经验
 
 - 迁移「按字符串键存数据」的模块前，先确认两边的键格式（前导斜杠、大小写、sanitize 规则）；

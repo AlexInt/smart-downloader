@@ -19,3 +19,6 @@
 | 2026-11-30 | 同一套品牌资产跨 iOS/macOS 时，合成脚本只参数化**平台形状与留白**，不要复制第二份脚本 | Mac App 补 AppIcon | 本文件 |
 | 2026-11-30 | 沙箱内 `swift`/`xcodebuild` 需要 `CLANG_MODULE_CACHE_PATH` / `SWIFT_MODULECACHE_PATH` 指到 /tmp，并对工作区外缓存放行，否则报 "unable to load standard library" | Mac App 图标构建 | 本文件 |
 | 2026-12-02 | 用「亮像素占比」判画面形状会反噬：满屏控件占比 0.8%、中心一个字形 2.4%，面积阈值区分不了；形判断要落在包围盒+投影峰数这类几何特征上 | 抓帧判「两条竖线」 | 本文件 |
+| 2026-12-12 | 本地 Swift 包在 Xcode 工程里要三处齐全：`PBXFileReference`(folder，放进 Packages 组) + `packageReferences` 里的 `XCLocalSwiftPackageReference` + 产物依赖只写 `productName`（**不要**加 `package =`，Mac 工程与 XcodeGen 都不写） | iOS 接共享包后 Xcode 一直报 Missing package product | 本文件 |
+| 2026-12-12 | 不要对**默认 DerivedData** 跑 `xcodebuild -resolvePackageDependencies`：它会重写 Xcode GUI 的 `SourcePackages/workspace-state.json`，本地包会被写成空/残缺，GUI 随后报 Missing package product；命令行验证一律带 `-derivedDataPath` | 排查 GUI 包错误时自己把 GUI 状态搞坏了 | 本文件 |
+| 2026-12-12 | 命令行构建成功不能证明 Xcode GUI 能构建：GUI 读的是 DerivedData 里的包状态，CLI 每次现解析；判断工程文件写法对不对，要拿同机上一个 GUI 能构建的工程（或 XcodeGen 产物）做对照 | 两次误判「已修好」 | 本文件 |

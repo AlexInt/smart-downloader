@@ -169,6 +169,15 @@ iOS 模拟器 BUILD SUCCEEDED；VM 改读包内单一事实源。
 
 ## 4. 仍待确认的问题（真正开着的）
 
+0. **Xcode GUI 构建报 `Missing package product 'PlayerCore' / 'SwiftDownloadCore'`**（2026-12-12 用户实报，
+   **待用户清缓存后确认**）：命令行解析与构建一直正常，GUI 一直失败。已做两件事——
+   ① 工程文件对齐 Mac 工程（GUI 能构建的那个）的写法：两个本地包都补上导航器文件夹引用
+   （`PBXFileReference` + Packages 组），产物依赖只留 `productName`（早先误加的 `package =` 已撤掉）；
+   ② 签名补 `DEVELOPMENT_TEAM = YY4M4NX34G`（设备构建已能签名）。
+   另查到 GUI 的 `DerivedData/.../SourcePackages/workspace-state.json` 里本地包列表是残缺/空的
+   （排查时用默认 DerivedData 跑 `xcodebuild -resolvePackageDependencies` 会重写它、丢本地包——**以后命令行验证一律带 `-derivedDataPath`**）。
+   待用户「退出 Xcode → 删 `~/Library/Developer/Xcode/DerivedData/SmartDownloader-*` → 重开」验证；
+   仍失败则改走 UI 重新添加本地包（File → Add Package Dependencies → Add Local）。
 1. ~~全屏收起后残留两条白条~~（2026-11-22 用户实报，**2026-12-02 定位并修复**）：残留物是 2pt 细进度线
    （`miniProgressTrack`），设计本意「解锁态收起也留一条进度线」，但用户读作白条；已改为只在清屏模式保留。
    探针复测见 §3。若用户在**清屏模式**下仍看到该线属预期，请反馈再议。
