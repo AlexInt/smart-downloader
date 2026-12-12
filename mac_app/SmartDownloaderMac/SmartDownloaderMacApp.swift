@@ -128,6 +128,16 @@ struct SmartDownloaderMacApp: App {
     private func applyDebugLaunchArguments() {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
+        // -downloadDir <路径|default>：设置/恢复下载根目录（设置页那一行靠面板选，无人值守点不到）
+        if let index = args.firstIndex(of: "-downloadDir"), index + 1 < args.count {
+            let raw = args[index + 1]
+            let url = raw == "default" ? nil : URL(fileURLWithPath: (raw as NSString).expandingTildeInPath)
+            if let error = SDDownloadEngine.setCustomDownloadsDir(url) {
+                print("MAC_DBG [Debug] -downloadDir 失败 reason=\(error)")
+            } else {
+                print("MAC_DBG [Debug] -downloadDir 生效 \(SDDownloadEngine.downloadsDir().path)")
+            }
+        }
         // -clearCacheNow：启动即执行一次「清空缓存」（设置页那个按钮无人值守时点不到，
         // 用它验证清理链路：封面文件数应归零、日志有 [Cache] 两条）
         if args.contains("-clearCacheNow") {

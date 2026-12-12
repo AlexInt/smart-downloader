@@ -16,6 +16,9 @@ import SwiftDownloadCore
 struct MacSettingsView: View {
     @State private var retentionDays: Int = DownloadPreferences.retentionDays
     @State private var showsRetentionPicker = false
+    /// 下载根目录（设置页点击行可改，2026-12-12 用户要求「默认下载资源地址可点击选择」）
+    @State private var downloadsDirPath = SDDownloadEngine.downloadsDir().path
+    @State private var downloadDirNote: String?
     /// 「打开 Web 剧集页」：关 = 点剧集链接推原生剧集页（默认），开 = 留在网页里
     /// （与 iOS 设置页同口径，架构评审 ④「浏览页路由一个策略」的开关侧）
     @State private var useWebDramaPage = MacDramaRoutePreferences.useWebDramaPage
@@ -106,6 +109,24 @@ struct MacSettingsView: View {
                     }
 
                     group("下载管理") {
+                        row("下载目录", value: downloadsDirDisplay) {
+                            chooseDownloadsDir()
+                        }
+                        if SDDownloadEngine.customDownloadsDir != nil {
+                            Button {
+                                applyDownloadsDir(nil)
+                            } label: {
+                                Text("恢复默认位置")
+                                    .font(PaperFont.cn(12))
+                                    .foregroundStyle(PaperColor.paperIcon)
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.top, 2)
+                        }
+                        if let note = downloadDirNote {
+                            footnote(note)
+                        }
+                        footnote("点这一行选择保存位置（限用户主目录内），之后的新下载都存到这里；已下载的剧仍留在原目录。默认 ~/Downloads/tx。")
                         row("未播放视频保留期", value: retentionLabel) {
                             showsRetentionPicker = true
                         }
@@ -131,7 +152,6 @@ struct MacSettingsView: View {
 
                     group("关于") {
                         infoRow("版本", value: versionString)
-                        infoRow("下载目录", value: SDDownloadEngine.downloadsDir().path)
                         infoRow("调试日志", value: MacDebugLogMirror.fileURL?.path ?? "未开启（Release）")
                         Button {
                             showsRestoreConfirm = true
@@ -190,9 +210,11 @@ struct MacSettingsView: View {
         let store = MacQuickLinkStore()
         quickLinks = store.load()
         defaultLinkID = store.resolvedDefaultID(in: quickLinks)
+        downloadsDirPath = SDDownloadEngine.downloadsDir().path
+        downloadDirNote = nil
         coverCacheSummary = MacCacheCleaner.coverSummary()
         cacheClearedNote = nil
-        print("MAC_DBG [Settings] onAppear retention=\(retentionDays) appearance=\(appearanceMode.rawValue) launch=\(launchTab.title) links=\(quickLinks.count) coverCache=\(coverCacheSummary)")
+        print("MAC_DBG [Settings] onAppear retention=\(retentionDays) appearance=\(appearanceMode.rawValue) launch=\(launchTab.title) links=\(quickLinks.count) coverCache=\(coverCacheSummary) downloadsDir=\(downloadsDirPath)")
     }
 
     // MARK: - 头部
@@ -627,6 +649,46 @@ struct MacSettingsView: View {
     /// 恢复出厂：设置页所有可见项一起回默认值（与 iOS restoreDefaults 同口径，
     /// 只重置一部分会让「恢复默认」名不副实）。默认：外观=跟随系统、启动=浏览、
     /// 剧集页=原生、保留期=15 天、快捷站点=内置列表。
+    // MARK: - 下载目录
+
+    /// 长路径显示：中间截断，头尾都看得见（`~/Downloads/tx` 这类）
+    private var downloadsDirDisplay: String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let shown = downloadsDirPath.hasPrefix(home)
+            ? "~" + downloadsDirPath.dropFirst(home.count)
+            : downloadsDirPath
+        return shown.count > 44 ? "…" + String(shown.suffix(43)) : shown
+    }
+
+    /// 选目录：NSOpenPanel 只能选文件夹，且限用户主目录内（与 Python 版安全检查同口径）
+    private func chooseDownloadsDir() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "选择"
+        panel.message = "选择下载保存的位置（需在用户主目录内）"
+        panel.directoryURL = URL(fileURLWithPath: downloadsDirPath, isDirectory: true)
+        let response = panel.runModal()
+        guard response == .OK, let url = panel.url else {
+            print("MAC_DBG [Settings] 选择下载目录 取消/未选 response=\(response.rawValue)")
+            return
+        }
+        applyDownloadsDir(url)
+    }
+
+    private func applyDownloadsDir(_ url: URL?) {
+        if let error = SDDownloadEngine.setCustomDownloadsDir(url) {
+            downloadDirNote = "没改成：" + error
+            print("MAC_DBG [Settings] 下载目录 未生效 reason=\(error)")
+            return
+        }
+        downloadsDirPath = SDDownloadEngine.downloadsDir().path
+        downloadDirNote = url == nil ? "已恢复默认位置：\(downloadsDirDisplay)" : "已改为：\(downloadsDirDisplay)"
+        print("MAC_DBG [Settings] 下载目录 生效 path=\(downloadsDirPath)")
+    }
+
     /// 清空缓存：封面文件 + 网页缓存，清完刷新占用并给一行提示
     private func performClearCache() {
         print("MAC_DBG [Settings] 清空缓存 开始 cover=\(coverCacheSummary)")

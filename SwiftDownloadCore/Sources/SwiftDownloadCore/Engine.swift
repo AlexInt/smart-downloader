@@ -36,10 +36,56 @@ public final class SDDownloadEngine: @unchecked Sendable {
         cancelLock.lock(); activeSnapshots[id] = snapshot; cancelLock.unlock()
     }
 
-    /// 输出目录：环境变量 SMARTDOWNLOADER_DIR 优先；默认 ~/Downloads/tx（Mac）/ Documents/Downloads（iOS）。
+    /// 自定义下载根目录的 UserDefaults 键（Mac 设置页「下载目录」写入，下次读取即生效）
+    private static let customDirKey = "sd.downloadRoot"
+
+    /// 用户自选的下载根目录（nil = 用默认目录）。
+    /// 与 Python 版同一条安全口径：只允许落在**用户主目录**内，越界的值不认。
+    public static var customDownloadsDir: URL? {
+        guard let path = UserDefaults.standard.string(forKey: customDirKey), !path.isEmpty else {
+            return nil
+        }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    /// 设置下载根目录（传 nil = 回到默认）。
+    /// - Returns: nil 表示设置成功；否则是拒绝原因（设置页直接显示给用户）。
+    public static func setCustomDownloadsDir(_ url: URL?) -> String? {
+        guard let url else {
+            UserDefaults.standard.removeObject(forKey: customDirKey)
+            print("MAC_DBG [DownloadDir] 恢复默认目录 → \(downloadsDir().path)")
+            return nil
+        }
+        let target = url.standardizedFileURL
+        let home = FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL
+        guard target.path == home.path || target.path.hasPrefix(home.path + "/") else {
+            print("MAC_DBG [DownloadDir] 拒绝主目录之外的路径 path=\(target.path)")
+            return "只能选用户主目录（\(home.path)）里面的目录"
+        }
+        var isDir: ObjCBool = false
+        if FileManager.default.fileExists(atPath: target.path, isDirectory: &isDir), !isDir.boolValue {
+            print("MAC_DBG [DownloadDir] 拒绝非目录 path=\(target.path)")
+            return "这个位置不是文件夹"
+        }
+        do {
+            try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        } catch {
+            print("MAC_DBG [DownloadDir] 创建失败 path=\(target.path) error=\(error.localizedDescription)")
+            return "无法创建目录：\(error.localizedDescription)"
+        }
+        UserDefaults.standard.set(target.path, forKey: customDirKey)
+        print("MAC_DBG [DownloadDir] 已设置 path=\(target.path)")
+        return nil
+    }
+
+    /// 输出目录：环境变量 SMARTDOWNLOADER_DIR 优先，其次用户自选目录，
+    /// 默认 ~/Downloads/tx（Mac）/ Documents/Downloads（iOS）。
     public static func downloadsDir(fileManager: FileManager = .default) -> URL {
         if let custom = ProcessInfo.processInfo.environment["SMARTDOWNLOADER_DIR"] {
             return URL(fileURLWithPath: custom, isDirectory: true)
+        }
+        if let custom = customDownloadsDir {
+            return custom
         }
         #if os(macOS)
         return fileManager.homeDirectoryForCurrentUser
