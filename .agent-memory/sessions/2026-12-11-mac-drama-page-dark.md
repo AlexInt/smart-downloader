@@ -153,3 +153,24 @@ files: [mac_app/SmartDownloaderMac/DramaDetailView.swift, mac_app/SmartDownloade
 - 「卡面可见内容」和「链接指向」不同源时，**用户认的是卡面**：以卡面为锚去查权威剧号，而不是反过来。
 - 探针文件坑：Swift 里 `let start` 与 `func start()` 同名会在方法内命中方法本身（报 `() -> ()` 不能当 String）。
 - 改推荐数据源后必须核对**落库行**（id/title/cover/播放量与详情页一致），只跑通日志不算验证。
+
+## 追加 4（2026-12-12）设置图标换齿轮 + 设置页「清空缓存图片」
+
+### 做法
+- 设置图标：原来是「中心圆 + 8 条放射短线」（像太阳/加载），改成真齿轮剖面——
+  8 枚梯形齿（齿顶 7.4k / 齿根 5.7k，齿顶与齿间都走圆弧）+ 轴孔圆；仍是纯描边路径，
+  侧边栏与「我的」页右上角共用 `PaperSidebarSettingsShape`，两处一起变。
+- 新增 `MacCacheCleaner`（mac_app 新文件，需手工进 pbxproj 四处）：清 `covers/*.jpg` +
+  WKWebView 磁盘/内存/离线缓存；**不清 cookie/存储**（清了要重新登录，那属于账号状态）。
+  清完调两个收割器的 `forgetHarvested()`，否则本次运行再进剧集页不会重新收割、图永远回不来。
+- 设置页加「缓存」分组：`剧集封面 131 张 · 4.7 MB` + 红字「清空缓存图片」→ confirmationDialog →
+  清完在分组里回一行「已清理 N 张封面（X MB）与网页缓存」。
+
+### 验证方式
+- 自绘图形不靠猜：把 `PaperSidebarSettingsShape` 单独渲染成 PNG 看了眼（这不是网页截图，允许）。
+- 清缓存用 `-clearCacheNow`（DEBUG 启动参数）无人值守跑：131 个文件 / 4.8 MB → 清后 0 个，
+  日志 `[Cache] 清空封面` / `[Cache] 清空网页缓存 types=3` / `[Debug] -clearCacheNow 完成` 齐全；
+  测完从 `/tmp/covers_backup` 恢复，用户缓存没损失。
+
+### 踩坑
+- 新 Swift 文件必须手工进 pbxproj 四处（PBXBuildFile / PBXFileReference / group children / Sources），否则 `cannot find X in scope`。
