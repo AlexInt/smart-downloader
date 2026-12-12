@@ -60,6 +60,16 @@ iOS 与 Mac 的公共逻辑长期各抄一份（数据层/接口/引擎/索引/�
 - 运行时验证：把真实 Mac 库复制到 /tmp，用核心源码跑探针 → `user_version=4`、36 部剧/84 条推荐/215 集可读、
   `SDDramaCache.load` 正常。iOS 构建通过（未真机运行）。
 
+## 第三刀（同日）海报缓存与剧名归一化进核心
+
+- 新增 `SwiftDownloadCore/PosterCache.swift`：
+  - `SDPosterCache`：`site#dramaID` SHA256 键控、15 天有效期、落盘（可 `overwrite:false`）、占用统计、清空；
+    各平台只注入 `Config(root:fileExtension:)`（Mac = Application Support/…/covers + jpg，iOS = Caches/DramaCovers/v2 + img）。
+  - `SDTitleMatch`：剧名归一化（去空白/标点、小写）+ `firstMatch(candidates:wanted:used:)`。
+- Mac：`MacCoverCache` 从自带哈希/TTL 的 100 行缩成 40 行委派；`MacDramaRelated.titleKey` 与卡片匹配改用 `SDTitleMatch`。
+- iOS：`DramaCoverCache` 的目录/文件名/有效期/写入全部委派（保留自己的 URLSession 兜底 `fetch` 与 v1 遗留清理）。
+- 验证：Mac / iOS 双端构建通过，核心 34 测试全过。**仍未真机运行验证封面与推荐绑定**。
+
 ## 未完成 / 下一步
 
 - [ ] 在模拟器/真机实测一次「已下载列表 + 播放定位」是否与改动前一致（只验证了构建）。
