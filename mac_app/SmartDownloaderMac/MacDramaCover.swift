@@ -60,6 +60,47 @@ enum MacCoverCache {
     }
 }
 
+/// 剧集海报的**全 App 唯一入口**（2026-12-12 用户要求「封面/标题/简介一次缓存，其他地方可用」）。
+///
+/// 为什么不需要在库里存封面路径：文件名就是 `sha256("site#dramaID")`，
+/// 只要剧集页收割过一次，任何列表页（我的收藏/历史/追更/点赞）都能按同一个键算出本地文件，
+/// 于是「一处收割、处处可见」。标题/简介/标签/集数在 `drama_cache` 表里，本来就已共享。
+enum MacDramaPoster {
+    /// 已收割且未过期的本地封面（纯文件 IO，任意线程可用）
+    static func cached(site: String, dramaID: String) -> URL? {
+        MacCoverCache.validURL(site: site, dramaID: dramaID)
+    }
+
+    /// 列表页补封面：对缺封面的剧**串行**各收割一次（一次只开一个隐藏 WebView，避免批量开窗），
+    /// 每补到一张回调一次（主线程），调用方自行刷新对应卡片。
+    /// - Parameter keys: [(site, dramaID)]
+    /// - Parameter onChange: 主线程，参数是刚补好的 (site, dramaID, 本地文件)
+    static func fillMissing(_ keys: [(site: String, dramaID: String)],
+                            onChange: @escaping (String, String, URL) -> Void) {
+        let pending = keys.filter { cached(site: $0.site, dramaID: $0.dramaID) == nil }
+        guard !pending.isEmpty else { return }
+        print("MAC_DBG [Cover] fillMissing count=\(pending.count) \(pending.map(\.dramaID).joined(separator: ","))")
+        harvestNext(Array(pending), onChange: onChange)
+    }
+
+    private static func harvestNext(_ queue: [(site: String, dramaID: String)],
+                                    onChange: @escaping (String, String, URL) -> Void) {
+        guard let next = queue.first else { return }
+        let rest = Array(queue.dropFirst())
+        let target = SDDramaTarget(site: next.site, dramaID: next.dramaID, episodeNumber: 1)
+        MacCoverHarvester.harvest(target: target) { url in
+            if let url {
+                print("MAC_DBG [Cover] fillMissing OK id=\(next.dramaID) \(url.lastPathComponent)")
+                onChange(next.site, next.dramaID, url)
+            } else {
+                print("MAC_DBG [Cover] fillMissing 未拿到 id=\(next.dramaID)")
+            }
+            // 主线程：WebKit 回调本来在主线程，这里再去排下一部
+            harvestNext(rest, onChange: onChange)
+        }
+    }
+}
+
 /// 一次性隐藏 WKWebView 收割器：加载剧集详情页，等站点把封面解密成 blob，再 canvas 导出 JPEG。
 ///
 /// 为什么不用 URLSession：见文件头（密文）。

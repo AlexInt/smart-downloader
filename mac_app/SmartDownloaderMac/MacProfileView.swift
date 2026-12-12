@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import SwiftDownloadCore
 
 // MARK: - Mac「我的」页（2026-12-11 用户拍板「增加如 iOS 一样的我的 tab」）
@@ -32,6 +33,12 @@ struct MacProfileView: View {
         let coverURL: URL?
         let progress: String
         let finished: Bool
+
+        /// 后补封面时换掉 URL（列表页拿到收割结果后原地刷新，不重读库）
+        func replacingCover(_ url: URL?) -> Item {
+            Item(id: id, target: target, name: name, coverURL: url,
+                 progress: progress, finished: finished)
+        }
     }
 
     private static func makeItem(id: String, target: SDDramaTarget, name: String,
@@ -61,6 +68,10 @@ struct MacProfileView: View {
         .onChange(of: dataRevision) { _ in
             print("MAC_DBG [Profile] dataRevision=\(dataRevision) → reload")
             reload()
+        }
+        .onChange(of: category) { newValue in
+            print("MAC_DBG [Profile] category=\(newValue.rawValue) → 补封面")
+            fillMissingCovers(raw[newValue] ?? [])
         }
     }
 
@@ -191,16 +202,22 @@ struct MacProfileView: View {
         .frame(width: 150, alignment: .leading)
     }
 
+    /// 封面永远是**本地文件**（收割落盘的 JPEG），所以直接 NSImage 读盘：
+    /// `AsyncImage` 走 URLSession，读不了 `file://`，用它会静默留白——
+    /// 这正是「收藏卡片看不到封面」的第二层原因（第一层是拿了密文远链）。
     private func cover(_ url: URL?) -> some View {
         Group {
-            if let url {
-                AsyncImage(url: url) { image in
-                    image.resizable().scaledToFill()
-                } placeholder: {
-                    Rectangle().fill(PaperColor.paperChipIdle)
-                }
+            if let url, let image = NSImage(contentsOf: url) {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFill()
             } else {
-                Rectangle().fill(PaperColor.paperChipIdle)
+                ZStack {
+                    Rectangle().fill(PaperColor.paperChipIdle)
+                    Image(systemName: "film")
+                        .font(.system(size: 18))
+                        .foregroundStyle(PaperColor.paperFaint)
+                }
             }
         }
         .frame(width: 150, height: 200)
@@ -246,7 +263,39 @@ struct MacProfileView: View {
                 print("MAC_DBG [Profile] reload " + Category.allCases
                     .map { "\($0.rawValue)=\(loaded[$0]?.count ?? 0)" }
                     .joined(separator: " "))
+                fillMissingCovers(loaded[category] ?? [])
             }
+        }
+    }
+
+    /// 缺封面的剧（从没进过剧集页的收藏/历史）就地补收，一次一部串行，
+    /// 补到一张就把对应卡片的图换掉——不整页重载，也不闪加载态。
+    ///
+    /// 只补**当前分类**、每次最多 6 部：每部都要开一个隐藏 WebView 去加载剧集页，
+    /// 而「追更」会列出全部缓存剧，一次全补等于后台同时开一排窗口。
+    /// 同一次运行内已收割过的剧由收割器去重，切回分类不会重来。
+    private func fillMissingCovers(_ items: [Item]) {
+        var seen = Set<String>()
+        var keys: [(site: String, dramaID: String)] = []
+        for item in items where item.coverURL == nil {
+            guard keys.count < 6 else { break }
+            let key = "\(item.target.site)#\(item.target.dramaID)"
+            if seen.insert(key).inserted {
+                keys.append((item.target.site, item.target.dramaID))
+            }
+        }
+        MacDramaPoster.fillMissing(keys) { site, dramaID, url in
+            print("MAC_DBG [Profile] cover filled \(dramaID)")
+            var updated = raw
+            for (category, items) in updated {
+                updated[category] = items.map { item in
+                    guard item.coverURL == nil,
+                          item.target.site == site,
+                          item.target.dramaID == dramaID else { return item }
+                    return item.replacingCover(url)
+                }
+            }
+            raw = updated
         }
     }
 
@@ -323,8 +372,11 @@ struct MacProfileView: View {
         return onDisk.contains(lastSort)
     }
 
+    /// 封面只认本地收割文件：站点图床下发的 `drama_cache.cover` 是**密文**
+    /// （HTTP 200 + image/png 头但字节不是图片），AsyncImage 直拉必然空白——
+    /// 用户 2026-12-12 报的「收藏卡片看不到封面」就是这个。
+    /// 文件名按 `site#dramaID` 哈希，所以剧集页收割过一次，这里就能直接命中。
     private static func coverURL(site: String, dramaID: String, remote: String?) -> URL? {
-        guard let remote, !remote.isEmpty else { return nil }
-        return URL(string: remote)
+        MacDramaPoster.cached(site: site, dramaID: dramaID)
     }
 }
