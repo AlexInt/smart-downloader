@@ -399,7 +399,9 @@ public enum SDDramaCache {
         for index in names.indices where names[index] == "access" { names[index] = "access_json" }
         for index in names.indices where names[index] == "urge" { names[index] = "urge_json" }
         let placeholders = Array(repeating: "?", count: names.count).joined(separator: ",")
-        let updates = names.dropFirst(4).map { "\($0)=excluded.\($0)" }.joined(separator: ",")
+        // 只排除主键两列；api_detail / detail_fetched_at 必须参与 UPDATE，
+        // 否则行先被 saveInfo 建过时，详情整包永远写不进去（2026-12-12 datatest 抓到）。
+        let updates = names.dropFirst(2).map { "\($0)=excluded.\($0)" }.joined(separator: ",")
         SDDramaDatabase.execWrite(db, """
         INSERT INTO drama_cache (\(names.joined(separator: ","))) VALUES (\(placeholders))
         ON CONFLICT(site, drama_id) DO UPDATE SET \(updates)

@@ -115,6 +115,30 @@ final class DramaCacheServiceTests: XCTestCase {
         sqlite3_finalize(stmt)
     }
 
+    /// 行先被 `saveInfo` 建过时，`saveDetail` 的 upsert 必须把整包与抓取时间写进去，
+    /// 且再次调用要能覆盖（2026-12-12 冒烟抓到的真实缺陷）。
+    func testSaveDetailUpsertsPayloadOnExistingRow() throws {
+        SDDramaCache.saveInfo(site: "https://smoke.test", dramaID: "42", name: "已有行",
+                              updateStatus: nil, cover: "dom", intro: nil, tags: nil, episodeCount: nil,
+                              apiDetail: nil, pageMeta: nil,
+                              episodes: [SDCachedEpisode(id: 1, sort: 1, playable: true)], dbURL: dbURL)
+        let fields: [String: Any] = ["api_title": "第一次", "episode_count": 5]
+        SDDramaCache.saveDetail(site: "https://smoke.test", dramaID: "42",
+                                rawJSON: "{\"v\":1}", fields: fields, episodes: [], related: [],
+                                dbURL: dbURL)
+        var loaded = try XCTUnwrap(SDDramaCache.load(site: "https://smoke.test", dramaID: "42", dbURL: dbURL))
+        XCTAssertEqual(loaded.apiDetail, "{\"v\":1}")
+        XCTAssertNotNil(loaded.detailFetchedAt)
+        XCTAssertEqual(loaded.episodeCount, 5)
+
+        SDDramaCache.saveDetail(site: "https://smoke.test", dramaID: "42",
+                                rawJSON: "{\"v\":2}", fields: ["api_title": "第二次"],
+                                episodes: [], related: [], dbURL: dbURL)
+        loaded = try XCTUnwrap(SDDramaCache.load(site: "https://smoke.test", dramaID: "42", dbURL: dbURL))
+        XCTAssertEqual(loaded.apiDetail, "{\"v\":2}")
+        XCTAssertEqual(loaded.name, "已有行", "saveDetail 不能覆盖下载接口写入的剧名")
+    }
+
     /// 下载接口的集列表合并：新增集入、消失集删、已下载与详情元数据都不被覆盖；
     /// 也不能把 DOM/详情写入的 cover/intro/tags 冲成 nil（与 saveInfo 的分工）。
     func testSaveEpisodeListDropsVanishedAndPreservesMetadata() throws {

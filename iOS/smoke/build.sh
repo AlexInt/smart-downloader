@@ -51,4 +51,7 @@ swiftc -O -o coretest main.swift "${SMOKE_DEPS[@]}" "${LINK[@]}"
 echo "== 编译 deduptest"
 swiftc -O -o deduptest deduptest.swift "${SMOKE_DEPS[@]}" "${LINK[@]}"
 
-echo "OK：coretest / deduptest 已更新"
+echo "== 编译 datatest"
+swiftc -O -o datatest datatest.swift "${SMOKE_DEPS[@]}" "${LINK[@]}"
+
+echo "OK：coretest / deduptest / datatest 已更新"
