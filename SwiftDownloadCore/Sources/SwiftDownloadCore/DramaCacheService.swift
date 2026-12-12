@@ -7,6 +7,18 @@ import SQLite3
 /// 连接按次开关、迁移统一走 `SDDramaDatabase.open()`（AGENTS 第 5/7 条）。
 public enum SDDramaCache {
 
+    /// 默认库拒绝写入 `.test` 域名（冒烟/单测夹具专用）。
+    /// 2026-12-12 用户实报「追更里有个测试剧」：历史上某次冒烟把 `https://smoke.test#42`
+    /// 写进了用户默认库，于是「追更」列表里凭空多出一部假剧。
+    /// 单测/冒烟都显式传 `dbURL:`（隔离库），所以这里只拦「没传 dbURL = 用户真库」这一种。
+    private static func refusesFixture(site: String, dbURL: URL?, what: String) -> Bool {
+        guard dbURL == nil, let host = URL(string: site)?.host, host.hasSuffix(".test") else {
+            return false
+        }
+        print("MAC_DBG [Cache] REFUSE fixture site=\(site) what=\(what)（默认库不写测试数据）")
+        return true
+    }
+
     public static func load(site: String, dramaID: String, dbURL: URL? = nil) -> SDCachedDrama? {
         guard let db = openDB(dbURL) else { return nil }
         defer { sqlite3_close(db) }
@@ -158,6 +170,7 @@ public enum SDDramaCache {
     public static func saveDetail(site: String, dramaID: String, rawJSON: String,
                                   fields: [String: Any], episodes: [SDDetailEpisode],
                                   related: [SDRecommendation], dbURL: URL? = nil) {
+        guard !refusesFixture(site: site, dbURL: dbURL, what: "saveDetail") else { return }
         guard let db = openDB(dbURL) else { return }
         defer { sqlite3_close(db) }
         let now = ISO8601DateFormatter().string(from: Date())
@@ -310,6 +323,7 @@ public enum SDDramaCache {
     /// 所以需要一条独立入口——先清后写，position 保序，与 saveDetail 的 related 分支同表同列。
     public static func saveRelated(site: String, dramaID: String,
                                    items: [SDRecommendation], dbURL: URL? = nil) {
+        guard !refusesFixture(site: site, dbURL: dbURL, what: "saveRelated") else { return }
         guard let db = openDB(dbURL) else { return }
         defer { sqlite3_close(db) }
         let now = ISO8601DateFormatter().string(from: Date())
@@ -391,6 +405,7 @@ public enum SDDramaCache {
                                 tags: String?, episodeCount: Int?, apiDetail: String?,
                                 pageMeta: String?, episodes: [SDCachedEpisode],
                                 dbURL: URL? = nil) {
+        guard !refusesFixture(site: site, dbURL: dbURL, what: "saveInfo") else { return }
         guard let db = openDB(dbURL) else { return }
         defer { sqlite3_close(db) }
         let now = ISO8601DateFormatter().string(from: Date())
