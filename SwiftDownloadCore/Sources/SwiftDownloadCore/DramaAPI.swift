@@ -23,7 +23,8 @@ public final class SDDramaSession {
     private let constantsSource: String?
     private let defaults: UserDefaults
     private let apiPost: APIPost
-    private var token = ""
+    private let logPrefix: String
+    private let tokenKeyPrefix: String
     private var cachedConstants: Constants?
     private let lock = NSLock()
 
@@ -31,10 +32,16 @@ public final class SDDramaSession {
                                _ extra: [String: String], _ constants: APIConstants) throws -> [String: Any]
 
     /// 默认从 main bundle 的 video_auto.py 读常量；测试可注入源码和 apiPost。
+    /// - Parameters:
+    ///   - logPrefix: 日志前缀（iOS 传 `PLAYER_DBG`，Mac 默认 `MAC_DBG`）
+    ///   - tokenKeyPrefix: token 缓存键前缀；iOS 沿用历史的 `DramaAPI.token.`，避免升级后重新登录
     public init(target: SDDramaTarget, source: String? = nil, defaults: UserDefaults = .standard,
-                apiPost: APIPost? = nil) {
+                apiPost: APIPost? = nil, logPrefix: String = "MAC_DBG",
+                tokenKeyPrefix: String = "SDDramaAPI.token.") {
         self.target = target
         self.defaults = defaults
+        self.logPrefix = logPrefix
+        self.tokenKeyPrefix = tokenKeyPrefix
         if let source {
             self.constantsSource = source
         } else if let url = Bundle.main.url(forResource: "video_auto", withExtension: "py"),
@@ -52,11 +59,13 @@ public final class SDDramaSession {
     }
 
     /// 拉取剧集信息（登录失败降级游客模式）。
+    /// - Parameter persist: 是否把结果写进剧集缓存。Mac 详情页要缓存优先，保持默认 `true`；
+    ///   iOS 的剧集页自己合并（要保留已下载标记与 DOM 收割的标签），传 `false`。
     @discardableResult
-    public func fetchInfo(dbURL: URL? = nil) throws -> SDAPIDramaInfo {
+    public func fetchInfo(dbURL: URL? = nil, persist: Bool = true) throws -> SDAPIDramaInfo {
         let constants = try self.constants()
-        token = login(constants)
-        let data = try fetchDramaData(constants)
+        let token = login(constants)
+        let data = try fetchDramaData(constants, token: token)
         guard let drama = data["data"] as? [String: Any],
               let name = drama["drama_name"] as? String,
               let rawEpisodes = drama["episodeAll"] as? [[String: Any]] else {
@@ -75,11 +84,11 @@ public final class SDDramaSession {
                     title: ep["title"] as? String)
             }
         guard !episodes.isEmpty else {
-            print("MAC_DBG [CHECK] fetchInfo FAIL reason=emptyEpisodes name=\(name) raw=\(rawEpisodes.count)")
+            log("[CHECK] fetchInfo FAIL reason=emptyEpisodes name=\(name) raw=\(rawEpisodes.count)")
             throw SDDramaAPIError.emptyEpisodes
         }
         let notes = episodes.map { "s\($0.sort)/id\($0.id)/playable=\($0.playable)" }.joined(separator: " ")
-        print("MAC_DBG [CHECK] fetchInfo \(name) access [\(notes)]")
+        log("[CHECK] fetchInfo \(name) access [\(notes)]")
         let cachedEpisodes = rawEpisodes.map { ep in
             let access = ep["access"] as? [String: Any]
             return SDCachedEpisode(id: ep["id"] as? Int ?? 0,
@@ -104,29 +113,34 @@ public final class SDDramaSession {
             return drama["tags"] as? String
         }()
         let episodeCount = (drama["total_serial"] as? Int) ?? (drama["episode_count"] as? Int)
-        print("MAC_DBG [CHECK] fetchInfo meta name=\(name) cover=\(cover?.isEmpty == false ? "y" : "n") "
-              + "intro=\(intro?.count ?? 0) tags=\(tags ?? "nil") epCount=\(episodeCount.map(String.init) ?? "nil")")
-        SDDramaCache.saveInfo(site: target.site, dramaID: target.dramaID, name: name,
-                              updateStatus: drama["update_status"] as? String,
-                              cover: cover, intro: intro,
-                              tags: tags,
-                              episodeCount: episodeCount,
-                              apiDetail: String(data: try JSONSerialization.data(withJSONObject: drama,
-                                                                                  options: [.sortedKeys]),
-                                                encoding: .utf8),
-                              pageMeta: nil, episodes: cachedEpisodes, dbURL: dbURL)
+        log("[CHECK] fetchInfo meta name=\(name) cover=\(cover?.isEmpty == false ? "y" : "n") "
+            + "intro=\(intro?.count ?? 0) tags=\(tags ?? "nil") epCount=\(episodeCount.map(String.init) ?? "nil")")
+        let rawJSON = String(data: (try? JSONSerialization.data(withJSONObject: drama,
+                                                               options: [.sortedKeys])) ?? Data(),
+                             encoding: .utf8) ?? "{}"
+        if persist {
+            SDDramaCache.saveInfo(site: target.site, dramaID: target.dramaID, name: name,
+                                  updateStatus: drama["update_status"] as? String,
+                                  cover: cover, intro: intro,
+                                  tags: tags,
+                                  episodeCount: episodeCount,
+                                  apiDetail: rawJSON,
+                                  pageMeta: nil, episodes: cachedEpisodes, dbURL: dbURL)
+        } else {
+            log("[CHECK] fetchInfo persist=skip site=\(target.site)#\(target.dramaID) episodes=\(episodes.count)")
+        }
         return SDAPIDramaInfo(site: target.site, dramaID: target.dramaID, name: name,
                               updateStatus: drama["update_status"] as? String,
                               episodes: episodes,
-                              rawJSON: String(data: try JSONSerialization.data(withJSONObject: drama,
-                                                                               options: [.sortedKeys]),
-                                              encoding: .utf8) ?? "{}")
+                              rawJSON: rawJSON,
+                              cover: cover, intro: intro, tags: tags, episodeCount: episodeCount)
     }
 
     /// 每集下载前重调接口取新鲜直链（auth_key 有时效）。
     public func freshVideoURL(for episodeID: Int) throws -> String {
         let constants = try self.constants()
-        let response = try fetchDramaData(constants)
+        let token = login(constants)
+        let response = try fetchDramaData(constants, token: token)
         guard let data = response["data"] as? [String: Any],
               let episodes = data["episodeAll"] as? [[String: Any]],
               let fresh = episodes.first(where: { ($0["id"] as? Int) == episodeID && !Self.isTrue($0["is_adv"]) }) else {
@@ -136,6 +150,11 @@ public final class SDDramaSession {
         guard url.hasPrefix("http") else { throw SDDramaAPIError.noVideoURL }
         return url
     }
+
+    /// 日志统一带前缀：iOS 走 `PLAYER_DBG`，Mac 走 `MAC_DBG`，两端的过滤规则都不破。
+    private func log(_ message: String) { print("\(logPrefix) \(message)") }
+
+    private var tokenKey: String { "\(tokenKeyPrefix)\(target.site)" }
 
     // MARK: — 常量解析：唯一事实源是 video_auto.py
 
@@ -166,9 +185,9 @@ public final class SDDramaSession {
     // MARK: — 登录 / 接口
 
     private func login(_ constants: Constants) -> String {
-        let key = "SDDramaAPI.token.\(target.site)"
+        let key = tokenKey
         if let cached = defaults.string(forKey: key), !cached.isEmpty {
-            print("MAC_DBG [DRAMA] use cached token site=\(target.site)")
+            log("[DRAMA] use cached token site=\(target.site)")
             return cached
         }
         do {
@@ -177,11 +196,11 @@ public final class SDDramaSession {
                                        constants)
             if let data = response["data"] as? [String: Any], let value = data["token"] as? String {
                 defaults.set(value, forKey: key)
-                print("MAC_DBG [DRAMA] login ok site=\(target.site)")
+                log("[DRAMA] login ok site=\(target.site)")
                 return value
             }
         } catch {
-            print("MAC_DBG [DRAMA] login failed, guest mode: \(error.localizedDescription)")
+            log("[DRAMA] login failed, guest mode: \(error.localizedDescription)")
         }
         return ""
     }
@@ -195,10 +214,10 @@ public final class SDDramaSession {
     /// - Returns: [href 里的剧号: 接口剧名]（查不到的 id 不出现）
     public func fetchNames(playletIDs: [String], concurrency: Int = 3) -> [String: String] {
         guard let constants = try? self.constants() else {
-            print("MAC_DBG [Related] names FAIL reason=noConstants")
+            log("[Related] names FAIL reason=noConstants")
             return [:]
         }
-        token = login(constants)
+        let token = login(constants)
         let ids = Array(Set(playletIDs.filter { Int($0) != nil })).sorted()
         guard !ids.isEmpty else { return [:] }
         var result: [String: String] = [:]
@@ -211,16 +230,16 @@ public final class SDDramaSession {
             DispatchQueue.global(qos: .userInitiated).async {
                 defer { semaphore.signal(); group.leave() }
                 do {
-                    let data = try self.fetchDramaData(constants, playletID: id)
+                    let data = try self.fetchDramaData(constants, token: token, playletID: id)
                     guard let drama = data["data"] as? [String: Any],
                           let name = drama["drama_name"] as? String, !name.isEmpty else {
-                        print("MAC_DBG [Related] names id=\(id) → 无剧名")
+                        self.log("[Related] names id=\(id) → 无剧名")
                         return
                     }
                     lock.lock(); result[id] = name; lock.unlock()
-                    print("MAC_DBG [Related] names id=\(id) name=\(name)")
+                    self.log("[Related] names id=\(id) name=\(name)")
                 } catch {
-                    print("MAC_DBG [Related] names id=\(id) FAIL \(error)")
+                    self.log("[Related] names id=\(id) FAIL \(error)")
                 }
             }
         }
@@ -228,19 +247,24 @@ public final class SDDramaSession {
         return result
     }
 
-    private func fetchDramaData(_ constants: Constants) throws -> [String: Any] {
-        try fetchDramaData(constants, playletID: target.dramaID)
+    private func fetchDramaData(_ constants: Constants, token: String) throws -> [String: Any] {
+        try fetchDramaData(constants, token: token, playletID: target.dramaID)
     }
 
-    private func fetchDramaData(_ constants: Constants, playletID: String) throws -> [String: Any] {
+    private func fetchDramaData(_ constants: Constants, token: String,
+                                playletID: String) throws -> [String: Any] {
         do {
             return try apiPost(target.site, "api/playlet/play", token,
                                ["playlet_id": playletID,
                                 "video_id": playletID,
                                 "episode_id": "0"], constants)
-        } catch let error as SDDramaAPIError where error == .apiError("HTTP 0 errcode=-1 token expired") {
-            defaults.removeObject(forKey: "SDDramaAPI.token.\(target.site)")
-            token = ""
+        } catch let error as SDDramaAPIError {
+            // 任何接口错误（含 token 失效 / 站点换错误码）都清缓存，下次重新登录。
+            // 以前只认一条固定文案，站点改了错误码就会一直用坏 token 重试。
+            if case .apiError = error {
+                defaults.removeObject(forKey: tokenKey)
+                log("[DRAMA] token cleared reason=apiError")
+            }
             throw error
         }
     }
