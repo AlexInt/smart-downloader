@@ -188,7 +188,8 @@ View → ViewModel → Service → 系统能力 / Model
 
 ## iOS 工程注意（Xcode 26 folder-sync 格式）
 
-- 站点接口/选集下载逻辑在 `iOS/SmartDownloader/Drama/DramaAPI.swift`（独立文件，勿混入 `Downloads/Downloader.swift`）；
+- 站点接口协议实现归共享包 `SwiftDownloadCore.SDDramaSession`（登录 / AES / token / 错误诊断）；iOS 的
+  `iOS/SmartDownloader/Drama/DramaAPI.swift` 只剩线程与模型适配 + 选集下载调度（勿混入 `Downloads/Downloader.swift`）。
   账号/AES 常量来自随包 symlink `iOS/SmartDownloader/video_auto.py -> 仓库根 video_auto.py`，改常量只改仓库根一处。
 
 - **语言模式锁定 Swift 5**（`SWIFT_VERSION = 5.0` + `SWIFT_STRICT_CONCURRENCY = minimal`，与 project.yml 一致）：全库 GCD 化后勿升 Swift 6 / 开严格并发检查，详见「并发与线程」节。

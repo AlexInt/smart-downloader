@@ -8,6 +8,7 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-12-12 | [ios-api-shared](sessions/2026-12-12-ios-api-shared.md) | iOS 站点接口接入共享包 | done |
 | 2026-12-12 | [ios-cache-actions-migration](sessions/2026-12-12-ios-cache-actions-migration.md) | iOS 剧集缓存与行为数据接入共享包 | done |
 | 2026-12-12 | [2026-12-12-ios-core-shared-pilot](sessions/2026-12-12-2026-12-12-ios-core-shared-pilot.md) | iOS 接入 SwiftDownloadCore 共享包（第一刀：磁盘索引） | done |
 | 2026-12-11 | [mac-drama-page-dark](sessions/2026-12-11-mac-drama-page-dark.md) | Mac 剧集页按网页版重做（深色+封面模糊背景、导航页、封面收割） | done |

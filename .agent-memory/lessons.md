@@ -22,3 +22,4 @@
 | 2026-12-12 | 本地 Swift 包在 Xcode 工程里要三处齐全：`PBXFileReference`(folder，放进 Packages 组) + `packageReferences` 里的 `XCLocalSwiftPackageReference` + 产物依赖只写 `productName`（**不要**加 `package =`，Mac 工程与 XcodeGen 都不写） | iOS 接共享包后 Xcode 一直报 Missing package product | 本文件 |
 | 2026-12-12 | 不要对**默认 DerivedData** 跑 `xcodebuild -resolvePackageDependencies`：它会重写 Xcode GUI 的 `SourcePackages/workspace-state.json`，本地包会被写成空/残缺，GUI 随后报 Missing package product；命令行验证一律带 `-derivedDataPath` | 排查 GUI 包错误时自己把 GUI 状态搞坏了 | 本文件 |
 | 2026-12-12 | 命令行构建成功不能证明 Xcode GUI 能构建：GUI 读的是 DerivedData 里的包状态，CLI 每次现解析；判断工程文件写法对不对，要拿同机上一个 GUI 能构建的工程（或 XcodeGen 产物）做对照 | 两次误判「已修好」 | 本文件 |
+| 2026-12-12 | 同步阻塞的共享 Service 接进异步 UI 层：适配器先选队列并约定回调线程，再检查核心可变状态会不会被并发踩（token 这类实例变量要改成局部值或加锁） | iOS 接 `SDDramaSession` | 本文件 |
