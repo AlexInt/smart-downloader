@@ -19,7 +19,7 @@
 | 站点全自动 CLI | `video_auto.py` | 调站点加密 API 取全剧集直链（**站点地址从输入的剧集页 URL 推导，代码内不硬编码站点**） |
 | GUI | `streamlit_app.py` | Streamlit Web 界面 |
 | Mac App | `mac_app/build_swift_app.sh` | SwiftUI + WKWebView + JS 嗅探；下载/数据/站点接口走 `SwiftDownloadCore`，旧 pywebview 入口待 F 段退役 |
-| iOS App | `iOS/SmartDownloader.xcodeproj` | WKWebView 嗅探 + 本地 HLS 离线播放；磁盘索引等已改用 `SwiftDownloadCore` 共享包 |
+| iOS App | `iOS/SmartDownloader.xcodeproj` | WKWebView 嗅探 + 本地 HLS 离线播放；磁盘索引/剧集缓存/行为数据等已改用 `SwiftDownloadCore` 共享包 |
 
 ## 代码布局
 
