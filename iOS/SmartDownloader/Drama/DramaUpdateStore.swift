@@ -1,5 +1,6 @@
 import Foundation
 import SQLite3
+import SwiftDownloadCore
 
 // MARK: - 收藏剧「是否有更新」状态（Service）
 //
@@ -43,34 +44,12 @@ enum DramaUpdateStore {
     // MARK: 读
 
     /// 批量读状态（一次连接）：键 = "site#dramaID"；没有 state 行的剧不出现在结果里
+    /// 批量读状态：实现归共享包 `SDDramaUpdate`（两端同一张 drama_update_state 表、同一套读口径），
+    /// 这里只把核心的 `SDUpdateState` 映成本地 `State`，调用点零改动。
     static func states(for keys: [(site: String, dramaID: String)]) -> [String: State] {
-        guard !keys.isEmpty, let db = DramaDatabase.open() else { return [:] }
-        defer { sqlite3_close(db) }
-        var stmt: OpaquePointer?
-        let sql = """
-        SELECT baseline_sort, latest_sort FROM drama_update_state WHERE site=? AND drama_id=?;
-        """
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
-            DramaDatabase.fail(db, "updateState batch prepare")
-            return [:]
+        SDDramaUpdate.states(for: keys).mapValues {
+            State(baselineSort: $0.baselineSort, latestSort: $0.latestSort)
         }
-        defer { sqlite3_finalize(stmt) }
-
-        var result: [String: State] = [:]
-        for key in keys {
-            let id = "\(key.site)#\(key.dramaID)"
-            guard result[id] == nil else { continue }   // 同剧重复键只读一次
-            sqlite3_reset(stmt)
-            sqlite3_clear_bindings(stmt)
-            DramaDatabase.bind(stmt, 1, key.site)
-            DramaDatabase.bind(stmt, 2, key.dramaID)
-            guard sqlite3_step(stmt) == SQLITE_ROW else { continue }
-            let baseline = Int(sqlite3_column_int(stmt, 0))
-            let latest = sqlite3_column_type(stmt, 1) == SQLITE_NULL
-                ? nil : Int(sqlite3_column_int(stmt, 1))
-            result[id] = State(baselineSort: baseline, latestSort: latest)
-        }
-        return result
     }
 
     /// 全部收藏里的待检查候选：收藏表 JOIN 缓存（跳过已完结的剧），
