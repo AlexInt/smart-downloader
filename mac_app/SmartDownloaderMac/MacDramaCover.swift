@@ -17,71 +17,43 @@ import SwiftDownloadCore
 // 主线程约定：缓存读写任意线程（纯文件 IO）；收割器状态只在主线程访问（WebKit 回调本来在主线程）。
 
 enum MacCoverCache {
-    static let maxAge: TimeInterval = 15 * 24 * 3600
+    /// 有效期（语义与实现都在共享包 `SDPosterCache`，这里只保留常量兼容调用点）
+    static let maxAge: TimeInterval = SDPosterCache.maxAge
 
-    static var dir: URL {
+    /// Mac 侧缓存配置：Application Support/SmartDownloader/covers/*.jpg
+    /// （文件名是 site#dramaID 的 SHA256，由核心统一算）
+    private static var config: SDPosterCache.Config {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("SmartDownloader", isDirectory: true)
             .appendingPathComponent("covers", isDirectory: true)
         try? FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
-        return base
+        return SDPosterCache.Config(root: base, fileExtension: "jpg")
     }
 
-    private static func fileURL(site: String, dramaID: String) -> URL {
-        let digest = SHA256.hash(data: Data("\(site)#\(dramaID)".utf8))
-        let name = digest.map { String(format: "%02x", $0) }.joined() + ".jpg"
-        return dir.appendingPathComponent(name)
-    }
+    static var dir: URL { config.root }
 
-    /// 有效期内的本地封面；过期文件顺手删掉（下次收割重来）
+    /// 有效期内的本地封面（过期顺手删）
     static func validURL(site: String, dramaID: String) -> URL? {
-        let url = fileURL(site: site, dramaID: dramaID)
-        guard let attr = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let modified = attr[.modificationDate] as? Date else { return nil }
-        if Date().timeIntervalSince(modified) > maxAge {
-            try? FileManager.default.removeItem(at: url)
-            return nil
-        }
-        return url
-    }
-
-    /// 当前封面缓存占用（张数 + 字节，设置页「清空缓存」显示用）
-    static func usage() -> (count: Int, bytes: Int64) {
-        let files = (try? FileManager.default.contentsOfDirectory(
-            at: dir, includingPropertiesForKeys: [.fileSizeKey])) ?? []
-        var count = 0
-        var bytes: Int64 = 0
-        for file in files where file.pathExtension.lowercased() == "jpg" {
-            count += 1
-            bytes += Int64((try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
-        }
-        return (count, bytes)
-    }
-
-    /// 清空封面缓存（返回清前的张数/字节，用于提示）。
-    /// 只删 `covers/` 下的文件；DB 里 drama_related.cover 存的是路径，图片没了卡片会
-    /// 自动退回占位底图，下次进剧集页重收时再写回，不需要动库。
-    @discardableResult
-    static func clearAll() -> (count: Int, bytes: Int64) {
-        let before = usage()
-        let files = (try? FileManager.default.contentsOfDirectory(
-            at: dir, includingPropertiesForKeys: nil)) ?? []
-        for file in files { try? FileManager.default.removeItem(at: file) }
-        return before
+        SDPosterCache.validURL(site: site, dramaID: dramaID, config: config)
     }
 
     /// 写入（覆盖旧图：站点换图后一次收割就能纠正）
     @discardableResult
     static func store(_ data: Data, site: String, dramaID: String) -> URL? {
-        let url = fileURL(site: site, dramaID: dramaID)
-        do {
-            try data.write(to: url, options: .atomic)
-            print("MAC_DBG [Cover] STORED id=\(dramaID) bytes=\(data.count) → \(url.lastPathComponent)")
-            return url
-        } catch {
-            print("MAC_DBG [Cover] STORE FAIL id=\(dramaID) error=\(error.localizedDescription)")
-            return nil
-        }
+        SDPosterCache.store(data, site: site, dramaID: dramaID, config: config)
+    }
+
+    /// 当前封面缓存占用（张数 + 字节，设置页「清空缓存」显示用）
+    static func usage() -> (count: Int, bytes: Int64) {
+        SDPosterCache.usage(config)
+    }
+
+    /// 清空封面缓存（返回清前的张数/字节，用于提示）。
+    /// 只删 `covers/` 下的 jpg；DB 里 drama_related.cover 存的是路径，图片没了卡片会
+    /// 自动退回占位底图，下次进剧集页重收时再写回，不需要动库。
+    @discardableResult
+    static func clearAll() -> (count: Int, bytes: Int64) {
+        SDPosterCache.clearAll(config)
     }
 }
 

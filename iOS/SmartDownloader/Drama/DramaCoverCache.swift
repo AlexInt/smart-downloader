@@ -1,6 +1,6 @@
 import Foundation
-import CryptoKit
 import UIKit
+import SwiftDownloadCore
 
 // MARK: - 剧集封面本地缓存（Service）
 //
@@ -27,13 +27,14 @@ final class DramaCoverCache {
     /// 旧布局清理只做一次（文件在各版本目录之外 = v1 遗留）
     private static var didCleanLegacyFiles = false
 
-    private static var dir: URL {
+    /// 共享配置（键控哈希 / 有效期 / 落盘规则都在核心 `SDPosterCache`）
+    private static var config: SDPosterCache.Config {
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         let root = caches.appendingPathComponent("DramaCovers", isDirectory: true)
         removeLegacyFiles(in: root)
         let dir = root.appendingPathComponent(layoutVersion, isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        return SDPosterCache.Config(root: dir, fileExtension: "img")
     }
 
     /// 删掉根目录下散落的旧版本文件（v1 直接把 `<sha>.img` 放在 DramaCovers/ 里）。
@@ -59,32 +60,17 @@ final class DramaCoverCache {
         }
     }
 
-    /// 稳定文件名：site#dramaID 的 SHA256（不能用 hashValue——跨启动不稳定）
-    private static func fileName(site: String, dramaID: String) -> String {
-        let digest = SHA256.hash(data: Data("\(site)#\(dramaID)".utf8))
-        return digest.map { String(format: "%02x", $0) }.joined() + ".img"
-    }
-
     private static func fileURL(site: String, dramaID: String) -> URL {
-        dir.appendingPathComponent(fileName(site: site, dramaID: dramaID))
+        SDPosterCache.fileURL(site: site, dramaID: dramaID, config: config)
     }
 
-    /// 本地缓存文件的修改时间（封面被重新收割覆盖后要据此重建 AsyncImage）
     static func modifiedAt(_ url: URL) -> Date? {
         (try? FileManager.default.attributesOfItem(atPath: url.path))?[.modificationDate] as? Date
     }
 
     /// 本地有效缓存（≤15 天）的文件 URL；过期文件顺手删除（下次 fetch 重新落盘）
     static func validLocalURL(site: String, dramaID: String) -> URL? {
-        let url = fileURL(site: site, dramaID: dramaID)
-        guard let attr = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let modified = attr[.modificationDate] as? Date else { return nil }
-        guard Date().timeIntervalSince(modified) < maxAge else {
-            try? FileManager.default.removeItem(at: url)
-            print("PLAYER_DBG [Entry] cover cache EXPIRED id=\(dramaID) age=\(Int(Date().timeIntervalSince(modified) / 86400))d")
-            return nil
-        }
-        return url
+        SDPosterCache.validURL(site: site, dramaID: dramaID, config: config)
     }
 
     /// 拉取远程封面并落盘（原子替换）。失败回调 nil；已有旧文件保留不动（下次还能用）。
@@ -118,20 +104,6 @@ final class DramaCoverCache {
     /// 老的挑图规则存过错图，↻ 刷新若还被 fresh-skip 挡住，用户就只能等 15 天过期
     /// （用户 2026-11-15 实报错图的整条链路）。
     static func storeImageData(site: String, dramaID: String, data: Data, overwrite: Bool = false) {
-        if !overwrite, validLocalURL(site: site, dramaID: dramaID) != nil {
-            print("PLAYER_DBG [Entry] cover cache STORE SKIP reason=fresh id=\(dramaID)")
-            return
-        }
-        guard UIImage(data: data) != nil else {
-            print("PLAYER_DBG [Entry] cover cache HARVEST STORE FAIL id=\(dramaID) err=badData bytes=\(data.count)")
-            return
-        }
-        let target = fileURL(site: site, dramaID: dramaID)
-        do {
-            try data.write(to: target, options: .atomic)
-            print("PLAYER_DBG [Entry] cover cache STORED id=\(dramaID) bytes=\(data.count) via=harvest")
-        } catch {
-            print("PLAYER_DBG [Entry] cover cache WRITE FAIL id=\(dramaID) err=\(error.localizedDescription)")
-        }
+        SDPosterCache.store(data, site: site, dramaID: dramaID, config: config, overwrite: overwrite)
     }
 }

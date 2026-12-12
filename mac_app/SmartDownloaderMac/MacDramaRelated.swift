@@ -242,14 +242,10 @@ enum MacRelatedHarvester {
 
         /// 剧名比对口径：去空白/标点、小写化（「荒岛求生：离队赢家」=「荒岛求生 离队赢家」），
         /// 与 iOS `DramaMetaHarvester.titleKey` 同一套。
+        /// 归一化口径在共享包（`SDTitleMatch`）：iOS 的 bindRecCovers 与这里的 bindByTitle
+        /// 是同一套规则，不能再各写一份（两边各踩过一次错配）。
         static func titleKey(_ raw: String?) -> String {
-            guard let raw else { return "" }
-            let dropped: Set<Unicode.Scalar> = [
-                " ", "\n", "\t", "\r", "·", ":", "：", ";", "；", ",", "，", "。", "、",
-                "!", "！", "?", "？", "(", "（", ")", "）", "[", "【", "]", "】",
-                "《", "》", "<", ">", "\"", "'", "“", "”", "‘", "’", "/", "-", "—", "_", "+", "…",
-            ]
-            return String(String.UnicodeScalarView(raw.unicodeScalars.filter { !dropped.contains($0) })).lowercased()
+            SDTitleMatch.normalize(raw)
         }
 
         /// 卡片文字 ↔ 接口剧名对齐（纯函数，无 IO）：剧号取接口那一个，照片/播放量取卡片那一个。
@@ -265,13 +261,12 @@ enum MacRelatedHarvester {
                     return key.count >= 2 ? (id, name, key) : nil
                 }
                 .sorted { $0.name.count > $1.name.count }
-            let cardKeys = cards.map { titleKey($0.title) }
             var usedCard = Set<Int>()
             var result: [Binding] = []
             for entry in entries {
-                guard let index = cards.indices.first(where: {
-                    !usedCard.contains($0) && cardKeys[$0].contains(entry.key)
-                }) else { continue }
+                guard let index = SDTitleMatch.firstMatch(candidates: cards.map(\.title),
+                                                          wanted: entry.name,
+                                                          used: usedCard) else { continue }
                 usedCard.insert(index)
                 let card = cards[index]
                 result.append(Binding(videoID: entry.id, title: card.title, play: card.play,
