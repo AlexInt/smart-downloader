@@ -1,5 +1,7 @@
 import Foundation
 
+// 共享包（SwiftDownloadCore）：iOS 与 Mac 的浏览页共用同一份脚本源。
+
 /// 年龄确认门（age gate）自动确认脚本（WKUserScript 注入，与 AdCleanerScript 同一安装模式）。
 ///
 /// 为什么单独一支：广告清理只负责「删掉盖住页面的垃圾」，而年龄门是站点自己的
@@ -21,8 +23,8 @@ import Foundation
 ///
 /// 日志经 messageHandlers.ageGate 回传原生（`BROWSER: ageGate ...`），WKWebView 的
 /// console.log 真机不进 Xcode 控制台，调判据只能靠这条通道。
-enum AgeGateScript {
-    static let source = #"""
+public enum AgeGateScript {
+    public static let source = #"""
     (function () {
       if (window.__dwAgeGateLoaded) return;
       window.__dwAgeGateLoaded = true;

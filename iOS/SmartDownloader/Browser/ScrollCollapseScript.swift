@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDownloadCore
 
 /// 滚动方向上报（WKUserScript 注入，与 SnifferScript / AdCleanerScript 同一安装模式）。
 ///

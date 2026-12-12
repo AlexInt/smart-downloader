@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDownloadCore
 
 /// 键盘收起触发器（WKUserScript 注入，与 SnifferScript / AdCleanerScript 同一安装模式）。
 ///

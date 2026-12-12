@@ -35,7 +35,6 @@
 		395D73673B17768DFB8E978C /* DebugFrameRing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3E4FA9A1CFDE2731A6D413D6 /* DebugFrameRing.swift */; };
 		3A2EAC2964A20F3791A402B1 /* PaperGlyphs.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A1548A5C21A13377CC6F0EA /* PaperGlyphs.swift */; };
 		3E2B963D24944172DACFA6B4 /* DramaCoverCache.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CEBC2E2BC13745B4AAF174A /* DramaCoverCache.swift */; };
-		4015A9F4923DC93A2BBCE427 /* AgeGateScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75C85E5AF89087EBD79A2E7B /* AgeGateScript.swift */; };
 		440162B399D24E6F7B0C39FF /* KeyboardObserver.swift in Sources */ = {isa = PBXBuildFile; fileRef = BCED78F96039F8C47536E885 /* KeyboardObserver.swift */; };
 		47C925A910C28F8176A78A2D /* DramaPageViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = E983563D4693BB6443B0099C /* DramaPageViewModel.swift */; };
 		4C7900E64C5957CA13F439FA /* EpisodePanelService.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6D399B372D292BC103027E60 /* EpisodePanelService.swift */; };
@@ -77,7 +76,6 @@
 		B5674FCCBCC8504240316E18 /* DownloadsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7C4EF037948033E05E21385F /* DownloadsView.swift */; };
 		B5D5EB9703DE25B03BF5593A /* AnchoredMenu.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8514144B80291E05C6FBBD3F /* AnchoredMenu.swift */; };
 		B6F6F008C7A1AB23AB437B21 /* PlaybackModels.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E1F5AF5C07389B00E33393E /* PlaybackModels.swift */; };
-		B79787A9CFDE640F3E75F93A /* AdCleanerScript.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFB101241A541C998F9DDB39 /* AdCleanerScript.swift */; };
 		B946541F4D28CCD6CEDA7187 /* ProfileView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2CE73D78109C554F92F0EC8D /* ProfileView.swift */; };
 		BE991DD3DF051F0052C77CA4 /* DramaFavorites.swift in Sources */ = {isa = PBXBuildFile; fileRef = F288C04D865A4458C02A6981 /* DramaFavorites.swift */; };
 		C4D30D43B514D7B9C42F4550 /* DownloadsViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B5E79C857C4925F898EF05C /* DownloadsViewModel.swift */; };
@@ -156,7 +154,6 @@
 		6E7E2E51A9C518DDAA4CEF88 /* PlaybackQueueService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlaybackQueueService.swift; sourceTree = "<group>"; };
 		7009A2213EF0D8787AB4DEE5 /* AppHaptics.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppHaptics.swift; sourceTree = "<group>"; };
 		71F8D81ED45BED94EBEBB6DB /* PlayerFeedViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerFeedViewModel.swift; sourceTree = "<group>"; };
-		75C85E5AF89087EBD79A2E7B /* AgeGateScript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AgeGateScript.swift; sourceTree = "<group>"; };
 		7661ECFC5E0B58557D84C4F7 /* HalfSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HalfSheet.swift; sourceTree = "<group>"; };
 		77943206D7F27B18B21F03B2 /* EpisodeActionsStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EpisodeActionsStore.swift; sourceTree = "<group>"; };
 		78993AB2D8CFF8473809958C /* DramaRoutePreferences.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DramaRoutePreferences.swift; sourceTree = "<group>"; };
@@ -204,7 +201,6 @@
 		F288C04D865A4458C02A6981 /* DramaFavorites.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DramaFavorites.swift; sourceTree = "<group>"; };
 		FD58B2DBFA840F69E21F4A84 /* Media.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Media.xcassets; sourceTree = "<group>"; };
 		FFA8DB4E94DEA270E2FC749A /* PlayerPagingScrollView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerPagingScrollView.swift; sourceTree = "<group>"; };
-		FFB101241A541C998F9DDB39 /* AdCleanerScript.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AdCleanerScript.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -407,8 +403,6 @@
 		F61AC905E506FDBCE268FE2A /* Browser */ = {
 			isa = PBXGroup;
 			children = (
-				FFB101241A541C998F9DDB39 /* AdCleanerScript.swift */,
-				75C85E5AF89087EBD79A2E7B /* AgeGateScript.swift */,
 				6A634B933B2875DA5B23CA40 /* BrowserStartPage.swift */,
 				1F9514FC1E09EE1A8DE5D2E6 /* BrowserView.swift */,
 				33DB53347FFE34D0D24F0957 /* KeyboardDismissScript.swift */,
@@ -498,8 +492,6 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				B79787A9CFDE640F3E75F93A /* AdCleanerScript.swift in Sources */,
-				4015A9F4923DC93A2BBCE427 /* AgeGateScript.swift in Sources */,
 				B5D5EB9703DE25B03BF5593A /* AnchoredMenu.swift in Sources */,
 				F419CEC98C881784812760AB /* App.swift in Sources */,
 				0C35B664672EE526F0FB2693 /* AppHaptics.swift in Sources */,

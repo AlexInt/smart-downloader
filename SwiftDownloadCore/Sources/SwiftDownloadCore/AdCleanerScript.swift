@@ -1,5 +1,7 @@
 import Foundation
 
+// 共享包（SwiftDownloadCore）：iOS 与 Mac 的浏览页共用同一份脚本源。
+
 /// 浏览页广告弹窗清理脚本（WKUserScript 注入，与 SnifferScript 同一安装模式）。
 /// 目标：**用户完全看不到弹窗**，连一帧闪烁都不能有。为此分两路，互相补位：
 ///
@@ -28,8 +30,8 @@ import Foundation
 ///
 /// WKWebView 的 console.log 真机不进 Xcode 控制台，所有动作都经
 /// messageHandlers.adClean 回传原生打印（`BROWSER: adClean ...`），靠日志调优词表。
-enum AdCleanerScript {
-    static let source = #"""
+public enum AdCleanerScript {
+    public static let source = #"""
     (function () {
       if (window.__dwAdCleanLoaded) return;
       window.__dwAdCleanLoaded = true;
