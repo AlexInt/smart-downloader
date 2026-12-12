@@ -123,6 +123,18 @@ Mac 排除 class 含 `blur` 的整页模糊背景、竖版优先、宽图延后�
 **2026-12-12 晚用户实测**：iOS 真机下载（剧集目录布局、取消）与 Mac App 内下载（平铺目录 + MP4 导出）
 均确认正常。
 
+**2026-12-12 深夜（冒烟工具全量收口）**：引擎迁移后，`dumpdrama` / `videocli` / `ageprobe` / `playtest`
+仍引用已删除的 `DownloadEngine.aesDecrypt` / `TrustAllSessionDelegate` / `Browser/` 下的脚本文件，
+单编会失败（它们不在 `build.sh` 里，所以问题一直藏着）。本轮：
+- `dumpdrama` / `videocli` 改用核心 `SDCrypto.aesDecrypt` + `SDURLSessionFetcher.browserHeaders`
+  （`dumpdrama` 自带一个 TrustAll：核心的 delegate 是 internal）；
+- `ageprobe` 改为链接核心模块（年龄门 / 广告清理脚本已在核心里），不再直编 iOS 源文件；
+- `playtest` 带上 `LocalMediaServer.swift` 与 iOS 依赖集；
+- `build.sh` 一条命令编出全部 9 个工具；单文件 `@main` 入口要带 `-parse-as-library`。
+- 验证：9 个工具全部编译通过；`deduptest 12/12`、`datatest 33`、`coretest --library`、
+  `playtest`（本地 HLS duration=1800s、PLAYING）、`ageprobe` 本地 fixture 正反用例
+  （`ageGateKept → clicked → age-ok` / `noga=1` 不误点）全过；`videocli` 真实站点取到 m3u8。
+
 **队列为什么不一起搬**：iOS 的 `DownloadManager` / `SeriesDownloadCoordinator` 与任务删除、库扫描、
 重试、选集面板、同集去重强耦合，属于「UI 任务状态」而不是可共享的下载逻辑；核心 `SDDownloadQueue`
 是 Mac 的简单流程（入队/4 并发/取消）。强行合并会把界面状态搬进核心，收益低、回归面大，本轮不做。
@@ -288,7 +300,7 @@ iOS 模拟器 BUILD SUCCEEDED；VM 改读包内单一事实源。
 | E | 封面收割器合并（iOS 与 Mac 各一套） | ✅ 2026-12-12（共享脚本 + 绑定算法；真实站点收割通过） |
 | F | 运行时回归：已下载列表 / 播放定位 / 收藏追更 / 封面缓存 | ✅ 真机确认续播位置、已下载列表、下载、剧集页封面；模拟器夹具过「我的」四分类；datatest 覆盖 Store 写入；仅删集同步/点赞收藏/重启持久化未逐项点验 |
 | H | iOS 下载管线 → 核心引擎 | ✅ 2026-12-12（布局可注入；Apple 测试流 181 片 + iOS 真机/Mac App 下载均通过）；UI 任务队列按设计不迁 |
-| G | 修 iOS 冒烟工具：iOS 源码已依赖两个共享包，不能再按文件列表直编 | ✅ 2026-12-12（`build.sh`；deduptest 12/12、coretest --library、datatest 33 断言全 PASS） |
+| G | 修 iOS 冒烟工具：iOS 源码已依赖两个共享包，不能再按文件列表直编 | ✅ 2026-12-12（`build.sh` 一条命令编出全部 9 个工具；见 §3 深夜段） |
 
 **架构评审 10 项**（用户 2026-11-23「都做了」，逐项提交）：
 
