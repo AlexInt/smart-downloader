@@ -174,3 +174,17 @@ files: [mac_app/SmartDownloaderMac/DramaDetailView.swift, mac_app/SmartDownloade
 
 ### 踩坑
 - 新 Swift 文件必须手工进 pbxproj 四处（PBXBuildFile / PBXFileReference / group children / Sources），否则 `cannot find X in scope`。
+
+## 追加 5（2026-12-12）设置页「下载目录」可点击选择
+
+### 做法
+- 核心 `SDDownloadEngine`：新增 `customDownloadsDir` / `setCustomDownloadsDir(_:)`（UserDefaults 键 `sd.downloadRoot`），
+  `downloadsDir()` 取值顺序 = 环境变量 `SMARTDOWNLOADER_DIR` → 用户自选 → 默认 `~/Downloads/tx`。
+  自选路径**限用户主目录内**（与 Python 版安全检查同口径），非目录/越界返回原因字符串；设置时顺手建目录。
+- 设置页：把原来「关于」里只读的下载目录挪到「下载管理」并改成可点行 → `NSOpenPanel`（只能选文件夹、可新建），
+  生效后行内显示 `~/…` 短路径 + 提示行；已自选时额外给「恢复默认位置」；路径太长中间截断。
+- 改动只影响**之后的新下载**：已下载的剧还在原目录（`seriesDirectory` 在下载时按当时根目录算），说明写进 footnote。
+
+### 验证
+- `-downloadDir <路径|default>`（DEBUG）验证：`~/Downloads/tx-自定义` → 日志「已设置」、设置页 onAppear 回显新路径、目录被创建；
+  `/tmp/不该允许` → 日志「拒绝主目录之外的路径」。测完 `-downloadDir default` + 删测试目录恢复。
