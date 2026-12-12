@@ -33,7 +33,8 @@ iOS 与 Mac 的剧集缓存 / 行为数据各抄一份 SQL，同一 bug 要修�
 - iOS 冒烟恢复：新增 `iOS/smoke/build.sh`（共享包先编成模块），`deduptest 12/12`、`coretest --library` PASS。
 - 新增 `datatest`（33 断言）覆盖写路径，并抓到一个真 bug：`saveDetail` upsert 排除了
   `api_detail` / `detail_fetched_at`，先被 `saveInfo` 建行的剧详情整包永远写不进去（已修 + 补单测，41 测试全过）。
-- **未验**：详情/页面元数据的写入映射只有单测；播放中 `savePosition`、已下载列表与播放定位未做端到端。
+- **真机验证**（2026-12-12，用户实测）：Xcode GUI 构建运行正常；续播位置、已下载列表两条写路径无问题。
+- **未逐项确认**：删集同步、点赞/收藏进「我的」、杀 App 重开持久化；真实站点详情收割未跑。
 
 ## 关键决策与取舍
 
@@ -61,9 +62,9 @@ iOS 与 Mac 的剧集缓存 / 行为数据各抄一份 SQL，同一 bug 要修�
 
 ## 未完成 / 下一步
 
-- [ ] 播放中 `savePosition` 写入回归（点赞/收藏写入同理）。
+- [x] 播放中 `savePosition` 写入：真机续播位置确认正常。
 - [x] 详情 `saveDetail` / 页面元数据 `savePageMeta` 的字段映射：datatest 用夹具 JSON 覆盖；真实站点仍建议跑一次。
-- [ ] 已下载列表 + 播放定位端到端（这轮最大未验面）。
+- [ ] 删集同步 / 点赞收藏进「我的」/ 杀 App 重开持久化：Store 层已覆盖，App 内未逐项点验。
 - [ ] 真实站点跑一次详情收割（确认 access/urge JSON 与站点实况一致）。
 - [ ] 下一步：`DramaAPI` 解析下沉、封面收割器合并。
 
