@@ -1,0 +1,61 @@
+---
+date: 2026-12-12
+session: session-5ae76cef-43a8-4214-9d8e-97b587b29126
+task: iOS 接入 SwiftDownloadCore（第一刀：磁盘索引与命名规则）
+status: done
+tags: [refactor, ios, core, shared-package]
+files:
+  - SwiftDownloadCore/Sources/SwiftDownloadCore/Engine.swift
+  - SwiftDownloadCore/Sources/SwiftDownloadCore/Library.swift
+  - iOS/SmartDownloader.xcodeproj/project.pbxproj
+  - iOS/SmartDownloader/Downloads/Downloader.swift
+  - iOS/SmartDownloader/player/PlaybackQueueService.swift
+---
+
+# iOS 接入 SwiftDownloadCore 共享包（第一刀：磁盘索引）
+
+## 目标
+
+iOS 与 Mac 的公共逻辑长期各抄一份（数据层/接口/引擎/索引/偏好），同一 bug 两边各修一次。本轮先做最小切口：
+让 iOS 依赖核心包，并把「哪一集下过了」的判定换成核心里已修好季号问题的 `SDEpisodeIndex`。
+
+## 结论先行
+
+- iOS 工程已接入本地包 `SwiftDownloadCore`（`../SwiftDownloadCore`，与已有的 `../PlayerCore` 同一套写法），模拟器构建通过。
+- 删除 iOS 自抄的 `DownloadedEpisodeIndex.swift`（76 行），两处调用（Downloader / PlaybackQueueService）改走 `SDEpisodeIndex`。
+  附带收益：iOS 从此也带季号判定，与 macOS 今天修的「S01 显示 S02 已下载」对齐。
+- 核心包首次被 iOS 编译，暴露并修掉一处 macOS-only API（`homeDirectoryForCurrentUser` 在 iOS 不可用）。
+- **未做真机/模拟器运行验证**，只到「双端构建通过 + 核心 34 测试全过」。
+
+## 关键决策与取舍
+
+| 决策 | 为什么 | 被否掉的方案 |
+| --- | --- | --- |
+| 先接索引，不动数据层 | 改动面最小，同时验证「iOS 能不能依赖核心包」这个前提；还顺手修一个很可能在 iOS 上活着的 bug | 直接搬 DramaCache/DramaAPI（风险大，且要先解决 schema 兼容） |
+| iOS 侧保留 `seriesDirectory`/`sanitizeTitle` 等命名函数 | 与核心实现逐字一致，切索引即可，不必同时改下载落盘 | 一次把命名规则也换掉（同一轮改动太多，难定位回归） |
+| 核心 `SDEpisodeIndex` 补便捷接口（`scan(seriesName:)`、`folderNamesBySort`、`playlistsBySort`、`isEmpty`） | 让 iOS 调用点零改写；接口小、实现仍是核心内的扫描/去重规则 | 在 iOS 里写 extension 包一层（等于把知识留在 App 层） |
+| 无标签剧的 `isAllowedDownloadsLocation` 分支 | 核心要在 iOS 编译，`userHomePath` 需按平台取值 | 把该函数整体 `#if os(macOS)` 掉（Mac 设置页要用，iOS 也需要编译通过） |
+
+## 踩坑
+
+- **iOS 首次编译核心包**：`FileManager.homeDirectoryForCurrentUser` 在 iOS 不存在 → 核心 `Engine.swift` 编译失败。
+  对策：抽 `userHomePath` 用 `#if os(macOS)` / `NSHomeDirectory()` 分支。
+- **冒烟工具（iOS/smoke）现在是坏的**，与本次改动无关但被放大：`SMOKE_DEPS` 里的
+  `player/PlayerGesturePolicy.swift`、`PlayerTouchTuning.swift` 早已不在该路径（player 域改过结构）；
+  且 `Downloader.swift` 现在 `import SwiftDownloadCore`，`swiftc` 直编需要额外链接共享包。
+  本轮只从 AGENTS.md 的 deps 里删掉已删除的索引文件，冒烟链路需要单独一轮修。
+- 删文件必须同时清 pbxproj 四处引用（iOS 工程是显式文件列表，不是 folder-sync 自动收）；
+  包引用要加 6 处（PBXBuildFile / Frameworks phase / packageProductDependencies / packageReferences /
+  XCLocalSwiftPackageReference 段 / XCSwiftPackageProductDependency 段）。
+
+## 未完成 / 下一步
+
+- [ ] 在模拟器/真机实测一次「已下载列表 + 播放定位」是否与改动前一致（只验证了构建）。
+- [ ] 修 iOS 冒烟工具：把核心包以模块方式链进去（`-I`/`-L` 或改 SMOKE_DEPS 全量），顺带修掉过期的 player 路径。
+- [ ] 下一刀：剧数据层（`DramaCache`/`DramaDatabase`/`EpisodeActionsStore` → 核心 `DramaStore`），要先设计 iOS 旧库兼容。
+- [ ] 之后：强类型接口解析下沉（能让 Mac 去掉爬网页拿推荐的兜底）、收割器合并、浏览页脚本显式模块化。
+
+## 可复用经验
+
+- 「让第二个平台接入共享包」要当成一次性验证：先接一个**无状态、路径规则类**的模块（本轮的磁盘索引最合适），
+  构建过了再谈数据层迁移，否则会同时面对「包接不通」和「数据迁移不兼容」两类问题。
