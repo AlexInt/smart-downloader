@@ -2,6 +2,8 @@ name: SmartDownloader
 packages:
   PlayerCore:
     path: ../PlayerCore
+  SwiftDownloadCore:
+    path: ../SwiftDownloadCore
 options:
   bundleIdPrefix: com.firefish
   createIntermediateGroups: true
@@ -16,11 +18,13 @@ targets:
       - path: LaunchSplashView.swift
     dependencies:
       - package: PlayerCore
+      - package: SwiftDownloadCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.firefish.smartdownloader
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: YY4M4NX34G
         INFOPLIST_FILE: SmartDownloader/Info.plist
         TARGETED_DEVICE_FAMILY: "1"
         SWIFT_VERSION: "5.0"
