@@ -58,21 +58,54 @@ struct PaperSidebarProfileShape: Shape {
     }
 }
 
-/// 设置（齿轮，16×16）：中心圆 + 八枚短齿（简化线稿）。
+/// 设置（齿轮，16×16）——2026-12-12 用户要求「设置的 icon 改为齿轮」。
+///
+/// 旧版画的是「中心圆 + 八条放射短线」，读起来像太阳/加载图标而不是齿轮。
+/// 现在按真正的齿轮剖面来画：8 枚梯形齿（齿顶圆 R / 齿根圆 r，各段用圆弧连），
+/// 中间再套一个轴孔圆。全部是描边路径（调用点 `.stroke(lineWidth: 1.2)`），
+/// 所以这里只给轮廓，不填色，和侧边栏其它纸本线稿图标同一套画法。
 struct PaperSidebarSettingsShape: Shape {
     func path(in rect: CGRect) -> Path {
         let k = rect.width / 16
         let center = CGPoint(x: rect.midX, y: rect.midY)
-        var path = Path()
-        path.addEllipse(in: CGRect(x: center.x - 2.4 * k, y: center.y - 2.4 * k,
-                                   width: 4.8 * k, height: 4.8 * k))
-        for index in 0..<8 {
-            let angle = Double(index) * Double.pi / 4
-            let inner = 4.0 * k
-            let outer = 6.6 * k
-            path.move(to: CGPoint(x: center.x + cos(angle) * inner, y: center.y + sin(angle) * inner))
-            path.addLine(to: CGPoint(x: center.x + cos(angle) * outer, y: center.y + sin(angle) * outer))
+        let teeth = 8
+        let step = 2 * Double.pi / Double(teeth)
+        let tipRadius = 7.4 * k      // 齿顶
+        let rootRadius = 5.7 * k     // 齿根
+        let hubRadius = 2.1 * k      // 轴孔
+        let tipHalf = 0.15 * step    // 齿顶张角的一半
+        let rootHalf = 0.30 * step   // 齿根张角的一半（比齿顶宽 → 梯形齿）
+
+        func point(_ angle: Double, _ radius: Double) -> CGPoint {
+            CGPoint(x: center.x + cos(angle) * radius, y: center.y + sin(angle) * radius)
         }
+
+        // 从正上方那枚齿的齿根起笔，顺时针一圈
+        let start = -Double.pi / 2 - rootHalf
+        var path = Path()
+        path.move(to: point(start, rootRadius))
+        for index in 0..<teeth {
+            let base = -Double.pi / 2 + Double(index) * step
+            // 齿左腰（齿根 → 齿顶）
+            path.addLine(to: point(base - tipHalf, tipRadius))
+            // 齿顶圆弧
+            path.addArc(center: center, radius: tipRadius,
+                        startAngle: .radians(base - tipHalf),
+                        endAngle: .radians(base + tipHalf),
+                        clockwise: false)
+            // 齿右腰（齿顶 → 齿根）
+            path.addLine(to: point(base + rootHalf, rootRadius))
+            // 齿间圆弧（齿根弧，连到下一枚齿的起点）
+            let nextBase = base + step
+            path.addArc(center: center, radius: rootRadius,
+                        startAngle: .radians(base + rootHalf),
+                        endAngle: .radians(nextBase - rootHalf),
+                        clockwise: false)
+        }
+        path.closeSubpath()
+        // 轴孔：单独一条子路径，描边时自然成环
+        path.addEllipse(in: CGRect(x: center.x - hubRadius, y: center.y - hubRadius,
+                                   width: hubRadius * 2, height: hubRadius * 2))
         return path
     }
 }
