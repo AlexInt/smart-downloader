@@ -19,7 +19,7 @@
 | 站点全自动 CLI | `video_auto.py` | 调站点加密 API 取全剧集直链（**站点地址从输入的剧集页 URL 推导，代码内不硬编码站点**） |
 | GUI | `streamlit_app.py` | Streamlit Web 界面 |
 | Mac App | `mac_app/build_swift_app.sh` | SwiftUI + WKWebView + JS 嗅探；下载/数据/站点接口走 `SwiftDownloadCore`，旧 pywebview 入口待 F 段退役 |
-| iOS App | `iOS/SmartDownloader.xcodeproj` | WKWebView 嗅探 + Swift 版下载核心 + 本地 HLS 离线播放 |
+| iOS App | `iOS/SmartDownloader.xcodeproj` | WKWebView 嗅探 + 本地 HLS 离线播放；磁盘索引/剧集缓存/行为数据等已改用 `SwiftDownloadCore` 共享包 |
 
 ## 代码布局
 
@@ -29,7 +29,7 @@ core/                  # Python 下载核心（全形态共用，勿做站点特
   extractor.py         #   网页 m3u8 提取（Selenium）
   queue.py / utils.py  #   队列 / 工具
 video_auto.py          # 视频资源站全自动脚本（独立，勿把站点逻辑混入 core/）
-SwiftDownloadCore/     # 跨平台 Swift 下载/数据/站点接口核心（Mac App 在用，iOS 暂不切换）
+SwiftDownloadCore/     # 跨平台 Swift 下载/数据/站点接口核心（Mac 已在用；iOS 2026-12-12 起接入本地包，逐步换掉自抄副本）
 mac_app/               # Mac 桌面 App（SwiftUI + WKWebView + sniffer.js；旧 pywebview 入口待退役）
 iOS/                   # iPhone App（详见 iOS/README.md）
   SmartDownloader/     #   Swift 源码（folder-sync，新文件放入即自动编译）
@@ -44,24 +44,18 @@ specs/                 # 设计文档（如存在）
 python3 main.py "<m3u8或网页URL>" -o ~/Downloads/tx
 python3 video_auto.py "<剧集页URL>" --all        # 全剧存到 输出目录/剧名/ 子目录
 
-# iOS 冒烟（Mac 上验证核心，不需手机；公共依赖必须齐全，含 macOS 封面缓存桩）
+# iOS 冒烟与站点调查工具（Mac 上跑，不需手机；依赖清单统一在 iOS/smoke/build.sh）
+bash iOS/smoke/build.sh                                         # 先编共享包模块，再编全部 9 个工具
 cd iOS/smoke
-SMOKE_DEPS=(
-  ../SmartDownloader/Shared/DownloadModels.swift ../SmartDownloader/Shared/DramaModels.swift
-  ../SmartDownloader/Shared/PlaybackProgress.swift ../SmartDownloader/Downloads/Downloader.swift
-  ../SmartDownloader/Downloads/StaleDownloadService.swift ../SmartDownloader/Downloads/DiskUsageService.swift
-  ../SmartDownloader/Drama/DramaCache.swift ../SmartDownloader/Drama/DramaDatabase.swift
-  ../SmartDownloader/Drama/DramaDetailData.swift ../SmartDownloader/Drama/EpisodeActionsStore.swift
-  ../SmartDownloader/Drama/RecommendedDrama.swift DramaCoverCacheStub.swift
-  ../SmartDownloader/Infra/WebKitFetcher.swift
-  ../SmartDownloader/Downloads/DownloadedEpisodeIndex.swift
-  ../SmartDownloader/player/PlayerGesturePolicy.swift ../SmartDownloader/player/PlayerTouchTuning.swift
-)
-swiftc -O -o coretest main.swift "${SMOKE_DEPS[@]}"
 SMARTDOWNLOADER_DIR="$PWD/out" ./coretest                       # Apple 测试流端到端
 SMARTDOWNLOADER_FORCE_WEBKIT=1 ./coretest "<m3u8>" ep1          # 强制走 WebKit 兜底通道
-swiftc -O -o deduptest deduptest.swift "${SMOKE_DEPS[@]}"
 SMARTDOWNLOADER_DIR="$PWD/out/dedup-fixture" ./deduptest        # 同集去重 12 断言（集号 / 下载态派生 / 手势判据）
+SMARTDOWNLOADER_DIR="$PWD/out/data-fixture" ./datatest          # 缓存/行为数据写路径 33 断言（详情落库 / 元数据合并 / 进度）
+SMARTDOWNLOADER_DIR="$PWD/out/coretest-run" ./playtest "$PWD/out/coretest-run/smoke_test"  # 本地 HLS 播放
+./videocli "<剧集页URL>"                                         # 真实站点取 m3u8（供 coretest 端到端）
+./dumpdrama "<剧集页URL>"                                        # 剧集接口整包 + 页面 HTML 调查
+./ageprobe "http://127.0.0.1:8899/agegate-fixture.html" 6 both 402 569   # 年龄门/广告清理探针（先在 iOS/smoke 起静态服务）
+./wkrouteprobe "<首页URL>"                                       # 卡片是真 <a href> 还是 SPA 跳转
 
 # iOS 工程
 xcodebuild -project iOS/SmartDownloader.xcodeproj -scheme SmartDownloader \
@@ -199,7 +193,8 @@ View → ViewModel → Service → 系统能力 / Model
 
 ## iOS 工程注意（Xcode 26 folder-sync 格式）
 
-- 站点接口/选集下载逻辑在 `iOS/SmartDownloader/Drama/DramaAPI.swift`（独立文件，勿混入 `Downloads/Downloader.swift`）；
+- 站点接口协议实现归共享包 `SwiftDownloadCore.SDDramaSession`（登录 / AES / token / 错误诊断）；iOS 的
+  `iOS/SmartDownloader/Drama/DramaAPI.swift` 只剩线程与模型适配 + 选集下载调度（勿混入 `Downloads/Downloader.swift`）。
   账号/AES 常量来自随包 symlink `iOS/SmartDownloader/video_auto.py -> 仓库根 video_auto.py`，改常量只改仓库根一处。
 
 - **语言模式锁定 Swift 5**（`SWIFT_VERSION = 5.0` + `SWIFT_STRICT_CONCURRENCY = minimal`，与 project.yml 一致）：全库 GCD 化后勿升 Swift 6 / 开严格并发检查，详见「并发与线程」节。
@@ -285,6 +280,25 @@ cd iOS && xcodebuild -project SmartDownloader.xcodeproj -scheme SmartDownloader 
 - `simctl spawn booted defaults read <bundle>` **读不到 App 写的 `UserDefaults`**（模拟器偏好缓存不落盘，plist 里根本没有新 key）。
 
 所以模拟器排障**唯一可靠通道是屏幕**：临时在界面上压一层 `Text` 显示探针值 → 截图 → 读图；要判几何就从 `simctl io screenshot` 的 PNG 里按列扫颜色找边界（Swift + CoreGraphics 写个小脚本，本机无 PIL）。真机走 `devicectl --console` + `PLAYER_DBG` 日志，不受此限。
+
+## Mac App 注意事项（2026-12-11 剧集页重做时沉淀）
+
+- **剧集页是导航页，不是浮窗**（用户 2026-12-11 明确要求）：`SmartDownloaderMacApp` 里是「侧边栏 + 内容区」，
+  剧集页用 `content(...)` 上的 `overlay` 覆盖内容区，返回即回到原页；**不要改回 `paperModal`**。
+  用 overlay 而不是 switch 的原因：浏览页 `WKWebView` 保持挂载，返回时不用重新加载。
+  剧集页顶栏保留动作图标（返回 / 刷新 / 收藏 / 下载全部），按钮行是一键下载 / 播放 / 分享。
+- **剧集页走网页版视觉（深色 + 品红 CTA）**，不跟随纸本浅色 token（`DramaDark` 是页内私有配色，
+  不要把它搬进 `PaperColor`）；封面同时用作整页模糊背景与左侧海报。
+- **站点接口字段真实键名**（旧代码读错的三个，2026-12-11 实证）：`cover_img`（不是 `cover`）、
+  `description`（不是 `intro`）、`tags` 是**数组**、集数在 `total_serial`（不是 `episode_count`）。
+  读错的表现是「剧集页没封面/没简介/没标签」，不是接口坏了——先看 `MAC_DBG [CHECK] fetchInfo meta` 行。
+- **封面只能靠隐藏 WebView 收割**：图床 `pic.*` 下发的是密文（curl 200 + `image/png` 头但字节不是图片），
+  URLSession / AsyncImage 直拉必失败；做法与 iOS `DramaMetaHarvester` 同路——隐藏 WKWebView 打开
+  `{site}/drama/detail/{id}/`，等站点 JS 解密成 `blob:`，再 canvas 导出 JPEG 落
+  `~/Library/Application Support/SmartDownloader/covers/`（15 天）。判据必须**排除页面自带的模糊背景图**
+  （同页有两张同源 img，class 含 `blur` 那张面积最大），并要求竖版海报位——否则存下来的是品牌 banner 或一片糊。
+- **`MacDebugLogMirror` 必须关 stdio 缓冲**：stdout 重定向到文件默认全缓冲，日志要攒满 4KB 才落盘，
+  表现为「刚操作了但日志里什么都没有」（已加 `setvbuf(_IONBF)`）。Debug 定帧参数 `-dramaPreview <剧集页 URL>`。
 
 ## 文档与提交
 

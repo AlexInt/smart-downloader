@@ -1,5 +1,6 @@
 import SwiftUI
 import WebKit
+import SwiftDownloadCore
 
 /// 浏览页：WKWebView 加载视频资源网页 + 注入 m3u8 嗅探脚本 + 一键下载按钮
 struct BrowserView: View {

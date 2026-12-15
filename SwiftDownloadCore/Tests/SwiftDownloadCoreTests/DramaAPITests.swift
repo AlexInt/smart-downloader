@@ -119,4 +119,56 @@ final class DramaAPITests: XCTestCase {
             XCTAssertTrue(apiError.diagnostic.contains("<html>deny</html>"))
         }
     }
+
+    /// iOS 剧集页要自己合并落库：`persist: false` 不能写库，但元数据要原样返回。
+    func testFetchInfoWithoutPersistReturnsMetadataAndSkipsDB() throws {
+        let source = "USERNAME = \"dev\"\nPASSWORD = \"secret\"\nAES_KEY = \"\(key)\"\nAES_IV = \"\(iv)\"\n"
+        let dbURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("sd-api-\(UUID().uuidString).sqlite3")
+        SDDramaDatabase.ensureMigrated(dbURL: dbURL)
+        defer {
+            for suffix in ["", "-wal", "-shm"] {
+                try? FileManager.default.removeItem(at: URL(fileURLWithPath: dbURL.path + suffix))
+            }
+        }
+        let session = SDDramaSession(
+            target: SDDramaTarget(site: "https://smoke.test", dramaID: "42", episodeNumber: 1),
+            source: source, defaults: defaults) { _, path, _, _, _ in
+            if path == "api/account/login" { return ["data": ["token": "t"]] }
+            return ["data": [
+                "drama_name": "测试剧",
+                "update_status": "更新中",
+                "cover_img": "https://pic.test/c.jpg",
+                "description": "接口简介",
+                "tags": ["悬疑", "都市"],
+                "total_serial": 8,
+                "episodeAll": [["id": 1, "sort": 1, "access": ["can_play": 1]]],
+            ]]
+        }
+
+        let info = try session.fetchInfo(dbURL: dbURL, persist: false)
+        XCTAssertEqual(info.name, "测试剧")
+        XCTAssertEqual(info.cover, "https://pic.test/c.jpg")
+        XCTAssertEqual(info.intro, "接口简介")
+        XCTAssertEqual(info.tags, "悬疑 都市")
+        XCTAssertEqual(info.episodeCount, 8)
+        XCTAssertEqual(info.episodes.count, 1)
+        XCTAssertNil(SDDramaCache.load(site: "https://smoke.test", dramaID: "42", dbURL: dbURL),
+                     "persist=false 不得写库")
+    }
+
+    /// 站点改错误码后旧逻辑会一直用坏 token 重试；现在任何 apiError 都清缓存。
+    func testTokenClearedOnAnyAPIError() throws {
+        let source = "USERNAME = \"dev\"\nPASSWORD = \"secret\"\nAES_KEY = \"\(key)\"\nAES_IV = \"\(iv)\"\n"
+        defaults.set("stale-token", forKey: "SDDramaAPI.token.https://smoke.test")
+        let session = SDDramaSession(
+            target: SDDramaTarget(site: "https://smoke.test", dramaID: "42", episodeNumber: 1),
+            source: source, defaults: defaults) { _, path, _, _, _ in
+            if path == "api/account/login" { return ["data": ["token": "fresh-token"]] }
+            throw SDDramaAPIError.apiError("HTTP 0 errcode=-9 new code")
+        }
+        XCTAssertThrowsError(try session.fetchInfo(persist: false))
+        XCTAssertNil(defaults.string(forKey: "SDDramaAPI.token.https://smoke.test"),
+                     "apiError 后 token 必须清掉")
+    }
 }

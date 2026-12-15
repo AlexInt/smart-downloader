@@ -1,3 +1,5 @@
+import PlayerCore
+import SwiftDownloadCore
 import Darwin
 import Foundation
 import Combine
@@ -396,9 +398,9 @@ final class DownloadManager: ObservableObject {
     }
 
     /// 剧目录下 已下载集号 -> 集目录名（含防覆盖后缀），供缓存对账与播放定位。
-    /// 去重规则只在 `DownloadedEpisodeIndex` 一处（无后缀优先，其次最新）。
+    /// 去重规则只在核心 `SDEpisodeIndex` 一处（无后缀优先，其次最新）。
     func downloadedEpisodeFolders(forSeries rawSeriesName: String) -> [Int: String] {
-        let index = DownloadedEpisodeIndex.scan(seriesName: rawSeriesName)
+        let index = SDEpisodeIndex.scan(seriesName: rawSeriesName)
         for dup in index.duplicates {
             print("LIBRARY: 同集多目录 series=\(rawSeriesName) sort=\(dup.sort) "
                   + "pick=\(dup.kept) dropped=\(dup.dropped)")
@@ -518,8 +520,8 @@ final class DownloadManager: ObservableObject {
                     tasks.append(makeHLSTask(title: entry.lastPathComponent, playlist: playlist, series: nil))
                     continue
                 }
-                // 剧目录：索引给出「每个集号一份」（规则只在 DownloadedEpisodeIndex）
-                let index = DownloadedEpisodeIndex.scan(seriesDirectory: entry)
+                // 剧目录：索引给出「每个集号一份」（规则只在核心 SDEpisodeIndex）
+                let index = SDEpisodeIndex.scan(seriesDirectory: entry)
                 for dup in index.duplicates {
                     print("LIBRARY: 同集目录去重 series=\(entry.lastPathComponent) sort=\(dup.sort) "
                           + "keep=\(dup.kept) drop=\(dup.dropped)")
@@ -552,14 +554,16 @@ final class DownloadManager: ObservableObject {
 ///       -> 保存为本地 HLS 文件夹(重写播放列表, 去掉 KEY 行)。
 /// 播放走内置本地 HTTP 服务 + AVPlayer 原生 HLS（AVFoundation 无法播裸 TS，也无法直接播文件版 m3u8）。
 /// 任一切片重试后仍失败则整个任务失败（不做缺洞合并）。
-final class DownloadEngine {
-    /// 单集同时下载的切片数（原来每批固定 6，一批等齐再开下一批——已改流水窗口）
-    static let maxConcurrency = 6
-    /// 全 App 同时在飞的切片上限：4 集 × 6 = 24 路正弦/CDN 容易限速，
-    /// 用一个共享信号量把总量压到 12：单集跑满 6，多集时每集降到 ~3，总量稳定。
-    static let globalSliceBudget = 12
-    static let globalSliceSlots = DispatchSemaphore(value: globalSliceBudget)
+/// 把 iOS 的 WebKit 兜底通道接成核心取数接口（核心只认同步 `fetchData`）。
+/// 只在 URLSession 连接层失败时被核心调用（见 `SDURLSessionFetcher.fallback`）。
+final class WebKitFetchAdapter: SDFetching {
+    func fetchData(_ url: URL, byteRange: SDByteRange?, retries: Int) throws -> Data {
+        let range = byteRange.map { DownloadEngine.ByteRange(length: $0.length, offset: $0.offset) }
+        return try WebKitFetcher.shared.fetch(url: url, byteRange: range)
+    }
+}
 
+final class DownloadEngine {
     /// 【player 模块隐性契约】player/PlayerPreferences 用它换算点赞/收藏的相对路径 key
     static var downloadsDir: URL {
         // 冒烟测试可用环境变量重定向输出目录，避免写入用户目录
@@ -584,162 +588,75 @@ final class DownloadEngine {
     /// 管线只允许跑在后台线程——主线程 wait 会死锁（见 httpData 注释）。
     /// 线程账：每任务 1 条管线线程 + 每批最多 6 条切片线程；2 集并发峰值 14 条，
     /// 远低于 GCD 线程池上限，不会线程爆炸。
+    /// 下载管线走共享核心：布局用 iOS 的「剧名/第NN集」，取数用 URLSession + WebKit 兜底。
+    /// completion 在任务结束（成功/失败）后回主线程——多集调度依赖它接力。
     func run(task: DownloadTask, completion: @escaping () -> Void) {
-        DispatchQueue.global(qos: .userInitiated).async {
-            self.perform(task: task)
-            completion()
-        }
+        let input = SDDownloadTask(url: task.url, title: task.title,
+                                   seriesName: task.seriesName,
+                                   episodeSort: task.episodeSort)
+        Self.coreEngine.run(
+            task: input,
+            taskID: task.id.uuidString,
+            isCancelled: { task.isCancelled },
+            onStatus: { snapshot in
+                DispatchQueue.main.async { Self.apply(snapshot, to: task) }
+            },
+            completion: {
+                DispatchQueue.main.async { completion() }
+            })
     }
 
-    private func perform(task: DownloadTask) {
-        setTask(task) { $0.state = .parsing }
-        do {
-            guard let startURL = URL(string: task.url), startURL.scheme != nil else {
-                throw DownloadError.notMediaPlaylist
-            }
+    // MARK: 核心引擎（全 App 共用一个：切片全局预算在核心里）
 
-            var playlistURL = startURL
-            var text = try Self.fetchText(playlistURL)
+    /// iOS 落盘布局：`Downloads/<剧名>/<第NN集>/`；散装仍是 `Downloads/<标题>/`。
+    /// 与历史目录、`DownloadManager.downloadedEpisodeSorts`、播放队列扫描保持完全一致。
+    static let iosLayout = SDDownloadLayout(
+        parentDirectory: { task, root in
+            guard let series = task.seriesName else { return root }
+            return root.appendingPathComponent(SDDownloadEngine.sanitizeTitle(series) ?? series,
+                                               isDirectory: true)
+        },
+        folderBase: { task in task.title })
 
-            // 多级播放列表：逐层选最高带宽子列表（最多 3 层）
-            for _ in 0..<3 {
-                if let best = Self.bestVariantURI(in: text) {
-                    playlistURL = URL(string: best, relativeTo: playlistURL)?.absoluteURL ?? playlistURL
-                    text = try Self.fetchText(playlistURL)
-                } else {
-                    break
-                }
-            }
+    /// 共享核心引擎：URLSession 取数 + WebKit 兜底（真机蜂窝网络下 WAF 按 TLS 指纹掐连接）。
+    private static let coreEngine: SDDownloadEngine = {
+        let fetcher = SDURLSessionFetcher()
+        fetcher.fallback = WebKitFetchAdapter()
+        return SDDownloadEngine(fetcher: fetcher, layout: iosLayout)
+    }()
 
-            let playlist = try Self.parseMediaPlaylist(text: text, base: playlistURL)
-            guard !playlist.segments.isEmpty else { throw DownloadError.emptySegments }
-
-            setTask(task) {
-                $0.total = playlist.segments.count
-                $0.state = .downloading
-            }
-
-            // 预取解密密钥（整个播放列表通常共用一把）
-            var keys: [String: Data] = [:]
-            for keyString in playlist.keyURLs {
-                guard let keyURL = URL(string: keyString) else { continue }
-                keys[keyString] = try Self.fetchData(keyURL)
-            }
-
-            // fMP4 初始化段 (EXT-X-MAP)
-            var initData: Data?
-            if let mapURL = playlist.initURL {
-                initData = try Self.fetchData(mapURL)
-            }
-
-            // 切片先落盘到临时目录，避免长视频内存峰值
-            let tempDir = FileManager.default.temporaryDirectory
-                .appendingPathComponent("dl_" + UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-            defer { try? FileManager.default.removeItem(at: tempDir) }
-
-            let segments = playlist.segments
-            // 流水窗口（2026-11-28）：不再「一批等齐才开下一批」。所有切片一次派发，
-            // 用信号量把在飞数量压在 maxConcurrency：任意一片完成就补下一片，
-            // 消掉最慢那片拖住整批的长尾空档。任一切片最终失败则整集失败（不做缺洞合并）。
-            let slots = DispatchSemaphore(value: Self.maxConcurrency)
-            let group = DispatchGroup()
-            let errorLock = NSLock()
-            var batchError: Error?
-            var completed = 0
-            for (index, segment) in segments.enumerated() {
-                group.enter()
-                DispatchQueue.global(qos: .userInitiated).async {
-                    defer { group.leave() }
-                    slots.wait()
-                    defer { slots.signal() }
-                    Self.globalSliceSlots.wait()
-                    defer { Self.globalSliceSlots.signal() }
-                    if task.isCancelled { return }
-                    do {
-                        try Self.processSegment(segment, index: index,
-                                                tempDir: tempDir, keys: keys)
-                    } catch {
-                        errorLock.lock()
-                        if batchError == nil { batchError = error }
-                        errorLock.unlock()
-                    }
-                    errorLock.lock()
-                    completed += 1
-                    let done = completed
-                    errorLock.unlock()
-                    self.setTask(task) { $0.current = done }
-                }
-            }
-            group.wait()
-            if let batchError { throw batchError }
-
-            // ---- 保存为本地 HLS 文件夹 ----
-            if task.isCancelled { throw DownloadError.cancelled }
-            setTask(task) { $0.state = .saving }
-            let isTS = Self.isTSStream(tempDir: tempDir, hasInit: initData != nil)
-
-            // 选集下载落到 Downloads/<剧名>/<集>/，散装仍是 Downloads/<标题>/
-            let parentDir = task.seriesName.map { Self.seriesDirectory(for: $0) } ?? Self.downloadsDir
-            try FileManager.default.createDirectory(at: parentDir, withIntermediateDirectories: true)
-            // 重下同一集 = 替换旧目录，不生成「第01集(1)」：
-            // 同集两个目录会让剧详情页并列两条同名记录，而播放只能落到其中一份
-            // （用户实报「两个同名文件，但只有一个可以播」）。切片此时已全部落在
-            // tempDir，替换窗口只有移动文件那几毫秒。
-            if task.seriesName != nil, let sort = task.episodeSort {
-                let siblings = (try? FileManager.default.contentsOfDirectory(
-                    at: parentDir, includingPropertiesForKeys: nil)) ?? []
-                for sibling in siblings
-                where DownloadManager.episodeSort(fromFolderName: sibling.lastPathComponent) == sort {
-                    try? FileManager.default.removeItem(at: sibling)
-                    print("DL[\(task.title)]: 替换同集旧目录 \(sibling.lastPathComponent)")
-                }
-            }
-            let folderName = Self.uniqueFolderName(base: task.title, in: parentDir)
-            let folder = parentDir.appendingPathComponent(folderName, isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-
-            let ext = isTS ? "ts" : "m4s"
-            for index in 0..<segments.count {
-                let source = tempDir.appendingPathComponent(Self.tempSegName(index))
-                let destination = folder.appendingPathComponent(Self.finalSegName(index, ext: ext))
-                try FileManager.default.moveItem(at: source, to: destination)
-            }
-            if !isTS, let initData {
-                try initData.write(to: folder.appendingPathComponent("init.mp4"))
-            }
-            let playlistText = Self.buildLocalPlaylist(segments: segments, isTS: isTS)
-            let playlistURL2 = folder.appendingPathComponent("playlist.m3u8")
-            try playlistText.write(to: playlistURL2, atomically: true, encoding: .utf8)
-
-            setTask(task) {
-                $0.state = .done
-                $0.outputURL = playlistURL2
-                $0.isHLSFolder = true
-            }
-        } catch {
-            var message = (error as? LocalizedError)?.errorDescription ?? error.localizedDescription
-            if let host = URL(string: task.url)?.host { message += " (\(host))" }
-            // 连接层失败几乎必然是网络路径被 CDN/WAF 拦截（蜂窝网络下常见），
-            // 此时网页内视频同样播不出来，客户端无解，给出可操作提示
-            if Self.isConnectionLevelError(error) {
-                message += "；当前网络无法连接该视频源（蜂窝网络下常见，网页内视频也会同样卡住），请换 WiFi 或开启 VPN 后重试"
-            }
-            setTask(task) { $0.state = .failed(message) }
+    /// 核心状态快照 → iOS 任务状态（回主线程后调用）
+    private static func apply(_ snapshot: SDTaskSnapshot, to task: DownloadTask) {
+        switch snapshot.state {
+        case .waiting:
+            task.state = .waiting
+        case .parsing:
+            task.state = .parsing
+        case .downloading:
+            task.state = .downloading
+            task.current = snapshot.current
+            task.total = snapshot.total
+        case .saving:
+            task.state = .saving
+        case .done:
+            task.state = .done
+            task.outputURL = snapshot.outputURL
+            task.isHLSFolder = snapshot.isHLSFolder
+        case .failed(let message):
+            task.state = .failed(Self.friendlyFailure(message))
         }
+        print("DL[\(task.title)]: \(task.state) \(task.current)/\(task.total)")
     }
 
-    /// 状态回写统一回主线程（DownloadTask 是 UI 绑定对象）；
-    /// main.async 不等待，管线线程不会被主线程卡住
-    private func setTask(_ task: DownloadTask, _ mutate: @escaping (DownloadTask) -> Void) {
-        DispatchQueue.main.async {
-            mutate(task)
-            // print 到 stdout：Xcode 控制台 / devicectl --console 可见，便于真机日志定位
-            print("DL[\(task.title)]: \(task.state) \(task.current)/\(task.total)")
-        }
+    /// 连接层失败补一句可操作提示（蜂窝网络下 CDN 会按 SNI 掐连接，网页内视频同样卡住）
+    private static func friendlyFailure(_ message: String) -> String {
+        let connectionLike = ["TLS", "网络", "连接", "timed out", "offline", "network"]
+            .contains { message.localizedCaseInsensitiveContains($0) }
+        guard connectionLike else { return message }
+        return message + "；当前网络无法连接该视频源（蜂窝网络下常见，网页内视频也会同样卡住），请换 WiFi 或开启 VPN 后重试"
     }
 
-    // MARK: 网络会话（个人使用：信任所有证书，允许自签名/过期证书站点）
+    // MARK: 请求头 / 区间
 
     /// 部分视频资源站点的 WAF 会拦截非浏览器请求：默认 URLSession 头会被 RST 并报成
     /// “A TLS error caused the secure connection to fail.”（-1200）。
@@ -752,522 +669,10 @@ final class DownloadEngine {
         ("Accept-Language", "zh-CN,zh;q=0.9"),
     ]
 
-    final class TrustAllSessionDelegate: NSObject, URLSessionDelegate {
-        func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
-                        completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
-            if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
-               let trust = challenge.protectionSpace.serverTrust {
-                completionHandler(.useCredential, URLCredential(trust: trust))
-            } else {
-                completionHandler(.performDefaultHandling, nil)
-            }
-        }
-    }
-
-    private enum SharedSession {
-        static let session: URLSession = {
-            let config = URLSessionConfiguration.default
-            config.timeoutIntervalForRequest = 30
-            config.timeoutIntervalForResource = 600
-            return URLSession(configuration: config, delegate: TrustAllSessionDelegate(), delegateQueue: nil)
-        }()
-    }
-
-    // MARK: WebKit 兜底（WAF 按 TLS 指纹掐 URLSession 连接时降级，成功后 sticky）
-
-    /// 冒烟测试强制走 WebKit 通道（验证兜底链路用）
-    static let forceWebKit = ProcessInfo.processInfo.environment["SMARTDOWNLOADER_FORCE_WEBKIT"] == "1"
-    /// 一旦 WebKit 兜底成功即置位，后续请求跳过注定失败的 URLSession
-    /// （工作线程间共享的标志位，良性竞争，不加锁）
-    static var preferWebKit = false
-
-    /// 连接层错误：WAF TLS 指纹拦截的典型表现（握手被 RST / 无法建连），值得降级
-    private static func isConnectionLevelError(_ error: Error) -> Bool {
-        guard let urlError = error as? URLError else { return false }
-        switch urlError.code {
-        case .secureConnectionFailed, .networkConnectionLost, .timedOut,
-             .cannotConnectToHost, .cannotFindHost, .dnsLookupFailed:
-            return true
-        default:
-            return false
-        }
-    }
-
-    private static func fetchViaWebKit(_ url: URL, byteRange: ByteRange?) throws -> Data {
-        try WebKitFetcher.shared.fetch(url: url, byteRange: byteRange)
-    }
-
-    /// URLSession 同步桥：dataTask + 信号量。只允许在后台工作线程调用——
-    /// completion 在 URLSession 自有队列回调，主线程 wait 会死锁。
-    /// 35s 超时兜底（略大于 request 的 30s），超时 cancel 任务并抛 URLError.timedOut。
-    private static func httpData(for request: URLRequest) throws -> (Data, URLResponse) {
-        let semaphore = DispatchSemaphore(value: 0)
-        // 结果箱：回调队列写、工作线程读，先后序由信号量建立
-        var outcome: Result<(Data, URLResponse), Error>?
-        let task = SharedSession.session.dataTask(with: request) { data, response, error in
-            if let error {
-                outcome = .failure(error)
-            } else if let data, let response {
-                outcome = .success((data, response))
-            } else {
-                outcome = .failure(URLError(.unknown))
-            }
-            semaphore.signal()
-        }
-        task.resume()
-        guard semaphore.wait(timeout: .now() + 35) == .success, let result = outcome else {
-            task.cancel()
-            throw URLError(.timedOut)
-        }
-        return try result.get()
-    }
-
-    /// 同步阻塞下载（信号量等回调），只允许在后台工作线程调用。
-    /// 重试/降级链：URLSession → IP 直连 → WebKit，成功后 sticky。
-    static func fetchData(_ url: URL, retries: Int = 3, byteRange: ByteRange? = nil) throws -> Data {
-        if forceWebKit || preferWebKit {
-            return try fetchViaWebKit(url, byteRange: byteRange)
-        }
-        // 该域名已证实需 IP 直连（域名连接被网络侧 RST），直接走，省去每次必败的常规连接
-        if let host = url.host, ipDirectContains(host),
-           let data = try? fetchIPDirect(url, byteRange: byteRange) {
-            return data
-        }
-        var lastError: Error = DownloadError.badStatus(-1)
-        for attempt in 0...retries {
-            do {
-                let (request, expectedLength) = makeRequest(url: url, byteRange: byteRange)
-                let (payload, response) = try httpData(for: request)
-                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                    throw DownloadError.badStatus(http.statusCode)
-                }
-                return try trimToRange(payload, expected: expectedLength)
-            } catch {
-                lastError = error
-                if isConnectionLevelError(error) {
-                    print("DL[\(url.host ?? "")]: URLSession 连接层错误(\(error.localizedDescription))")
-                    // 先试 IP 直连（域名 SNI 被网络侧 RST 时有效），再试 WebKit（客户端 TLS 指纹被拦时有效）
-                    if let host = url.host,
-                       let data = try? fetchIPDirect(url, byteRange: byteRange) {
-                        ipDirectInsert(host)
-                        print("DL[\(host)]: ✅ IP 直连成功，该域名后续请求直接走 IP")
-                        return data
-                    }
-                    print("DL[\(url.host ?? "")]: IP 直连也失败，尝试 WebKit 兜底…")
-                    do {
-                        let data = try fetchViaWebKit(url, byteRange: byteRange)
-                        preferWebKit = true
-                        print("DL[\(url.host ?? "")]: ✅ WebKit 兜底成功，后续请求直接走 WebKit")
-                        return data
-                    } catch {
-                        print("DL[\(url.host ?? "")]: ⚠️ WebKit 兜底也失败: \(error.localizedDescription)")
-                    }
-                }
-                if attempt == retries { throw lastError }
-                let delay = min(20.0, pow(2.0, Double(attempt + 1)))
-                Thread.sleep(forTimeInterval: delay)
-            }
-        }
-        throw lastError
-    }
-
-    private static func makeRequest(url: URL, byteRange: ByteRange?) -> (URLRequest, Int?) {
-        var request = URLRequest(url: url)
-        request.timeoutInterval = 30
-        for (field, value) in browserHeaders {
-            request.setValue(value, forHTTPHeaderField: field)
-        }
-        var expectedLength: Int?
-        if let range = byteRange, let offset = range.offset {
-            request.setValue("bytes=\(offset)-\(offset + range.length - 1)",
-                             forHTTPHeaderField: "Range")
-            expectedLength = range.length
-        }
-        return (request, expectedLength)
-    }
-
-    /// 服务器忽略 Range 返回全量时截取所需前缀；不足则报错
-    private static func trimToRange(_ payload: Data, expected: Int?) throws -> Data {
-        guard let expected else { return payload }
-        guard payload.count >= expected else {
-            throw DownloadError.shortSegment(expected, payload.count)
-        }
-        return payload.count > expected ? Data(payload.prefix(expected)) : payload
-    }
-
-    // MARK: IP 直连（绕过基于域名/SNI 的网络侧拦截）
-    //
-    // 蜂窝网络下运营商/防火墙可能按 ClientHello 中的 SNI 域名掐连接（握手期间 RST，
-    // 所有客户端无一幸免，网页内视频同样播不出）。对策：域名解析成 IP 后直接连 IP
-    // （URL 用 IP 时 TLS 层不携带 SNI），Host 头置原域名供 CDN 路由正确站点；
-    // 证书与 IP 不匹配由 TrustAllSessionDelegate 兜底。
-    // 若拦截是按目的 IP 进行的（而非域名），此法同样无效，自然降级到 WebKit/报错。
-
-    /// 已证实 IP 直连可用的域名（sticky）+ 域名 -> [IP] 解析缓存（进程内）。
-    /// 并发约定（审查 P0-1，2026-11-16）：Swift Set/Dictionary 非线程安全，6 并发切片
-    /// 线程在蜂窝/WAF 整批连接层失败时会同时写（insert / dnsCache 赋值），并发写可损坏
-    /// 存储结构——现实可达的崩溃路径。读写一律经 `sharedStateLock`；
-    /// `preferWebKit` 保持裸 Bool（单字写，良性竞争最坏多走一次失败通道）。
-    private static let sharedStateLock = NSLock()
-    static var ipDirectHosts: Set<String> = []
-    static var dnsCache: [String: [String]] = [:]
-
-    /// 集合只在锁内读写；外部一律走这四个入口，不直接碰底下的 var
-    static func ipDirectContains(_ host: String) -> Bool {
-        sharedStateLock.lock(); defer { sharedStateLock.unlock() }
-        return ipDirectHosts.contains(host)
-    }
-
-    static func ipDirectInsert(_ host: String) {
-        sharedStateLock.lock(); defer { sharedStateLock.unlock() }
-        ipDirectHosts.insert(host)
-    }
-
-    static func dnsCacheGet(_ host: String) -> [String]? {
-        sharedStateLock.lock(); defer { sharedStateLock.unlock() }
-        return dnsCache[host]
-    }
-
-    static func dnsCacheSet(_ host: String, ips: [String]) {
-        sharedStateLock.lock(); defer { sharedStateLock.unlock() }
-        dnsCache[host] = ips
-    }
-
-    private static func isLiteralIP(_ host: String) -> Bool {
-        var v4 = in_addr(); var v6 = in6_addr()
-        return inet_pton(AF_INET, host, &v4) == 1 || inet_pton(AF_INET6, host, &v6) == 1
-    }
-
-    /// 解析域名（getaddrinfo 为阻塞调用，本函数只在后台工作线程跑；优先 IPv4），成功后缓存
-    static func resolveHost(_ host: String) -> [String] {
-        if let cached = dnsCacheGet(host), !cached.isEmpty { return cached }
-        var hints = addrinfo()
-        hints.ai_family = AF_UNSPEC
-        hints.ai_socktype = SOCK_STREAM
-        var result: UnsafeMutablePointer<addrinfo>?
-        guard getaddrinfo(host, nil, &hints, &result) == 0, let first = result else { return [] }
-        defer { freeaddrinfo(first) }
-        var all: [String] = []
-        var cursor: UnsafeMutablePointer<addrinfo>? = first
-        while let node = cursor {
-            defer { cursor = node.pointee.ai_next }
-            guard let sa = node.pointee.ai_addr else { continue }
-            var buffer = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
-            if sa.pointee.sa_family == sa_family_t(AF_INET) {
-                var addr = sa.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee }
-                if inet_ntop(AF_INET, &addr.sin_addr, &buffer, socklen_t(INET6_ADDRSTRLEN)) != nil {
-                    let bytes = buffer.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }
-                    all.append(String(decoding: bytes, as: UTF8.self))
-                }
-            } else if sa.pointee.sa_family == sa_family_t(AF_INET6) {
-                var addr = sa.withMemoryRebound(to: sockaddr_in6.self, capacity: 1) { $0.pointee }
-                if inet_ntop(AF_INET6, &addr.sin6_addr, &buffer, socklen_t(INET6_ADDRSTRLEN)) != nil {
-                    let bytes = buffer.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }
-                    all.append(String(decoding: bytes, as: UTF8.self))
-                }
-            }
-        }
-        let ipv4 = all.filter { !$0.contains(":") }
-        let ips = ipv4.isEmpty ? all : ipv4
-        if !ips.isEmpty { dnsCacheSet(host, ips: ips) }
-        return ips
-    }
-
-    /// IP 直连：URL 换成 IP（无 SNI），Host 头置原域名；逐个尝试解析出的 IP（最多 3 个）
-    static func fetchIPDirect(_ url: URL, byteRange: ByteRange?) throws -> Data {
-        guard let host = url.host, !isLiteralIP(host) else {
-            throw DownloadError.badStatus(-3)
-        }
-        let ips = resolveHost(host)
-        guard !ips.isEmpty else {
-            throw DownloadError.badStatus(-3)  // DNS 解析不到 IP
-        }
-        var lastIPError: Error = DownloadError.badStatus(-3)
-        for ip in ips.prefix(3) {
-            guard var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { continue }
-            comps.host = ip.contains(":") ? "[\(ip)]" : ip
-            guard let ipURL = comps.url else { continue }
-            do {
-                var (request, expectedLength) = makeRequest(url: ipURL, byteRange: byteRange)
-                request.setValue(host, forHTTPHeaderField: "Host")
-                let (payload, response) = try httpData(for: request)
-                if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
-                    throw DownloadError.badStatus(http.statusCode)
-                }
-                return try trimToRange(payload, expected: expectedLength)
-            } catch {
-                lastIPError = error
-                continue  // 该 IP 不行，换下一个
-            }
-        }
-        throw lastIPError
-    }
-
-    static func fetchText(_ url: URL) throws -> String {
-        let data = try fetchData(url)
-        return String(data: data, encoding: .utf8)
-            ?? String(data: data, encoding: .isoLatin1)
-            ?? ""
-    }
-
-    // MARK: m3u8 解析
-
+    /// HTTP Range 请求（WebKit 兜底通道用；核心内部用自己的 `SDByteRange`）
     struct ByteRange {
         var length: Int
         var offset: Int?
-    }
-
-    struct ParsedSegment {
-        let url: URL
-        let keyURL: URL?
-        let iv: Data?
-        var byteRange: ByteRange?
-        var duration: Double = 0
-    }
-
-    struct ParsedPlaylist {
-        var segments: [ParsedSegment] = []
-        var keyURLs: Set<String> = []
-        var initURL: URL?
-    }
-
-    /// 在 master 播放列表中取最高 BANDWIDTH 的子列表地址；媒体列表返回 nil
-    static func bestVariantURI(in text: String) -> String? {
-        let lines = text.components(separatedBy: .newlines)
-        var best: (bandwidth: Int, uri: String)?
-        var index = 0
-        while index < lines.count {
-            let line = lines[index].trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("#EXT-X-STREAM-INF") {
-                var probe = index + 1
-                while probe < lines.count {
-                    let next = lines[probe].trimmingCharacters(in: .whitespaces)
-                    if next.isEmpty { probe += 1; continue }
-                    if next.hasPrefix("#") { break }
-                    let bandwidth = Self.bandwidth(of: line)
-                    if best == nil || bandwidth > best!.bandwidth {
-                        best = (bandwidth, next)
-                    }
-                    break
-                }
-            }
-            index += 1
-        }
-        return best?.uri
-    }
-
-    private static func bandwidth(of line: String) -> Int {
-        guard let range = line.range(of: #"BANDWIDTH=(\d+)"#, options: .regularExpression) else { return 0 }
-        return Int(line[range].dropFirst("BANDWIDTH=".count)) ?? 0
-    }
-
-    static func parseMediaPlaylist(text: String, base: URL) throws -> ParsedPlaylist {
-        var result = ParsedPlaylist()
-        var mediaSequence = 0
-        var currentKey: URL?
-        var currentIV: Data?
-        var index = 0
-        var pendingByteRange: ByteRange?
-        var pendingDuration: Double?
-        // BYTERANGE 缺省 offset 时，接续同 URI 上一段的结束位置 (RFC 8216)
-        var uriOffsets: [String: Int] = [:]
-
-        for rawLine in text.components(separatedBy: .newlines) {
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
-            if line.isEmpty { continue }
-
-            if line.hasPrefix("#EXT-X-MEDIA-SEQUENCE:") {
-                mediaSequence = Int(line.dropFirst("#EXT-X-MEDIA-SEQUENCE:".count)
-                    .trimmingCharacters(in: .whitespaces)) ?? 0
-            } else if line.hasPrefix("#EXT-X-KEY:") {
-                if line.contains("METHOD=NONE") {
-                    currentKey = nil
-                    currentIV = nil
-                } else if let uri = Self.quotedValue(after: "URI", in: line) {
-                    currentKey = URL(string: uri, relativeTo: base)?.absoluteURL
-                    currentIV = Self.hexIV(in: line)
-                }
-            } else if line.hasPrefix("#EXT-X-MAP:") {
-                if let uri = Self.quotedValue(after: "URI", in: line) {
-                    result.initURL = URL(string: uri, relativeTo: base)?.absoluteURL
-                }
-            } else if line.hasPrefix("#EXT-X-BYTERANGE:") {
-                pendingByteRange = Self.parseByteRange(line.dropFirst("#EXT-X-BYTERANGE:".count))
-            } else if line.hasPrefix("#EXTINF:") {
-                let value = line.dropFirst("#EXTINF:".count)
-                let firstField = value.split(separator: ",").first ?? ""
-                pendingDuration = Double(firstField.trimmingCharacters(in: .whitespaces)) ?? 0
-            } else if line.hasPrefix("#") {
-                continue
-            } else {
-                guard let segmentURL = URL(string: line, relativeTo: base)?.absoluteURL else { continue }
-                // 规范缺省 IV = 该切片的 media sequence number（修正 Python 版全 0 的 bug）
-                let iv = currentIV ?? Self.sequenceIV(mediaSequence + index)
-                var byteRange = pendingByteRange
-                if byteRange != nil {
-                    let uriKey = segmentURL.absoluteString
-                    let offset = byteRange!.offset ?? uriOffsets[uriKey] ?? 0
-                    byteRange!.offset = offset
-                    uriOffsets[uriKey] = offset + byteRange!.length
-                }
-                let segment = ParsedSegment(url: segmentURL, keyURL: currentKey, iv: iv,
-                                            byteRange: byteRange, duration: pendingDuration ?? 0)
-                result.segments.append(segment)
-                if let key = currentKey { result.keyURLs.insert(key.absoluteString) }
-                index += 1
-                pendingByteRange = nil
-                pendingDuration = nil
-            }
-        }
-        return result
-    }
-
-    /// 读取属性 URI="..." 的引号值（URL 可能含逗号，不能用逗号切分）
-    private static func quotedValue(after key: String, in line: String) -> String? {
-        guard let keyRange = line.range(of: key + "=\"") else { return nil }
-        let rest = line[keyRange.upperBound...]
-        guard let end = rest.firstIndex(of: "\"") else { return nil }
-        return String(rest[rest.startIndex..<end])
-    }
-
-    /// 解析 #EXT-X-BYTERANGE:<n>[@<o>]
-    private static func parseByteRange(_ raw: Substring) -> ByteRange? {
-        let parts = raw.split(separator: "@")
-        // 空值（如 "#EXT-X-BYTERANGE:" 后什么都没有）split 结果是空数组，
-        // 直接 parts[0] 会越界崩溃——站点/测试流给畸形 m3u8 时现实可达（审查复现）。
-        guard let first = parts.first,
-              let length = Int(first.trimmingCharacters(in: .whitespaces)), length > 0 else { return nil }
-        var offset: Int?
-        if parts.count > 1 {
-            offset = Int(parts[1].trimmingCharacters(in: .whitespaces))
-        }
-        return ByteRange(length: length, offset: offset)
-    }
-
-    /// 读取 IV=0x... 十六进制 IV
-    private static func hexIV(in line: String) -> Data? {
-        guard let range = line.range(of: "IV=0x") else { return nil }
-        var hex = ""
-        for char in line[range.upperBound...] {
-            if char.isHexDigit { hex.append(char) } else { break }
-        }
-        return Self.parseHexIV(hex)
-    }
-
-    /// 十六进制字符串 -> 16 字节 IV（不足 128 位按规范左补零）
-    private static func parseHexIV(_ rawHex: String) -> Data? {
-        var hex = rawHex.lowercased()
-        guard !hex.isEmpty else { return nil }
-        if hex.count % 2 == 1 { hex = "0" + hex }
-        var bytes = [UInt8]()
-        var cursor = hex.startIndex
-        while cursor < hex.endIndex {
-            let next = hex.index(cursor, offsetBy: 2)
-            guard let byte = UInt8(hex[cursor..<next], radix: 16) else { return nil }
-            bytes.append(byte)
-            cursor = next
-        }
-        guard bytes.count <= 16 else { return nil }
-        while bytes.count < 16 { bytes.insert(0, at: 0) }
-        return Data(bytes)
-    }
-
-    /// media sequence number -> 16 字节大端 IV
-    static func sequenceIV(_ sequence: Int) -> Data {
-        var data = Data(repeating: 0, count: 8)
-        let value = UInt64(max(0, sequence)).bigEndian
-        withUnsafeBytes(of: value) { data.append(contentsOf: $0) }
-        return data
-    }
-
-    // MARK: 切片处理
-
-    static func processSegment(_ segment: ParsedSegment, index: Int,
-                               tempDir: URL, keys: [String: Data]) throws {
-        var data = try fetchData(segment.url, byteRange: segment.byteRange)
-        if let keyURL = segment.keyURL {
-            guard let key = keys[keyURL.absoluteString] else { throw DownloadError.missingKey }
-            let iv = segment.iv ?? Data(repeating: 0, count: 16)
-            data = try aesDecrypt(data, key: key, iv: iv)
-        }
-        try data.write(to: tempDir.appendingPathComponent(tempSegName(index)), options: .atomic)
-    }
-
-    static func tempSegName(_ index: Int) -> String {
-        String(format: "seg_%06d.bin", index)
-    }
-
-    static func finalSegName(_ index: Int, ext: String) -> String {
-        String(format: "seg_%06d.%@", index, ext)
-    }
-
-    /// AES-128-CBC 原始解密（无填充；与现网可用行为一致，尾部填充字节由 HLS 播放层忽略）
-    static func aesDecrypt(_ input: Data, key: Data, iv: Data) throws -> Data {
-        let blockSize = kCCBlockSizeAES128
-        guard input.count % blockSize == 0, !key.isEmpty, iv.count == blockSize else {
-            throw DownloadError.decryptFailed(-1)
-        }
-        var output = Data(count: input.count)
-        var moved = 0
-        var status: CCCryptorStatus = CCCryptorStatus(kCCSuccess)
-        let outputCapacity = output.count
-        output.withUnsafeMutableBytes { (outPtr: UnsafeMutableRawBufferPointer) in
-            input.withUnsafeBytes { (inPtr: UnsafeRawBufferPointer) in
-                key.withUnsafeBytes { (keyPtr: UnsafeRawBufferPointer) in
-                    iv.withUnsafeBytes { (ivPtr: UnsafeRawBufferPointer) in
-                        status = CCCrypt(
-                            CCOperation(kCCDecrypt),
-                            CCAlgorithm(kCCAlgorithmAES128),
-                            CCOptions(0), // CBC 模式，无填充
-                            keyPtr.baseAddress, key.count,
-                            ivPtr.baseAddress,
-                            inPtr.baseAddress, input.count,
-                            outPtr.baseAddress, outputCapacity,
-                            &moved
-                        )
-                    }
-                }
-            }
-        }
-        guard status == kCCSuccess else { throw DownloadError.decryptFailed(status) }
-        output.count = moved
-        return output
-    }
-
-    // MARK: 本地 HLS 文件夹
-
-    /// 首切片 0x47 同步字节判定 TS 流；有 init 段 (EXT-X-MAP) 则视为 fMP4
-    static func isTSStream(tempDir: URL, hasInit: Bool) -> Bool {
-        guard !hasInit else { return false }
-        guard let handle = try? FileHandle(forReadingFrom: tempDir.appendingPathComponent(tempSegName(0))) else {
-            return false
-        }
-        defer { try? handle.close() }
-        let head = (try? handle.read(upToCount: 1)) ?? Data()
-        return head.first == 0x47
-    }
-
-    /// 生成本地播放列表：切片已解密，无 KEY 行；文件名指向本地文件
-    static func buildLocalPlaylist(segments: [ParsedSegment], isTS: Bool) -> String {
-        let maxDuration = segments.map(\.duration).max() ?? 0
-        let target = max(1, Int(maxDuration.rounded(.up)))
-        var lines: [String] = [
-            "#EXTM3U",
-            "#EXT-X-VERSION:3",
-            "#EXT-X-TARGETDURATION:\(target)",
-            "#EXT-X-PLAYLIST-TYPE:VOD",
-        ]
-        if !isTS {
-            lines.append(#"#EXT-X-MAP:URI="init.mp4""#)
-        }
-        let ext = isTS ? "ts" : "m4s"
-        for (index, segment) in segments.enumerated() {
-            let duration = String(format: "%.5f", max(0.001, segment.duration))
-            lines.append("#EXTINF:\(duration),")
-            lines.append("seg_\(String(format: "%06d", index)).\(ext)")
-        }
-        lines.append("#EXT-X-ENDLIST")
-        return lines.joined(separator: "\n") + "\n"
     }
 
     // MARK: 文件名
@@ -1289,6 +694,22 @@ final class DownloadEngine {
         return text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    static func timestampName() -> String {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyyMMdd_HHmmss"
+        return formatter.string(from: Date())
+    }
+
+    static func uniqueFolderName(base: String, in dir: URL) -> String {
+        var candidate = base
+        var counter = 1
+        while FileManager.default.fileExists(atPath: dir.appendingPathComponent(candidate).path) {
+            candidate = "\(base)(\(counter))"
+            counter += 1
+        }
+        return candidate
+    }
+
     static func sanitizeTitle(_ raw: String?) -> String? {
         guard let raw, !raw.isEmpty else { return nil }
         let cleaned = cleanTitle(raw)
@@ -1305,19 +726,5 @@ final class DownloadEngine {
         return text.isEmpty ? nil : text
     }
 
-    static func timestampName() -> String {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyyMMdd_HHmmss"
-        return formatter.string(from: Date())
-    }
 
-    static func uniqueFolderName(base: String, in dir: URL) -> String {
-        var candidate = base
-        var counter = 1
-        while FileManager.default.fileExists(atPath: dir.appendingPathComponent(candidate).path) {
-            candidate = "\(base)(\(counter))"
-            counter += 1
-        }
-        return candidate
-    }
 }

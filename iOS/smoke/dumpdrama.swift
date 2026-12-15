@@ -3,6 +3,20 @@
 // 账号/AES 常量直接从仓库根 video_auto.py 解析，不在此处硬编码、不打印。
 // 用法: ./dumpdrama <剧集页URL>
 import Foundation
+import SwiftDownloadCore
+
+/// 信任所有证书（调查工具直连站点；核心的 delegate 是 internal，不对外暴露）
+final class TrustAll: NSObject, URLSessionDelegate {
+    func urlSession(_ session: URLSession, didReceive challenge: URLAuthenticationChallenge,
+                    completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
+        if challenge.protectionSpace.authenticationMethod == NSURLAuthenticationMethodServerTrust,
+           let trust = challenge.protectionSpace.serverTrust {
+            completionHandler(.useCredential, URLCredential(trust: trust))
+        } else {
+            completionHandler(.performDefaultHandling, nil)
+        }
+    }
+}
 
 @main
 struct DumpDrama {
@@ -68,11 +82,11 @@ struct DumpDrama {
     static func dumpHTML(url: String, label: String) {
         guard let u = URL(string: url) else { return }
         var request = URLRequest(url: u)
-        for (field, value) in DownloadEngine.browserHeaders {
+        for (field, value) in SDURLSessionFetcher.browserHeaders {
             request.setValue(value, forHTTPHeaderField: field)
         }
         let session = URLSession(configuration: .ephemeral,
-                                 delegate: DownloadEngine.TrustAllSessionDelegate(),
+                                 delegate: TrustAll(),
                                  delegateQueue: nil)
         do {
             let (data, response) = try httpData(for: request, session: session)
@@ -158,11 +172,11 @@ struct DumpDrama {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue("\(site)/", forHTTPHeaderField: "Origin")
         request.setValue("\(site)/", forHTTPHeaderField: "Referer")
-        for (field, value) in DownloadEngine.browserHeaders {
+        for (field, value) in SDURLSessionFetcher.browserHeaders {
             request.setValue(value, forHTTPHeaderField: field)
         }
         let session = URLSession(configuration: .ephemeral,
-                                 delegate: DownloadEngine.TrustAllSessionDelegate(),
+                                 delegate: TrustAll(),
                                  delegateQueue: nil)
         let (data, _) = try httpData(for: request, session: session)
 
@@ -186,7 +200,7 @@ struct DumpDrama {
               key.count == 16, iv.count == 16 else {
             throw NSError(domain: "dump", code: -3, userInfo: [NSLocalizedDescriptionKey: "解密参数错误"])
         }
-        var plain = try DownloadEngine.aesDecrypt(raw, key: key, iv: iv)
+        var plain = try SDCrypto.aesDecrypt(raw, key: key, iv: iv)
         guard let pad = plain.last, Int(pad) > 0, Int(pad) <= 16, plain.count >= Int(pad) else {
             throw NSError(domain: "dump", code: -4, userInfo: [NSLocalizedDescriptionKey: "PKCS7 去填充失败"])
         }

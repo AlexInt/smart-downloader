@@ -70,6 +70,14 @@ struct SettingsView: View {
     private var page: some View {
         ScrollView {
             VStack(spacing: 0) {
+                SettingsGroup("账号与同步", topPadding: 8) {
+                    FavoriteSyncAccountView()
+                        .font(DWFont.cn(13))
+                        .foregroundStyle(DWColor.paperInk)
+                        .padding(.vertical, 4)
+                } footnote: {
+                    EmptyView()
+                }
                 launchGroup
                 appearanceGroup
                 dramaGroup

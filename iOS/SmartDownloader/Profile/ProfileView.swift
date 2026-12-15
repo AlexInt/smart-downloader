@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftDownloadCore
 
 /// 「我的」页（画布 19:63「我的 · 纸本」，390×844）：
 /// 宣纸底浅色域，与详情/播放页的墨本轨（深底）是并行的两套视觉。
@@ -88,6 +89,9 @@ struct ProfileView: View {
         // 不在这一页时无需处理——onAppear 会读最新库。
         .onReceive(NotificationCenter.default.publisher(for: .dramaUpdatesDidChange)) { _ in
             print("PROFILE_DBG updates changed → reload")
+            viewModel.reload()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: SDDramaFavorites.didApplySync)) { _ in
             viewModel.reload()
         }
         .onAppear {

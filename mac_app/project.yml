@@ -15,9 +15,8 @@ targets:
     platform: macOS
     sources:
       - SmartDownloaderMac
+      - path: ../iOS/SmartDownloader/Settings/FavoriteSyncAccountView.swift
       - path: ../iOS/SmartDownloader/Shared/PaperGlyphs.swift
-      - path: ../iOS/SmartDownloader/Browser/AdCleanerScript.swift
-      - path: ../iOS/SmartDownloader/Browser/AgeGateScript.swift
       - path: index.html
         buildPhase: resources
       - path: sniffer.js
@@ -33,7 +32,7 @@ targets:
       PRODUCT_BUNDLE_IDENTIFIER: com.firefish.smartdownloader.mac
       PRODUCT_NAME: Smart Downloader
       INFOPLIST_FILE: SmartDownloaderMac/Info.plist
-      CODE_SIGN_IDENTITY: "-"
+      ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
       CODE_SIGN_STYLE: Automatic
       ENABLE_HARDENED_RUNTIME: NO
       ENABLE_APP_SANDBOX: NO

@@ -1,4 +1,9 @@
 name: SmartDownloader
+packages:
+  PlayerCore:
+    path: ../PlayerCore
+  SwiftDownloadCore:
+    path: ../SwiftDownloadCore
 options:
   bundleIdPrefix: com.firefish
   createIntermediateGroups: true
@@ -10,6 +15,10 @@ targets:
     platform: iOS
     sources:
       - path: SmartDownloader
+      - path: LaunchSplashView.swift
+    dependencies:
+      - package: PlayerCore
+      - package: SwiftDownloadCore
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.firefish.smartdownloader

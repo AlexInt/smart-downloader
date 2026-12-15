@@ -1,7 +1,7 @@
 import Foundation
 import SQLite3
 
-// MARK: - 剧集库统一连接与迁移（C1，与 iOS DramaDatabase 同 schema v4）
+// MARK: - 剧集库统一连接与迁移
 //
 // 同一个 drama_cache.sqlite3，schema 与 iOS 逐字一致——以后两端共用同一份数据结构，
 // 迁移逻辑（建表 / 补列 / user_version）也一致。差异只有两点：
@@ -13,7 +13,7 @@ import SQLite3
 let SD_SQLITE_TRANSIENT = unsafeBitCast(OpaquePointer(bitPattern: -1), to: sqlite3_destructor_type.self)
 
 public enum SDDramaDatabase {
-    public static let schemaVersion = 4
+    public static let schemaVersion = 5
     private static let cacheDBName = "drama_cache.sqlite3"
     private static var migrated = false
     private static let migrationLock = NSLock()
@@ -46,9 +46,13 @@ public enum SDDramaDatabase {
         sqlite3_exec(db, "PRAGMA journal_mode=WAL;", nil, nil, nil)
         migrationLock.lock()
         defer { migrationLock.unlock() }
-        if !migrated || userVersion(db) == 0 {
+        let version = userVersion(db)
+        if !migrated || version < schemaVersion {
+            guard migrate(db, from: version) else {
+                sqlite3_close(db)
+                return nil
+            }
             migrated = true
-            migrate(db)
         }
         return db
     }
@@ -67,6 +71,25 @@ public enum SDDramaDatabase {
     public static func ensureMigrated(dbURL: URL) {
         guard let db = open(dbURL: dbURL) else { return }
         sqlite3_close(db)
+    }
+
+    /// 简单事务包裹（与 iOS 原 `DramaDatabase.transaction` 同形）：BEGIN → body → COMMIT。
+    public static func transaction(_ db: OpaquePointer?, _ body: () -> Void) {
+        sqlite3_exec(db, "BEGIN;", nil, nil, nil)
+        body()
+        sqlite3_exec(db, "COMMIT;", nil, nil, nil)
+    }
+
+    /// 同步与迁移先取写锁，保证读到的行和随后写入的行属于同一个事务。
+    static func writeTransaction(_ db: OpaquePointer?, _ body: () -> Bool) -> Bool {
+        guard sqlite3_exec(db, "BEGIN IMMEDIATE;", nil, nil, nil) == SQLITE_OK else {
+            fail(db, "begin write transaction")
+            return false
+        }
+        if body(), sqlite3_exec(db, "COMMIT;", nil, nil, nil) == SQLITE_OK { return true }
+        fail(db, "rollback write transaction")
+        sqlite3_exec(db, "ROLLBACK;", nil, nil, nil)
+        return false
     }
 
     @discardableResult
@@ -88,14 +111,25 @@ public enum SDDramaDatabase {
 
     // MARK: 迁移
 
-    private static func migrate(_ db: OpaquePointer?) {
-        let version = userVersion(db)
-        createBaseTables(db)
-        addMissingColumns(db)
-        if version < schemaVersion {
-            sqlite3_exec(db, "PRAGMA user_version = \(schemaVersion);", nil, nil, nil)
+    private static func migrate(_ db: OpaquePointer?, from version: Int) -> Bool {
+        let migrated = writeTransaction(db) {
+            createBaseTables(db)
+            addMissingColumns(db)
+            let favorites = [("updated_at", "INTEGER"), ("deleted_at", "INTEGER"),
+                             ("dirty", "INTEGER NOT NULL DEFAULT 0")]
+            addColumns(db, table: "drama_favorites", columns: favorites)
+            guard version < schemaVersion else { return true }
+            return execWrite(db, """
+                UPDATE drama_favorites SET
+                    updated_at = COALESCE(\(SDFavoriteTime.createdAtMillisecondsSQL), 0), dirty = 1
+                WHERE updated_at IS NULL AND deleted_at IS NULL;
+                """, what: "favorite migration", bindValues: { _ in })
+                && sqlite3_exec(db, "PRAGMA user_version = \(schemaVersion);", nil, nil, nil) == SQLITE_OK
+        }
+        if migrated, version < schemaVersion {
             print("CACHE OK[migrate] user_version \(version) -> \(schemaVersion)")
         }
+        return migrated
     }
 
     private static func userVersion(_ db: OpaquePointer?) -> Int {

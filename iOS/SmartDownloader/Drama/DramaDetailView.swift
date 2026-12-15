@@ -1,6 +1,7 @@
 import SwiftUI
 import CoreText
 import UIKit
+import SwiftDownloadCore
 
 // MARK: - 剧集详情页（DramaWave · 390×840 设计稿 + 可滚动扩展）
 //
@@ -334,6 +335,9 @@ struct DramaDetailView: View {
             Button("取消", role: .cancel) { vm.clearPendingDelete() }
         } message: {
             Text("视频文件会被删除，之后需要重新下载。")
+        }
+        .onReceive(NotificationCenter.default.publisher(for: SDDramaFavorites.didApplySync)) { _ in
+            vm.reloadSyncedFavorite()
         }
         #if DEBUG
         .onAppear {

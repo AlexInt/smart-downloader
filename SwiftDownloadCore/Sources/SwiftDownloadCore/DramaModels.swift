@@ -26,15 +26,18 @@ public struct SDCachedEpisode: Equatable, Sendable {
     public var canPlay: Bool?
     public var downloaded: Bool
     public var folder: String?
+    /// 接口 `is_new`：站点标记的新集（剧集页选集格的金/品红「新」角标用它）
+    public var isNew: Bool
 
     public init(id: Int, sort: Int, playable: Bool, canPlay: Bool? = nil,
-                downloaded: Bool = false, folder: String? = nil) {
+                downloaded: Bool = false, folder: String? = nil, isNew: Bool = false) {
         self.id = id
         self.sort = sort
         self.playable = playable
         self.canPlay = canPlay
         self.downloaded = downloaded
         self.folder = folder
+        self.isNew = isNew
     }
 }
 
@@ -267,14 +270,25 @@ public struct SDAPIDramaInfo: Equatable, Sendable {
     public let episodes: [SDAPIErrorEpisode]
     /// 解密后的完整响应 JSON 原文（整包落库用，不丢字段）
     public let rawJSON: String
+    /// 接口元数据（iOS 不落库、由页面自己合并时要用；Mac 落库后也会拿到）
+    public let cover: String?
+    public let intro: String?
+    public let tags: String?
+    public let episodeCount: Int?
 
     public init(site: String, dramaID: String, name: String, updateStatus: String?,
-                episodes: [SDAPIErrorEpisode], rawJSON: String) {
+                episodes: [SDAPIErrorEpisode], rawJSON: String,
+                cover: String? = nil, intro: String? = nil,
+                tags: String? = nil, episodeCount: Int? = nil) {
         self.site = site
         self.dramaID = dramaID
         self.name = name
         self.updateStatus = updateStatus
         self.episodes = episodes
         self.rawJSON = rawJSON
+        self.cover = cover
+        self.intro = intro
+        self.tags = tags
+        self.episodeCount = episodeCount
     }
 }

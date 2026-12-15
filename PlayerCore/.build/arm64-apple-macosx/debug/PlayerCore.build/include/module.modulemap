@@ -1,0 +1,3 @@
+module PlayerCore {
+    header "/Users/firefish/workspace/smart-downloader/PlayerCore/.build/arm64-apple-macosx/debug/PlayerCore.build/include/PlayerCore-Swift.h"
+}

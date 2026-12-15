@@ -4,6 +4,7 @@
 // 账号/AES 常量直接从仓库根目录 video_auto.py 解析，不在此处硬编码、不打印。
 // 用法: ./videocli <剧集页URL>
 import Foundation
+import SwiftDownloadCore
 
 @main
 struct VideoCLI {
@@ -154,7 +155,7 @@ struct VideoCLI {
         request.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
         request.setValue("\(site)/", forHTTPHeaderField: "Origin")
         request.setValue("\(site)/", forHTTPHeaderField: "Referer")
-        for (field, value) in DownloadEngine.browserHeaders {
+        for (field, value) in SDURLSessionFetcher.browserHeaders {
             request.setValue(value, forHTTPHeaderField: field)
         }
         let session = URLSession(configuration: .ephemeral, delegate: TrustAll(), delegateQueue: nil)
@@ -186,7 +187,7 @@ struct VideoCLI {
             throw NSError(domain: "cli", code: -4,
                           userInfo: [NSLocalizedDescriptionKey: "AES 密钥长度错误"])
         }
-        var plain = try DownloadEngine.aesDecrypt(raw, key: key, iv: iv)
+        var plain = try SDCrypto.aesDecrypt(raw, key: key, iv: iv)
         guard let pad = plain.last, Int(pad) > 0, Int(pad) <= 16, plain.count >= Int(pad) else {
             throw NSError(domain: "cli", code: -5,
                           userInfo: [NSLocalizedDescriptionKey: "PKCS7 去填充失败"])

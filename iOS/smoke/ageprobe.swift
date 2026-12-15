@@ -1,5 +1,6 @@
 import AppKit
 import WebKit
+import SwiftDownloadCore
 
 // 年龄门探针（2026-12-04）：在 macOS 的 WKWebView 里装入 App 同一份
 // AgeGateScript / AdCleanerScript，回答「首次进站年龄弹框为什么没显示」：
@@ -10,10 +11,9 @@ import WebKit
 // macOS 用非持久化数据存储即可每次都复现「第一次进站」。
 //
 // 用法（站点地址由命令行给，代码内不硬编码；绝不截图，只打印文本）：
-//   swiftc -O -o ageprobe ageprobe.swift \
-//     ../SmartDownloader/Browser/AgeGateScript.swift \
-//     ../SmartDownloader/Browser/AdCleanerScript.swift \
-//     -framework AppKit -framework WebKit
+//   bash iOS/smoke/build.sh        # 脚本已在共享包 SwiftDownloadCore 里
+//   （或手动：swiftc -O -o ageprobe ageprobe.swift -I out/modules -L out/modules \
+//      -lSwiftDownloadCore -framework AppKit -framework WebKit）
 //   ./ageprobe "<首页 URL>" [等渲染秒数，默认 20] [both|adonly|ageonly|none] [宽 默认402] [高 默认874]
 //
 // 本地回归用例（年龄门正文命中广告词表，2026-12-04）：先起一个静态服务

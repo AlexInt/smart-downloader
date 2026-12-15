@@ -57,3 +57,16 @@ enum PaperFont {
         .system(size: size, weight: weight, design: .serif)
     }
 }
+
+/// 手绘关闭叉（SVG path 自绘，不用系统符号）：两笔对角线，圆头笔触，纸本线稿风格
+struct PaperCloseShape: Shape {
+    func path(in rect: CGRect) -> Path {
+        let inset = min(rect.width, rect.height) * 0.28
+        var path = Path()
+        path.move(to: CGPoint(x: rect.minX + inset, y: rect.minY + inset))
+        path.addLine(to: CGPoint(x: rect.maxX - inset, y: rect.maxY - inset))
+        path.move(to: CGPoint(x: rect.maxX - inset, y: rect.minY + inset))
+        path.addLine(to: CGPoint(x: rect.minX + inset, y: rect.maxY - inset))
+        return path
+    }
+}
