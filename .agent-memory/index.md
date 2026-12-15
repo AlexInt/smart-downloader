@@ -8,6 +8,7 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-12-15 | [ios-xcode-run](sessions/2026-12-15-ios-xcode-run.md) | iOS Xcode Run 包解析与真机签名 | done |
 | 2026-12-15 | [favorites-email-auth](sessions/2026-12-15-favorites-email-auth.md) | 收藏共享改用邮箱密码 | done |
 | 2026-12-15 | [favorites-client-sync](sessions/2026-12-15-favorites-client-sync.md) | iOS 与 macOS 收藏共享客户端 | done |
 | 2026-12-15 | [favorites-backend-impl](sessions/2026-12-15-favorites-backend-impl.md) | 收藏同步后端落地（backend/） | done |

@@ -33,6 +33,8 @@ C2（站点接口）、C3（原生剧集详情页）已完成；真实站点端�
 
 **2026-12-15 收藏共享**：iOS 与 macOS 复用邮箱密码注册、登录、Keychain 会话和 SQLite v5 收藏同步。共享核心 68 个 XCTest 在 SwiftPM、iOS 模拟器和 macOS 均通过。两端 App 构建通过，正常启动并打开未登录的「账号与同步」。同一授权测试账号从两套隔离的共享客户端连生产，验证了登录、收藏及剧名与集数、取消、重连收敛、退出重登和会话续期。断网及本地到期由测试注入，测试收藏已同步为墓碑。真机界面验收见 §4。
 
+**2026-12-15 iOS Xcode Run**：Xcode 26.6 在独立 GUI 实例中识别两个本地包，Run 已在 iPhone 17 Pro（iOS 26.5）模拟器进入「账号与同步」。以本机现有个人开发签名临时指定 Team，命令行成功构建、安装并启动 iPhone 17 真机 App。GUI 真机目标目前只提示选择 Team。
+
 **2026-12-12 共享包迁移（iOS 接入 `SwiftDownloadCore`，与 Mac 共用一份逻辑）**：iOS 工程已依赖本地包
 `../SwiftDownloadCore`（与 `PlayerCore` 同一套写法）。五块下沉：
 
@@ -239,19 +241,9 @@ iOS 模拟器 BUILD SUCCEEDED；VM 改读包内单一事实源。
 
 ## 4. 仍待确认的问题（真正开着的）
 
-- 收藏共享待 owner 用自动签名在 Xcode 中为两端选择自己的 Team，验证 Personal Team 装机和实际界面交互。生产注册已可直接获得会话。用获授权的新邮箱在一端注册、另一端同账号登录，再按 [后端方案 §8 第 5 步](backend/README.md#8-实施顺序与验收) 验证收藏卡与封面、取消、真实断网重连、退出及到期续期。云端负责人可核对 Vercel 和 Supabase。
+- 收藏共享待 owner 实际界面验收。iOS 在 Xcode 的 SmartDownloader target → Signing & Capabilities 保持自动签名并选择自己的 Personal Team，再 Run 到 iPhone 17。macOS 仍待 owner 验证自动签名。生产注册已可直接获得会话。用获授权的新邮箱在一端注册、另一端同账号登录，再按 [后端方案 §8 第 5 步](backend/README.md#8-实施顺序与验收) 验证收藏卡与封面、取消、真实断网重连、退出及到期续期。云端负责人可核对 Vercel 和 Supabase。
 
-0. ~~Xcode GUI 构建报 `Missing package product 'PlayerCore' / 'SwiftDownloadCore'`~~（2026-12-12 用户实报；
-   **iOS 与 Mac 两个工程都已在同日解决：退出 Xcode → 删该工程的 DerivedData → 重开，GUI 可构建并运行**）。
-   根因两条——
-   ① 工程文件写法不对：`SwiftDownloadCore` 缺导航器文件夹引用（`PBXFileReference` + Packages 组），
-   已对齐 Mac 工程写法，产物依赖只留 `productName`（排查中误加的 `package =` 已撤掉）；
-   ② GUI 读的是 `DerivedData/.../SourcePackages/workspace-state.json`，排查时用默认 DerivedData 跑
-   `xcodebuild -resolvePackageDependencies` 会重写它并丢本地包——**以后命令行验证一律带 `-derivedDataPath`**。
-   签名同时补了 `DEVELOPMENT_TEAM = YY4M4NX34G`。
-   **Mac 工程（2026-12-12 晚复现同一报错）**：工程文件本身是完整的（文件夹引用 / packageReferences /
-   产物依赖都在，命令行独立目录解析与构建均通过），只是 Xcode 把 `SourcePackages/workspace-state.json`
-   写成了空依赖；清 `~/Library/Developer/Xcode/DerivedData/SmartDownloaderMac-*` 重开后正常。
+0. ~~iOS Xcode GUI 报 `Missing package product 'SwiftDownloadCore'`~~（2026-12-15）。原 Xcode 进程同时打开 iOS 和 Mac 工程，重新打开 iOS 工程、刷新包状态及使用新建的项目派生目录均复现。独立打开 iOS 工程后，保留同一份工程引用即可运行。若复现，可从仓库根目录用 `open -Fn -a /Applications/Xcode.app "$PWD/iOS/SmartDownloader.xcodeproj"` 打开独立窗口。
 1. ~~全屏收起后残留两条白条~~（2026-11-22 用户实报，**2026-12-02 定位并修复**）：残留物是 2pt 细进度线
    （`miniProgressTrack`），设计本意「解锁态收起也留一条进度线」，但用户读作白条；已改为只在清屏模式保留。
    探针复测见 §3。若用户在**清屏模式**下仍看到该线属预期，请反馈再议。
