@@ -64,3 +64,34 @@ export function requireString(value, field, { max = 4096 } = {}) {
   }
   return trimmed;
 }
+
+// 不 trim 的字符串校验：密码等对首尾空白敏感的字段必须用这个，不能用 requireString。
+export function requireRawString(value, field, { min = 1, max = 4096 } = {}) {
+  if (typeof value !== "string") {
+    throw new HttpError(400, "bad_request", `${field} 必须是字符串`);
+  }
+  if (value.length < min) {
+    throw new HttpError(400, "bad_request", `${field} 至少 ${min} 字符`);
+  }
+  if (value.length > max) {
+    throw new HttpError(400, "bad_request", `${field} 超过 ${max} 字符`);
+  }
+  return value;
+}
+
+// 邮箱：trim 后 1..320 字符，且形如 a@b（本地部分和域名非空、只有一个 @）。
+export function requireEmail(value, field = "email") {
+  if (typeof value !== "string") {
+    throw new HttpError(400, "bad_request", `${field} 必须是字符串`);
+  }
+  const trimmed = value.trim();
+  if (!trimmed) throw new HttpError(400, "bad_request", `${field} 不能为空`);
+  if (trimmed.length > 320) {
+    throw new HttpError(400, "bad_request", `${field} 超过 320 字符`);
+  }
+  const parts = trimmed.split("@");
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    throw new HttpError(400, "bad_request", `${field} 格式不正确`);
+  }
+  return trimmed;
+}

@@ -1,7 +1,7 @@
 import { HttpError } from "./http.js";
 
 // Supabase 只走两个 REST 面：
-// - GoTrue（Auth）：Apple identityToken / refreshToken 换 session
+// - GoTrue（Auth）：email + password 注册 / 登录、refreshToken 换 session
 // - PostgREST（RPC）：apply_favorite_changes(jsonb)，用调用方 Bearer token + RLS 鉴权
 // 只用 anon key；fetchImpl 可注入，单测不联网。
 
@@ -39,7 +39,7 @@ async function supabaseFetch(path, { method = "POST", headers = {}, body, fetchI
 
 function upstreamDetail(data, fallback = "supabase_request_failed") {
   if (!data || typeof data !== "object") return fallback;
-  return data.error_description || data.msg || data.message || data.detail || data.error || fallback;
+  return data.error_description || data.msg || data.message || data.detail || data.error || data.error_code || fallback;
 }
 
 function mapSession(data) {
@@ -64,12 +64,137 @@ function sessionResult(status, data, fallback) {
   return { ok: true, session };
 }
 
-export async function exchangeAppleIdToken(identityToken, fetchImpl = fetch) {
-  const r = await supabaseFetch("/auth/v1/token?grant_type=id_token", {
-    body: { provider: "apple", id_token: identityToken },
+function errorText(data) {
+  if (!data || typeof data !== "object") return "";
+  return [
+    data.error_code,
+    data.error,
+    data.msg,
+    data.message,
+    data.error_description,
+    data.detail,
+  ]
+    .filter((value) => typeof value === "string")
+    .join(" ");
+}
+
+function looksLikeUserWithoutSession(data) {
+  if (!data || typeof data !== "object") return false;
+  if (typeof data.id === "string" && data.id) return true;
+  return !!(data.user && typeof data.user === "object" && (data.user.id || data.user.email));
+}
+
+async function authFetch(path, { body, fetchImpl = fetch } = {}) {
+  try {
+    return await supabaseFetch(path, { body, fetchImpl });
+  } catch (err) {
+    // 缺配置是 HttpError（server_misconfigured），交给上层 errorResponseFrom；
+    // fetch 抛出的网络异常折算成 upstream_error。
+    if (err instanceof HttpError) throw err;
+    return { status: 0, data: null, networkError: err };
+  }
+}
+
+function networkErrorResult(err) {
+  return {
+    ok: false,
+    status: 500,
+    code: "upstream_error",
+    detail: err?.message || "network_error",
+  };
+}
+
+export async function signUpWithEmail(email, password, fetchImpl = fetch) {
+  const r = await authFetch("/auth/v1/signup", {
+    body: { email, password },
     fetchImpl,
   });
-  return sessionResult(r.status, r.data, "apple_sign_in_failed");
+  if (r.networkError) return networkErrorResult(r.networkError);
+  if (r.status === 200) {
+    const session = mapSession(r.data);
+    if (session) return { ok: true, session };
+    if (looksLikeUserWithoutSession(r.data)) {
+      return {
+        ok: false,
+        status: 403,
+        code: "email_confirmation_required",
+        detail: upstreamDetail(
+          r.data,
+          "Supabase 仍开启 Confirm email：注册后需要邮箱确认，请在 Supabase 控制台关闭 Confirm email",
+        ),
+      };
+    }
+    return {
+      ok: false,
+      status: 500,
+      code: "upstream_error",
+      detail: upstreamDetail(r.data, "signup_response_missing_session"),
+    };
+  }
+  if (r.status >= 400 && r.status < 500) {
+    const emailTaken = (r.status === 400 || r.status === 422) &&
+      /user_already_exists|already registered|already been registered/i.test(errorText(r.data));
+    if (emailTaken) {
+      return {
+        ok: false,
+        status: 409,
+        code: "email_taken",
+        detail: upstreamDetail(r.data, "email_taken"),
+      };
+    }
+    return {
+      ok: false,
+      status: 400,
+      code: "signup_failed",
+      detail: upstreamDetail(r.data, "signup_failed"),
+    };
+  }
+  return {
+    ok: false,
+    status: 500,
+    code: "upstream_error",
+    detail: upstreamDetail(r.data, `gotrue_status_${r.status}`),
+  };
+}
+
+export async function signInWithEmail(email, password, fetchImpl = fetch) {
+  const r = await authFetch("/auth/v1/token?grant_type=password", {
+    body: { email, password },
+    fetchImpl,
+  });
+  if (r.networkError) return networkErrorResult(r.networkError);
+  if (r.status === 200) {
+    const session = mapSession(r.data);
+    if (session) return { ok: true, session };
+    return {
+      ok: false,
+      status: 500,
+      code: "upstream_error",
+      detail: upstreamDetail(r.data, "signin_response_missing_session"),
+    };
+  }
+  if (r.status >= 400 && r.status < 500) {
+    if (/email_not_confirmed|email not confirmed/i.test(errorText(r.data))) {
+      return {
+        ok: false,
+        status: 403,
+        code: "email_confirmation_required",
+        detail: upstreamDetail(r.data, "Email not confirmed"),
+      };
+    }
+    return {
+      ok: false,
+      status: 401,
+      code: "sign_in_failed",
+      detail: upstreamDetail(r.data, "sign_in_failed"),
+    };
+  }
+  return {
+    ok: false,
+    status: 500,
+    code: "upstream_error",
+    detail: upstreamDetail(r.data, `gotrue_status_${r.status}`),
+  };
 }
 
 export async function refreshSupabaseSession(refreshToken, fetchImpl = fetch) {

@@ -5,7 +5,7 @@
 
 ## 1. 目标与范围
 
-只做一件事：**同一个 Apple 账号下，iOS 与 macOS 的「我的-收藏」最终一致**。
+只做一件事：**同一个同步账号（邮箱 + 密码）下，iOS 与 macOS 的「我的-收藏」最终一致**。
 
 v1 做：
 
@@ -20,7 +20,7 @@ v1 明确不做（是刻意砍掉，不是遗漏）：
 | 封面图片同步 | 需上传收割后的 JPEG + Storage + 异端下载入本地封面缓存，是整条链路里最重的一块；先不做，异端打开剧集页时会自己收割 |
 | 追更状态、点赞、播放历史 / 进度 | 进度写得频繁、需要节流与按集合并，单独做 |
 | 实时推送 / 后台同步 / 分页游标 | 收藏是几十到几百条的静态小数据，一次全量拉取最简单 |
-| 匿名账号 / 设备配对码 / 多账号本地分区 | 先只做「登录 Apple 账号才同步，不登录纯本地」 |
+| 匿名账号 / 设备配对码 / 多账号本地分区 | 先只做「登录同步账号才同步，不登录纯本地」 |
 | 站点登录态（Cookie / token） | 永远不同步，各端自己登录 |
 
 ## 2. 架构：一条同步链路，Vercel 只做薄网关
@@ -30,13 +30,14 @@ iOS / macOS App（SwiftDownloadCore，纯 URLSession）
         │  HTTPS + Bearer accessToken
         ▼
 Vercel Functions（backend/api，无状态，不存数据）
-  ├─ POST /api/auth/apple        Apple identityToken → Supabase session
+  ├─ POST /api/auth/signup       邮箱 + 密码注册 → Supabase session
+  ├─ POST /api/auth/signin       邮箱 + 密码登录 → Supabase session
   ├─ POST /api/auth/refresh      refreshToken → 新 session
   └─ POST /api/favorites/sync    推本地改动 + 拉该用户全量（一条事务）
         │
         ▼
 Supabase
-  ├─ Auth      Sign in with Apple → JWT（RLS 用 auth.uid()）
+  ├─ Auth      Email + Password → JWT（RLS 用 auth.uid()）
   └─ Postgres  public.favorites + public.apply_favorite_changes(jsonb)
 ```
 
@@ -48,13 +49,16 @@ Supabase
 
 ## 3. 身份与登录
 
-- 登录方式：**Sign in with Apple**（两端都用系统 `AuthenticationServices`）。不提供自建账号体系，没有注册 / 找回密码。
-- Apple identityToken → `POST /api/auth/apple` → Supabase Auth 换取 session，返回 `accessToken / refreshToken / expiresAt / userID`；App 存 **Keychain**。
+- 登录方式：**Supabase Auth 邮箱 + 密码**（GoTrue 原生 email/password）。不需要 Apple 开发者账号，也不再使用 Sign in with Apple；不引入任何三方依赖。
+- 注册：`POST /api/auth/signup`（body `{ email, password }`）→ 转发 GoTrue `/auth/v1/signup` → 返回 `accessToken / refreshToken / expiresAt / userID`；App 存 **Keychain**。
+- 登录：`POST /api/auth/signin`（body `{ email, password }`）→ 转发 GoTrue `/auth/v1/token?grant_type=password` → 返回同一 session 结构。
+- **两端同一邮箱 + 密码即同一账号**：首次注册在任一端完成，另一端直接用同一邮箱密码登录即可，Supabase 不区分平台。
+- **必须在 Supabase 控制台关闭 Confirm email**（Auth → Providers → Email → Confirm email 关）：否则注册不会返回 session，`/api/auth/signup` 返回 403 `email_confirmation_required`（登录未确认邮箱同样返回 403 `email_confirmation_required`）。
+- 校验：`email` trim 后 1..320 字符且形如 `a@b`；`password` **不 trim**，长度 6..72。
 - 未登录：所有收藏功能照常本地工作（本地 SQLite 仍是唯一数据源），改动照样写入 `dirty=1` 排队；登录后第一次同步一起推上去。
 - 登出：只删 Keychain token，**不删本地收藏**。
 - 换账号：本地数据不按账号分区；登录时把本地仍有效的收藏标 `dirty=1`，并入当前账号（LWW 决定胜负，见 §6）。
 - 站点登录与同步账号完全无关。
-- 需要在 Supabase Auth 的 Apple provider 里允许两个 Client ID：`com.firefish.smartdownloader`、`com.firefish.smartdownloader.mac`（两个 App ID 都要开 Sign in with Apple capability；不走网页 OAuth，不需要 Services ID）。
 
 服务端只需要两个环境变量：`SUPABASE_URL`、`SUPABASE_ANON_KEY`。**不需要在 Vercel 放 service_role key**——同步接口把用户的 Bearer token 原样转给 Supabase，由 RLS 兜底。
 
@@ -174,27 +178,46 @@ dirty      INTEGER NOT NULL DEFAULT 0     -- 1 = 有待推送的本地改动
 ## 5. HTTP 契约
 
 所有接口：`Content-Type: application/json`；错误统一 `{ "error": "code", "detail": "..." }`。原生 App 不需要 CORS。
-错误码：`bad_request`(400)、`unauthorized`(401)、`payload_too_large`(413)、`apple_sign_in_failed`(401)、`refresh_failed`(401)、`upstream_error`(500)、`server_misconfigured`(500)、`internal_error`(500)。
+错误码：`bad_request`(400)、`signup_failed`(400)、`sign_in_failed`(401)、`unauthorized`(401)、`email_confirmation_required`(403)、`email_taken`(409)、`payload_too_large`(413)、`refresh_failed`(401)、`upstream_error`(500)、`server_misconfigured`(500)、`internal_error`(500)。
 
-### `POST /api/auth/apple`
+### `POST /api/auth/signup`
 
 ```json
 // 请求
-{ "identityToken": "<Apple JWT>" }
-// 200
+{ "email": "user@example.com", "password": "secret123" }
+// 200：session
 { "accessToken": "<supabase jwt>", "refreshToken": "<...>", "expiresAt": 1765785600, "userID": "<uuid>" }
 ```
 
-Vercel 转发到 `{SUPABASE_URL}/auth/v1/token?grant_type=id_token`，body `{ "provider": "apple", "id_token": "..." }`，头带 `apikey: SUPABASE_ANON_KEY`。失败返回 401。
+- 校验：`email` 必须是字符串，trim 后 1..320 字符且形如 `a@b`（本地部分和域名非空、各一个 `@`）；`password` 必须是字符串、**不 trim**、长度 6..72。校验失败 → 400 `bad_request`，不调 Supabase。
+- 转发：`POST {SUPABASE_URL}/auth/v1/signup`，头 `apikey: SUPABASE_ANON_KEY` + `content-type: application/json`，body `{ "email": "<trimmed>", "password": "<原样不 trim>" }`。
+- 成功（GoTrue 返回 `access_token` / `refresh_token` / `user.id`）→ 200，session 结构同上。
+- GoTrue 200 但只有 user 没有 session（Supabase 还开着 Confirm email）→ 403 `{ "error": "email_confirmation_required", "detail": "..." }`。
+- 邮箱已注册（GoTrue 400/422，`user_already_exists` / `already registered` / `already been registered`）→ 409 `{ "error": "email_taken", "detail": "..." }`。
+- 其他上游 4xx（如弱密码）→ 400 `{ "error": "signup_failed", "detail": "..." }`。
+- 网络异常 / 上游 5xx → 500 `{ "error": "upstream_error", "detail": "..." }`。
 
-> v1 **不带 nonce**：GoTrue 对 Apple 原生 id_token 的 nonce 校验存在 hex / base64url 编码不匹配问题（supabase/auth#2378），且 Apple 复用钥匙串凭据时会省略 nonce claim；带了反而会让一部分登录失败。后续要加固时再单独评估。
+### `POST /api/auth/signin`
+
+```json
+// 请求
+{ "email": "user@example.com", "password": "secret123" }
+// 200：同 /api/auth/signup 的 session 结构
+```
+
+- 校验与 signup 相同：`email` trim 后 1..320 字符且形如 `a@b`；`password` 不 trim、长度 6..72。校验失败 → 400 `bad_request`，不调 Supabase。
+- 转发：`POST {SUPABASE_URL}/auth/v1/token?grant_type=password`，头 `apikey: SUPABASE_ANON_KEY` + `content-type: application/json`，body `{ "email": "<trimmed>", "password": "<原样不 trim>" }`。
+- 成功 → 200 同样 session 结构（两端同一邮箱密码即同一账号；首次注册可在任一端）。
+- GoTrue 返回邮箱未确认（`error_code: "email_not_confirmed"` 或文案 `Email not confirmed`）→ 403 `{ "error": "email_confirmation_required", "detail": "..." }`。
+- 其他上游 4xx（`invalid_credentials` 等）→ 401 `{ "error": "sign_in_failed", "detail": "..." }`。
+- 网络异常 / 上游 5xx → 500 `{ "error": "upstream_error", "detail": "..." }`。
 
 ### `POST /api/auth/refresh`
 
 ```json
 // 请求
 { "refreshToken": "<...>" }
-// 200：同 /auth/apple 的 session 结构
+// 200：同 /api/auth/signup 的 session 结构
 ```
 
 转发到 `{SUPABASE_URL}/auth/v1/token?grant_type=refresh_token`，body `{ "refresh_token": "..." }`。失败返回 401（客户端视为登录失效）。
@@ -283,13 +306,14 @@ Authorization: Bearer <accessToken>
 backend/
 ├── README.md                          ← 本方案
 ├── api/
-│   ├── auth/apple.js                  # POST：identityToken → session
+│   ├── auth/signup.js                 # POST：email + password 注册 → session
+│   ├── auth/signin.js                 # POST：email + password 登录 → session
 │   ├── auth/refresh.js                # POST：refreshToken → session
 │   └── favorites/sync.js              # POST：校验 + 字段映射 + 转发 RPC
 ├── lib/
-│   ├── http.js                        # JSON 响应 / HttpError / 请求体解析 / Bearer
+│   ├── http.js                        # JSON 响应 / HttpError / 请求体解析 / Bearer / 邮箱与不 trim 字符串校验
 │   ├── favorites.js                   # changes 字段校验（上限与契约一致）
-│   └── supabase.js                    # GoTrue / PostgREST fetch 封装 + 字段映射
+│   └── supabase.js                    # GoTrue（注册/登录/续期）/ PostgREST fetch 封装 + 字段映射
 ├── supabase/migrations/0001_favorites.sql
 ├── test/backend.test.js               # node --test：校验 / 鉴权 / 映射 / 错误分支
 ├── .env.example                       # SUPABASE_URL、SUPABASE_ANON_KEY
@@ -312,6 +336,8 @@ curl -i -X POST https://<vercel-domain>/api/favorites/sync \
   -H 'content-type: application/json' -d '{"changes":[]}'            # 期望 401 unauthorized
 curl -i -X POST https://<vercel-domain>/api/auth/refresh \
   -H 'content-type: application/json' -d '{"refreshToken":"bogus"}'  # 期望 401 refresh_failed
+curl -i -X POST https://<vercel-domain>/api/auth/signin \
+  -H 'content-type: application/json' -d '{"email":"user@example.com","password":"wrong-pass"}'  # 期望 401 sign_in_failed
 ```
 
 ### 客户端（后续实现，供排期参考）
@@ -326,18 +352,18 @@ curl -i -X POST https://<vercel-domain>/api/auth/refresh \
 | iOS `Drama/DramaDatabase.swift` | 旧 UserDefaults 收藏迁移 INSERT 补 `dirty=1` 与 `updated_at` |
 | iOS `Drama/DramaUpdateStore.swift` | `candidates()` SQL 加 `f.deleted_at IS NULL` |
 | iOS `Profile/ProfileViewModel.swift`、Mac `MacProfileView.swift` | 收藏卡集数回退 `episodeCount` |
-| iOS/Mac 设置页 + 两端 entitlements | 「账号与同步」区：登录 / 退出 / 状态 / 立即同步；Sign in with Apple capability |
+| iOS/Mac 设置页 | 「账号与同步」区：邮箱 + 密码注册 / 登录 / 退出 / 状态 / 立即同步（不再需要 Sign in with Apple capability） |
 
 ## 8. 实施顺序与验收
 
-1. **Supabase + Vercel 上线**：建 Supabase 项目、跑迁移 SQL、配 Apple provider；Vercel 新建项目（Root Directory 指向 `backend/`）并部署三个函数。
-   - 验收：无 token `curl` sync → 401；坏 body → 400；`/api/auth/refresh` 用假 token → 401；真实 token 的完整链路在第 4 步登录后验。
+1. **Supabase + Vercel 上线**：建 Supabase 项目、跑迁移 SQL、在 Auth → Providers → Email 关闭 Confirm email（否则 signup 返回 403 `email_confirmation_required`）；Vercel 新建项目（Root Directory 指向 `backend/`）并部署四个函数（signup / signin / refresh / sync）。
+   - 验收：无 token `curl` sync → 401；坏 body → 400；坏 email / 短密码 signup → 400；`/api/auth/refresh` 用假 token → 401；`/api/auth/signin` 错密码 → 401 `sign_in_failed`；真实账号注册与登录（Confirm email 关闭时返回 200 session）在第 4 步登录后验。
 2. **共享核心本地层**：schema v5、墓碑、dirty、`upsertStub`、查询过滤。
    - 验收：`SwiftDownloadCore` 单测（迁移后列存在、取消收藏是墓碑且不出现在 `favorites()`、重新收藏覆盖墓碑）；现有 51 个单测全过。
 3. **同步客户端**：线协议、LWW 应用、HTTP、Keychain；纯合并逻辑单独抽函数测。
    - 验收：XCTest 覆盖「本地更新赢 / 服务端更新赢 / 墓碑删除 / 本地 dirty 不被旧响应覆盖 / 首次登录推送存量」；假传输冒烟跑通 push + apply。
-4. **两端接入**：Sign in with Apple、设置页账号区、收藏变动/启动/回前台触发同步。
-   - 验收：iOS 与 Mac 同 Apple ID，真机可登录、退出、手动同步。
+4. **两端接入**：邮箱 + 密码注册 / 登录、设置页账号区、收藏变动/启动/回前台触发同步。
+   - 验收：iOS 与 Mac 用同一邮箱 + 密码（任一端注册、另一端登录），真机可注册、登录、退出、手动同步。
 5. **双端端到端**：
    - iOS 收藏 A → Mac 同步出现 A（剧名 + 集数，封面占位）→ Mac 打开 A 后封面补齐。
    - Mac 取消收藏 A → iOS 同步后 A 消失。

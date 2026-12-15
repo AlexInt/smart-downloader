@@ -1,8 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { POST as applePOST } from "../api/auth/apple.js";
 import { POST as refreshPOST } from "../api/auth/refresh.js";
+import { POST as signinPOST } from "../api/auth/signin.js";
+import { POST as signupPOST } from "../api/auth/signup.js";
 import { POST as syncPOST } from "../api/favorites/sync.js";
 import { validateSyncBody, LIMITS } from "../lib/favorites.js";
 import { HttpError } from "../lib/http.js";
@@ -137,12 +138,53 @@ test("validateSyncBody: 非法输入一律 400", () => {
   }
 });
 
-// MARK: - /api/auth/apple
+// MARK: - /api/auth/signup & /api/auth/signin
 
-test("POST /api/auth/apple: identityToken 换 session，不带 nonce", async () => {
+async function assertBadAuthRequests(handler, path) {
+  const f = fakeFetch(async () => jsonResponse(200, sessionJSON()));
+  const badBodies = [
+    {},
+    { email: "user@example.com" },
+    { password: "secret" },
+    { email: 123, password: "secret" },
+    { email: "a", password: "secret" },
+    { email: "@b.com", password: "secret" },
+    { email: "a@", password: "secret" },
+    { email: "a@b@c", password: "secret" },
+    { email: "   ", password: "secret" },
+    { email: "user@example.com", password: "12345" },
+    { email: "user@example.com", password: "x".repeat(73) },
+    { email: "user@example.com", password: 123456 },
+    { email: `${"a".repeat(321)}@b.com`, password: "secret" },
+  ];
+  await withFetch(f, async () => {
+    for (const body of badBodies) {
+      const res = await handler(jsonRequest(path, body));
+      assert.equal(res.status, 400);
+      assert.equal((await res.json()).error, "bad_request");
+    }
+    const badJSON = await handler(jsonRequest(path, "{not json"));
+    assert.equal(badJSON.status, 400);
+    assert.equal((await badJSON.json()).error, "bad_request");
+  });
+  assert.equal(f.calls.length, 0);
+}
+
+test("POST /api/auth/signup: 参数校验（坏 email / password 过短过长 / 类型错）不调 Supabase", async () => {
+  await assertBadAuthRequests(signupPOST, "/api/auth/signup");
+});
+
+test("POST /api/auth/signin: 参数校验（坏 email / password 过短过长 / 类型错）不调 Supabase", async () => {
+  await assertBadAuthRequests(signinPOST, "/api/auth/signin");
+});
+
+test("POST /api/auth/signup: 成功映射 session，email trim、password 不 trim 原样转发", async () => {
   const f = fakeFetch(async () => jsonResponse(200, sessionJSON()));
   const res = await withFetch(f, () =>
-    applePOST(jsonRequest("/api/auth/apple", { identityToken: "apple.id.token" })));
+    signupPOST(jsonRequest("/api/auth/signup", {
+      email: "  user@example.com  ",
+      password: "  abcd  ",
+    })));
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), {
     accessToken: "at-1",
@@ -151,47 +193,224 @@ test("POST /api/auth/apple: identityToken 换 session，不带 nonce", async () 
     userID: "user-1",
   });
   assert.equal(f.calls.length, 1);
-  assert.equal(f.calls[0].url, "https://example.supabase.co/auth/v1/token?grant_type=id_token");
+  assert.equal(f.calls[0].url, "https://example.supabase.co/auth/v1/signup");
   assert.equal(f.calls[0].init.method, "POST");
   assert.equal(f.calls[0].init.headers.apikey, "anon-key");
+  assert.equal(f.calls[0].init.headers["content-type"], "application/json");
   assert.equal(f.calls[0].init.headers.authorization, undefined);
-  assert.deepEqual(f.calls[0].body, { provider: "apple", id_token: "apple.id.token" });
-});
-
-test("POST /api/auth/apple: 缺少 identityToken 直接 400，不调 Supabase", async () => {
-  const f = fakeFetch(async () => jsonResponse(200, sessionJSON()));
-  const res = await withFetch(f, () => applePOST(jsonRequest("/api/auth/apple", {})));
-  assert.equal(res.status, 400);
-  assert.equal((await res.json()).error, "bad_request");
-  assert.equal(f.calls.length, 0);
-});
-
-test("POST /api/auth/apple: Supabase 拒绝 → 401 + 透出原因", async () => {
-  const f = fakeFetch(async () =>
-    jsonResponse(400, { error: "invalid_grant", error_description: "Bad ID token" }));
-  const res = await withFetch(f, () =>
-    applePOST(jsonRequest("/api/auth/apple", { identityToken: "bad.token.value" })));
-  assert.equal(res.status, 401);
-  assert.deepEqual(await res.json(), {
-    error: "apple_sign_in_failed",
-    detail: "Bad ID token",
+  assert.deepEqual(f.calls[0].body, {
+    email: "user@example.com",
+    password: "  abcd  ",
   });
 });
 
-test("POST /api/auth/apple: 上游 200 但缺 session 字段 → 401", async () => {
-  const f = fakeFetch(async () => jsonResponse(200, { access_token: "at-only" }));
-  const res = await withFetch(f, () =>
-    applePOST(jsonRequest("/api/auth/apple", { identityToken: "apple.id.token" })));
-  assert.equal(res.status, 401);
-  assert.equal((await res.json()).error, "apple_sign_in_failed");
+test("POST /api/auth/signup: 邮箱已注册（400/422）→ 409 email_taken", async () => {
+  const cases = [
+    [400, { error_code: "user_already_exists", msg: "User already registered" }, "User already registered"],
+    [422, { error_code: "user_already_exists", message: "A user with this email address has already been registered" }, "A user with this email address has already been registered"],
+    [400, { error_code: "user_already_exists" }, "user_already_exists"],
+  ];
+  for (const [status, payload, detail] of cases) {
+    const f = fakeFetch(async () => jsonResponse(status, payload));
+    const res = await withFetch(f, () =>
+      signupPOST(jsonRequest("/api/auth/signup", {
+        email: "user@example.com",
+        password: "secret",
+      })));
+    assert.equal(res.status, 409);
+    assert.deepEqual(await res.json(), { error: "email_taken", detail });
+  }
 });
 
-test("POST /api/auth/apple: 坏 JSON → 400", async () => {
+test("POST /api/auth/signup: GoTrue 200 但只有 user 没有 session → 403 email_confirmation_required", async () => {
+  const payloads = [
+    { id: "user-1", email: "user@example.com" },
+    { user: { id: "user-1", email: "user@example.com" } },
+  ];
+  for (const payload of payloads) {
+    const f = fakeFetch(async () => jsonResponse(200, payload));
+    const res = await withFetch(f, () =>
+      signupPOST(jsonRequest("/api/auth/signup", {
+        email: "user@example.com",
+        password: "secret",
+      })));
+    assert.equal(res.status, 403);
+    const body = await res.json();
+    assert.equal(body.error, "email_confirmation_required");
+    assert.equal(typeof body.detail, "string");
+    assert.ok(body.detail.length > 0);
+  }
+});
+
+test("POST /api/auth/signup: 其他 4xx → 400 signup_failed", async () => {
+  const f = fakeFetch(async () =>
+    jsonResponse(422, { error_code: "weak_password", msg: "Password should be at least 6 characters." }));
+  const res = await withFetch(f, () =>
+    signupPOST(jsonRequest("/api/auth/signup", {
+      email: "user@example.com",
+      password: "secret",
+    })));
+  assert.equal(res.status, 400);
+  assert.deepEqual(await res.json(), {
+    error: "signup_failed",
+    detail: "Password should be at least 6 characters.",
+  });
+});
+
+test("POST /api/auth/signup: 上游 5xx / 网络异常 → 500 upstream_error", async () => {
+  const broken = fakeFetch(async () => textResponse(502, "<html>bad gateway</html>"));
+  const res500 = await withFetch(broken, () =>
+    signupPOST(jsonRequest("/api/auth/signup", {
+      email: "user@example.com",
+      password: "secret",
+    })));
+  assert.equal(res500.status, 500);
+  assert.deepEqual(await res500.json(), {
+    error: "upstream_error",
+    detail: "gotrue_status_502",
+  });
+
+  const offline = fakeFetch(async () => {
+    throw new TypeError("fetch failed");
+  });
+  const resNet = await withFetch(offline, () =>
+    signupPOST(jsonRequest("/api/auth/signup", {
+      email: "user@example.com",
+      password: "secret",
+    })));
+  assert.equal(resNet.status, 500);
+  assert.deepEqual(await resNet.json(), {
+    error: "upstream_error",
+    detail: "fetch failed",
+  });
+});
+
+test("POST /api/auth/signin: 成功映射 session，email trim、password 不 trim 原样转发", async () => {
   const f = fakeFetch(async () => jsonResponse(200, sessionJSON()));
   const res = await withFetch(f, () =>
-    applePOST(jsonRequest("/api/auth/apple", "{not json")));
-  assert.equal(res.status, 400);
-  assert.equal(f.calls.length, 0);
+    signinPOST(jsonRequest("/api/auth/signin", {
+      email: "  user@example.com  ",
+      password: "  abcd  ",
+    })));
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), {
+    accessToken: "at-1",
+    refreshToken: "rt-1",
+    expiresAt: 1900000000,
+    userID: "user-1",
+  });
+  assert.equal(f.calls.length, 1);
+  assert.equal(f.calls[0].url, "https://example.supabase.co/auth/v1/token?grant_type=password");
+  assert.equal(f.calls[0].init.method, "POST");
+  assert.equal(f.calls[0].init.headers.apikey, "anon-key");
+  assert.equal(f.calls[0].init.headers["content-type"], "application/json");
+  assert.equal(f.calls[0].init.headers.authorization, undefined);
+  assert.deepEqual(f.calls[0].body, {
+    email: "user@example.com",
+    password: "  abcd  ",
+  });
+});
+
+test("POST /api/auth/signin: 其他 4xx（invalid_credentials 等）→ 401 sign_in_failed", async () => {
+  const cases = [
+    [400, { error_code: "invalid_credentials", msg: "Invalid login credentials" }, "Invalid login credentials"],
+    [401, { error: "invalid_grant", error_description: "Invalid credentials" }, "Invalid credentials"],
+  ];
+  for (const [status, payload, detail] of cases) {
+    const f = fakeFetch(async () => jsonResponse(status, payload));
+    const res = await withFetch(f, () =>
+      signinPOST(jsonRequest("/api/auth/signin", {
+        email: "user@example.com",
+        password: "secret",
+      })));
+    assert.equal(res.status, 401);
+    assert.deepEqual(await res.json(), { error: "sign_in_failed", detail });
+  }
+});
+
+test("POST /api/auth/signin: 邮箱未确认（error_code 或文案）→ 403 email_confirmation_required", async () => {
+  const cases = [
+    [400, { error_code: "email_not_confirmed", msg: "Email not confirmed" }, "Email not confirmed"],
+    [400, { error: "email_not_confirmed" }, "email_not_confirmed"],
+    [422, { error_description: "Email not confirmed" }, "Email not confirmed"],
+  ];
+  for (const [status, payload, detail] of cases) {
+    const f = fakeFetch(async () => jsonResponse(status, payload));
+    const res = await withFetch(f, () =>
+      signinPOST(jsonRequest("/api/auth/signin", {
+        email: "user@example.com",
+        password: "secret",
+      })));
+    assert.equal(res.status, 403);
+    assert.deepEqual(await res.json(), {
+      error: "email_confirmation_required",
+      detail,
+    });
+  }
+});
+
+test("POST /api/auth/signin: 上游 5xx / 网络异常 → 500 upstream_error", async () => {
+  const broken = fakeFetch(async () => jsonResponse(503, { msg: "GoTrue unavailable" }));
+  const res500 = await withFetch(broken, () =>
+    signinPOST(jsonRequest("/api/auth/signin", {
+      email: "user@example.com",
+      password: "secret",
+    })));
+  assert.equal(res500.status, 500);
+  assert.deepEqual(await res500.json(), {
+    error: "upstream_error",
+    detail: "GoTrue unavailable",
+  });
+
+  const offline = fakeFetch(async () => {
+    throw new Error("socket hang up");
+  });
+  const resNet = await withFetch(offline, () =>
+    signinPOST(jsonRequest("/api/auth/signin", {
+      email: "user@example.com",
+      password: "secret",
+    })));
+  assert.equal(resNet.status, 500);
+  assert.deepEqual(await resNet.json(), {
+    error: "upstream_error",
+    detail: "socket hang up",
+  });
+});
+
+test("POST /api/auth/signin: 上游 200 但缺 session → 500 upstream_error", async () => {
+  const f = fakeFetch(async () => jsonResponse(200, { user: { id: "user-1" } }));
+  const res = await withFetch(f, () =>
+    signinPOST(jsonRequest("/api/auth/signin", {
+      email: "user@example.com",
+      password: "secret",
+    })));
+  assert.equal(res.status, 500);
+  assert.equal((await res.json()).error, "upstream_error");
+});
+
+test("POST /api/auth/signup / signin: 缺 SUPABASE 环境变量 → 500 server_misconfigured", async () => {
+  const savedURL = process.env.SUPABASE_URL;
+  const savedKey = process.env.SUPABASE_ANON_KEY;
+  const f = fakeFetch(async () => jsonResponse(200, sessionJSON()));
+  try {
+    delete process.env.SUPABASE_URL;
+    delete process.env.SUPABASE_ANON_KEY;
+    for (const [handler, path] of [
+      [signupPOST, "/api/auth/signup"],
+      [signinPOST, "/api/auth/signin"],
+    ]) {
+      const res = await withFetch(f, () => handler(jsonRequest(path, {
+        email: "user@example.com",
+        password: "secret",
+      })));
+      assert.equal(res.status, 500);
+      assert.equal((await res.json()).error, "server_misconfigured");
+    }
+    assert.equal(f.calls.length, 0);
+  } finally {
+    process.env.SUPABASE_URL = savedURL;
+    process.env.SUPABASE_ANON_KEY = savedKey;
+  }
 });
 
 // MARK: - /api/auth/refresh
