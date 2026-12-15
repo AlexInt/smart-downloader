@@ -174,6 +174,7 @@ dirty      INTEGER NOT NULL DEFAULT 0     -- 1 = 有待推送的本地改动
 ## 5. HTTP 契约
 
 所有接口：`Content-Type: application/json`；错误统一 `{ "error": "code", "detail": "..." }`。原生 App 不需要 CORS。
+错误码：`bad_request`(400)、`unauthorized`(401)、`payload_too_large`(413)、`apple_sign_in_failed`(401)、`refresh_failed`(401)、`upstream_error`(500)、`server_misconfigured`(500)、`internal_error`(500)。
 
 ### `POST /api/auth/apple`
 
@@ -276,19 +277,41 @@ Authorization: Bearer <accessToken>
 
 ## 7. 代码落点
 
-### 后端（本次 `backend/`）
+### 后端（`backend/`，已落地）
 
 ```text
 backend/
 ├── README.md                          ← 本方案
 ├── api/
-│   ├── auth/apple.ts                  # identityToken → session
-│   ├── auth/refresh.ts                # refreshToken → session
-│   └── favorites/sync.ts              # 校验 + 字段映射 + 转发 RPC
-├── lib/supabase.ts                    # fetch 封装（零三方依赖，Node 18+ 内置 fetch）
+│   ├── auth/apple.js                  # POST：identityToken → session
+│   ├── auth/refresh.js                # POST：refreshToken → session
+│   └── favorites/sync.js              # POST：校验 + 字段映射 + 转发 RPC
+├── lib/
+│   ├── http.js                        # JSON 响应 / HttpError / 请求体解析 / Bearer
+│   ├── favorites.js                   # changes 字段校验（上限与契约一致）
+│   └── supabase.js                    # GoTrue / PostgREST fetch 封装 + 字段映射
 ├── supabase/migrations/0001_favorites.sql
+├── test/backend.test.js               # node --test：校验 / 鉴权 / 映射 / 错误分支
 ├── .env.example                       # SUPABASE_URL、SUPABASE_ANON_KEY
-└── package.json                       # Vercel Node Functions，无框架、无运行时依赖
+├── .gitignore
+└── package.json                       # ESM、Node 22.x，无框架、无运行时依赖
+```
+
+实现约定：接口文件导出 `export async function POST(request)`（Vercel Node Functions 的 Web Handler 签名，`Request → Response`）；相对 import 一律带 `.js` 后缀，Node 直接可加载、无需构建；全部用内置 `fetch`。
+
+本地验证（不装依赖、不联网）：
+
+```bash
+cd backend && npm test
+```
+
+部署后冒烟：
+
+```bash
+curl -i -X POST https://<vercel-domain>/api/favorites/sync \
+  -H 'content-type: application/json' -d '{"changes":[]}'            # 期望 401 unauthorized
+curl -i -X POST https://<vercel-domain>/api/auth/refresh \
+  -H 'content-type: application/json' -d '{"refreshToken":"bogus"}'  # 期望 401 refresh_failed
 ```
 
 ### 客户端（后续实现，供排期参考）
