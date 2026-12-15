@@ -33,24 +33,26 @@ struct MacProfileView: View {
         let coverURL: URL?
         let progress: String
         let finished: Bool
+        let canHarvestCover: Bool
 
         /// 后补封面时换掉 URL（列表页拿到收割结果后原地刷新，不重读库）
         func replacingCover(_ url: URL?) -> Item {
             Item(id: id, target: target, name: name, coverURL: url,
-                 progress: progress, finished: finished)
+                 progress: progress, finished: finished, canHarvestCover: canHarvestCover)
         }
     }
 
     private static func makeItem(id: String, target: SDDramaTarget, name: String,
-                                 cover: URL?, progress: String, finished: Bool) -> Item {
+                                 cover: URL?, progress: String, finished: Bool, canHarvestCover: Bool = true) -> Item {
         Item(id: id, target: target, name: name, coverURL: cover,
-             progress: progress, finished: finished)
+             progress: progress, finished: finished, canHarvestCover: canHarvestCover)
     }
 
     @State private var category: Category = .history
     @State private var filter: WatchFilter = .all
     @State private var raw: [Category: [Item]] = [:]
     @State private var loading = false
+    @State private var loadGeneration = 0
 
     var onOpenSettings: () -> Void = {}
     /// 点卡片进剧集页（2026-12-12 用户报「点击收藏的卡片不能进入剧集页」——卡片当时只是静态 VStack）
@@ -67,6 +69,9 @@ struct MacProfileView: View {
         }
         .background(PaperColor.paper)
         .onAppear { reload() }
+        .onReceive(NotificationCenter.default.publisher(for: SDDramaFavorites.didApplySync)) { _ in
+            reload()
+        }
         .onChange(of: dataRevision) { _ in
             print("MAC_DBG [Profile] dataRevision=\(dataRevision) → reload")
             reload()
@@ -268,10 +273,13 @@ struct MacProfileView: View {
     // MARK: - 数据装配
 
     private func reload() {
+        loadGeneration += 1
+        let generation = loadGeneration
         loading = true
         DispatchQueue.global(qos: .userInitiated).async {
             let loaded = Self.loadAll()
             DispatchQueue.main.async {
+                guard loadGeneration == generation else { return }
                 raw = loaded
                 loading = false
                 print("MAC_DBG [Profile] reload " + Category.allCases
@@ -291,7 +299,7 @@ struct MacProfileView: View {
     private func fillMissingCovers(_ items: [Item]) {
         var seen = Set<String>()
         var keys: [(site: String, dramaID: String)] = []
-        for item in items where item.coverURL == nil {
+        for item in items where item.coverURL == nil && item.canHarvestCover {
             guard keys.count < 6 else { break }
             let key = "\(item.target.site)#\(item.target.dramaID)"
             if seen.insert(key).inserted {
@@ -338,13 +346,15 @@ struct MacProfileView: View {
         result[.favorites] = favorites.compactMap { fav -> Item? in
             let id = "\(fav.site)#\(fav.dramaID)"
             guard let entry = favEntries[id], let name = entry.name else { return nil }
-            let total = entry.episodes.map(\.sort).max() ?? 0
+            let total = entry.episodes.map(\.sort).max() ?? entry.episodeCount ?? 0
+            // 异端快照只存剧名和集数，等用户打开剧集页再由本端收割封面。
+            let hasLocalDetails = entry.fetchedAt != nil || entry.detailFetchedAt != nil || !entry.episodes.isEmpty
             return makeItem(id: id,
                             target: SDDramaTarget(site: fav.site, dramaID: fav.dramaID, episodeNumber: 1),
                             name: name,
                             cover: coverURL(site: fav.site, dramaID: fav.dramaID, remote: entry.cover),
                             progress: total > 0 ? "\(total)集" : "",
-                            finished: lastFinished(entry))
+                            finished: lastFinished(entry), canHarvestCover: hasLocalDetails)
         }
 
         // 追更：缓存里连载未完结的剧

@@ -596,19 +596,27 @@ final class DramaPageViewModel: ObservableObject {
     func toggleDescription() { isDescriptionExpanded.toggle() }
 
     func toggleFavorite() {
-        isFavorite.toggle()
-        favorites.setFavorite(isFavorite, site: target.site, dramaID: target.dramaID)
+        let next = !isFavorite
+        guard favorites.setFavorite(next, site: target.site, dramaID: target.dramaID) else {
+            showToast("无法保存收藏，请重试")
+            return
+        }
+        isFavorite = next
         if isFavorite {
             // 加入收藏当场把「已确认集号」钉成当前看到的集号：收藏本身不算「有更新」
             DramaUpdateStore.acknowledge(site: target.site, dramaID: target.dramaID,
                                          sort: info?.episodes.map(\.sort).max() ?? 0)
-        } else {
-            // 取消收藏后状态行没有意义，留着还会和将来重新收藏的旧基线串味
-            DramaUpdateStore.remove(site: target.site, dramaID: target.dramaID)
         }
         refreshUpdateState()
         AppHaptics.light()   // 收藏切换：动作确认（行业惯例）
         showToast(isFavorite ? "已加入收藏" : "已取消收藏")
+    }
+
+    func reloadSyncedFavorite() {
+        let current = favorites.isFavorite(site: target.site, dramaID: target.dramaID)
+        guard isFavorite != current else { return }
+        isFavorite = current
+        refreshUpdateState()
     }
 
     /// 封面占位「点击重试」：重新走一次封面缓存拉取（有本地旧文件时拉取失败也保留旧图）；

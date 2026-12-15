@@ -24,6 +24,7 @@ enum DramaCache {
         /// tags 来源（page_meta.tags_source）：api = 请求拦截定向提取；
         /// nil = 旧缓存（锚点法时代），harvestIfNeeded 视为缺失自动补采一次
         var tagsSource: String? = nil
+        var episodeCount: Int? = nil
         var episodes: [ApiDramaEpisode]  // 按 sort 升序，含 downloaded/folder
         var fetchedAt: String?
     }
@@ -321,6 +322,7 @@ enum DramaCache {
                      intro: cached.intro,
                      tags: cached.tags,
                      tagsSource: tagsSource,
+                     episodeCount: cached.episodeCount,
                      episodes: cached.episodes.map {
                          ApiDramaEpisode(id: $0.id, sort: $0.sort, playable: $0.playable,
                                          downloaded: $0.downloaded, folder: $0.folder)

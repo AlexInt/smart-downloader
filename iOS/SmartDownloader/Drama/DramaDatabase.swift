@@ -63,9 +63,9 @@ enum DramaDatabase {
         let defaults = UserDefaults.standard
         let flag = "DramaFavorites.legacyMigratedToSQLite"
         guard !defaults.bool(forKey: flag) else { return }
-        defer { defaults.set(true, forKey: flag) }
         let prefix = "DramaDetail.favorite."
         var migrated = 0
+        var failed = false
         for (key, value) in defaults.dictionaryRepresentation()
         where key.hasPrefix(prefix) && (value as? Bool) == true {
             let targetID = String(key.dropFirst(prefix.count))
@@ -74,19 +74,13 @@ enum DramaDatabase {
             let site = String(targetID[targetID.startIndex..<idx])
             let dramaID = String(targetID[targetID.index(after: idx)...])
             guard !site.isEmpty, !dramaID.isEmpty else { continue }
-            let now = ISO8601DateFormatter().string(from: Date())
-            var stmt: OpaquePointer?
-            defer { sqlite3_finalize(stmt) }
-            guard sqlite3_prepare_v2(db, "INSERT OR IGNORE INTO drama_favorites (site, drama_id, created_at) VALUES (?,?,?);",
-                                     -1, &stmt, nil) == SQLITE_OK else {
-                fail(db, "legacy favorite prepare \(targetID)")
+            guard SDDramaFavorites.insertLegacyFavorite(site: site, dramaID: dramaID, at: Date(), db: db) else {
+                failed = true
                 continue
             }
-            bind(stmt, 1, site)
-            bind(stmt, 2, dramaID)
-            bind(stmt, 3, now)
-            if sqlite3_step(stmt) == SQLITE_DONE { migrated += 1 }
+            migrated += Int(sqlite3_changes(db))
         }
+        if !failed { defaults.set(true, forKey: flag) }
         if migrated > 0 {
             print("CACHE OK[migrate] legacy dramaFavorites migrated=\(migrated)")
         }

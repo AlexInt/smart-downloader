@@ -4,13 +4,16 @@ import SQLite3
 // MARK: - C1 剧级收藏与追更状态（Service，与 iOS DramaFavorites/DramaUpdateStore 同口径）
 
 public enum SDDramaFavorites {
+    /// object 是数据库 URL。只通知本地操作，服务端落库走独立事件。
+    public static let didMutate = Notification.Name("SDDramaFavorites.didMutate")
+    public static let didApplySync = Notification.Name("SDDramaFavorites.didApplySync")
 
     public static func isFavorite(site: String, dramaID: String, dbURL: URL? = nil) -> Bool {
         guard let db = openDB(dbURL) else { return false }
         defer { sqlite3_close(db) }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db,
-            "SELECT 1 FROM drama_favorites WHERE site=? AND drama_id=? LIMIT 1;",
+            "SELECT 1 FROM drama_favorites WHERE site=? AND drama_id=? AND deleted_at IS NULL;",
             -1, &stmt, nil) == SQLITE_OK else { return false }
         defer { sqlite3_finalize(stmt) }
         SDBind.text(stmt, 1, site)
@@ -18,27 +21,50 @@ public enum SDDramaFavorites {
         return sqlite3_step(stmt) == SQLITE_ROW
     }
 
-    /// 收藏 = 有行，取消 = 删行；重复收藏刷新 created_at 供最近收藏排序。
-    public static func setFavorite(_ value: Bool, site: String, dramaID: String, dbURL: URL? = nil) {
-        guard let db = openDB(dbURL) else { return }
-        defer { sqlite3_close(db) }
-        if value {
-            SDDramaDatabase.execWrite(db, """
-            INSERT INTO drama_favorites (site, drama_id, created_at) VALUES (?,?,?)
-            ON CONFLICT(site, drama_id) DO UPDATE SET created_at=excluded.created_at
-            """, what: "favorite set") { stmt in
+    /// 取消保留墓碑。对同一剧连续操作即使发生在同一毫秒，也必须产生不同的版本。
+    @discardableResult
+    public static func setFavorite(_ value: Bool, site: String, dramaID: String, dbURL: URL? = nil) -> Bool {
+        let url = dbURL ?? SDDramaDatabase.dbURL()
+        guard let db = SDDramaDatabase.open(dbURL: url) else { return false }
+        let now = SDFavoriteTime.milliseconds(Date())
+        let saved = SDDramaDatabase.writeTransaction(db) {
+            let wrote = SDDramaDatabase.execWrite(db, """
+                INSERT INTO drama_favorites (site, drama_id, created_at, updated_at, deleted_at, dirty)
+                VALUES (?, ?, ?, ?, ?, 1)
+                ON CONFLICT(site, drama_id) DO UPDATE SET
+                    created_at = COALESCE(excluded.created_at, drama_favorites.created_at),
+                    updated_at = MAX(excluded.updated_at, COALESCE(drama_favorites.updated_at, 0) + 1),
+                    deleted_at = CASE WHEN excluded.deleted_at IS NOT NULL
+                        THEN MAX(excluded.updated_at, COALESCE(drama_favorites.updated_at, 0) + 1) END,
+                    dirty = 1;
+                """, what: "favorite mutation") { stmt in
                 SDBind.text(stmt, 1, site)
                 SDBind.text(stmt, 2, dramaID)
-                SDBind.text(stmt, 3, ISO8601DateFormatter().string(from: Date()))
+                SDBind.text(stmt, 3, value ? SDFavoriteTime.iso8601(now) : nil)
+                SDBind.int(stmt, 4, now)
+                SDBind.int(stmt, 5, value ? nil : now)
             }
-        } else {
-            SDDramaDatabase.execWrite(db,
-                "DELETE FROM drama_favorites WHERE site=? AND drama_id=?;",
-                what: "favorite unset") { stmt in
-                SDBind.text(stmt, 1, site)
-                SDBind.text(stmt, 2, dramaID)
-            }
-            SDDramaUpdate.remove(site: site, dramaID: dramaID, dbURL: dbURL)
+            return wrote && (value || SDDramaUpdate.remove(site: site, dramaID: dramaID, db: db))
+        }
+        sqlite3_close(db)
+        print("FAVORITE_SYNC local favorite=\(value) saved=\(saved)")
+        if saved { NotificationCenter.default.post(name: didMutate, object: url) }
+        return saved
+    }
+
+    /// 为 iOS 的旧 UserDefaults 搬迁保留原有 OR IGNORE 语义（也保护已存在的墓碑）。
+    @discardableResult
+    public static func insertLegacyFavorite(site: String, dramaID: String, at date: Date,
+                                            db: OpaquePointer?) -> Bool {
+        let timestamp = SDFavoriteTime.milliseconds(date)
+        return SDDramaDatabase.execWrite(db, """
+            INSERT OR IGNORE INTO drama_favorites (site, drama_id, created_at, updated_at, dirty)
+            VALUES (?, ?, ?, ?, 1);
+            """, what: "legacy favorite") { stmt in
+            SDBind.text(stmt, 1, site)
+            SDBind.text(stmt, 2, dramaID)
+            SDBind.text(stmt, 3, SDFavoriteTime.iso8601(timestamp))
+            SDBind.int(stmt, 4, timestamp)
         }
     }
 
@@ -53,7 +79,10 @@ public enum SDDramaFavorites {
         defer { sqlite3_close(db) }
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db,
-            "SELECT site, drama_id, created_at FROM drama_favorites ORDER BY created_at DESC;",
+            """
+            SELECT site, drama_id, created_at FROM drama_favorites WHERE deleted_at IS NULL
+            ORDER BY \(SDFavoriteTime.createdAtMillisecondsSQL) DESC;
+            """,
             -1, &stmt, nil) == SQLITE_OK else { return [] }
         defer { sqlite3_finalize(stmt) }
         var result: [Favorite] = []
@@ -159,6 +188,10 @@ public enum SDDramaUpdate {
     public static func remove(site: String, dramaID: String, dbURL: URL? = nil) {
         guard let db = openDB(dbURL) else { return }
         defer { sqlite3_close(db) }
+        _ = remove(site: site, dramaID: dramaID, db: db)
+    }
+
+    static func remove(site: String, dramaID: String, db: OpaquePointer?) -> Bool {
         SDDramaDatabase.execWrite(db,
             "DELETE FROM drama_update_state WHERE site=? AND drama_id=?;",
             what: "update remove") { stmt in

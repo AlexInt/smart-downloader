@@ -68,6 +68,12 @@ struct MacSettingsView: View {
             Rectangle().fill(PaperColor.paperHairline).frame(height: 0.5)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
+                    group("账号与同步") {
+                        FavoriteSyncAccountView()
+                            .font(PaperFont.cn(13))
+                            .foregroundStyle(PaperColor.paperInk)
+                    }
+
                     group("显示") {
                         row("外观", value: appearanceModeLabel) {
                             showsAppearancePicker = true

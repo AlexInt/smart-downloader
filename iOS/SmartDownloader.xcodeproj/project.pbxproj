@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		A32BA9DF589B40F1A95B6501 /* FavoriteSyncAccountView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A32BA9DF589B40F1A95B6502 /* FavoriteSyncAccountView.swift */; };
 		029EE6C52B7FC970FD12974E /* PlayerCore in Frameworks */ = {isa = PBXBuildFile; productRef = 529B95719E598F45DA41932B /* PlayerCore */; };
 		3EB152857C3423FCA7590B15 /* SwiftDownloadCore in Frameworks */ = {isa = PBXBuildFile; productRef = 427C1E37C98D25294492A126 /* SwiftDownloadCore */; };
 		02A4339983A9A712143AA869 /* LaunchSplashView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2758A30CB6BF52B36152CD76 /* LaunchSplashView.swift */; };
@@ -105,6 +106,7 @@
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
+		A32BA9DF589B40F1A95B6502 /* FavoriteSyncAccountView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FavoriteSyncAccountView.swift; sourceTree = "<group>"; };
 		05F2BFF3B35A0BC8CCCACE09 /* ProfileViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ProfileViewModel.swift; sourceTree = "<group>"; };
 		05FFAE3B17D5DDDEACB355CA /* DramaEpisode.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DramaEpisode.swift; sourceTree = "<group>"; };
 		09AA648B14F2630F99161930 /* DramaDetailSections.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DramaDetailSections.swift; sourceTree = "<group>"; };
@@ -248,6 +250,7 @@
 				78993AB2D8CFF8473809958C /* DramaRoutePreferences.swift */,
 				3B19D8CD5DD8065A246350EE /* QuickLinkStore.swift */,
 				CB84C024D9EFE725E719C3AE /* SettingsView.swift */,
+				A32BA9DF589B40F1A95B6502 /* FavoriteSyncAccountView.swift */,
 				A4CCFE9EAECD66CD7B65354B /* SettingsViewModel.swift */,
 			);
 			path = Settings;
@@ -450,7 +453,12 @@
 				LastUpgradeCheck = 1430;
 				TargetAttributes = {
 					7F1EF0A97EB3E114BF9E9021 = {
-						ProvisioningStyle = Automatic;
+					ProvisioningStyle = Automatic;
+					SystemCapabilities = {
+						com.apple.SignInWithApple = {
+							enabled = 1;
+						};
+					};
 					};
 				};
 			};
@@ -578,6 +586,7 @@
 				68CB8542A0F0A9838A797A55 /* ScrollCollapseScript.swift in Sources */,
 				18BBC4965684B670CFD742A6 /* ScrubThumbnailService.swift in Sources */,
 				E7E18FE5C86B6A6C71CAEFEE /* SettingsView.swift in Sources */,
+				A32BA9DF589B40F1A95B6501 /* FavoriteSyncAccountView.swift in Sources */,
 				1E46D9849A10172208834B5F /* SettingsViewModel.swift in Sources */,
 				08AA6D8F7489405C2BB001AF /* SnifferScript.swift in Sources */,
 				9A065E1F8C22C891B8721554 /* StaleDownloadService.swift in Sources */,
@@ -651,6 +660,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = SmartDownloader.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = YY4M4NX34G;
@@ -671,6 +681,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = SmartDownloader.entitlements;
 				CODE_SIGN_IDENTITY = "Apple Development";
 				CODE_SIGN_STYLE = Automatic;
 				DEVELOPMENT_TEAM = YY4M4NX34G;

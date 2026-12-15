@@ -18,6 +18,7 @@ struct SmartDownloaderApp: App {
     /// 重算只扫新增/变更的集，剧身份也只查一次。
     @StateObject private var downloadsVM: DownloadsViewModel
     @StateObject private var progressVM = PlaybackProgressViewModel()
+    @StateObject private var favoriteSync = FavoriteSyncAccountViewModel(prepareLocalStore: DramaDatabase.ensureLegacyMigration)
     /// 启动落在哪个 tab 由设置页配置（`AppLaunchPreferences`），Service 内部默认「下载」；
     /// 浏览页必须保持 tag 最小（.browser = 0），它是保活容器的底层
     /// 外观（跟随系统 / 浅色 / 深色）：只在这里下发一次，页面不各自设 preferredColorScheme
@@ -154,6 +155,7 @@ struct SmartDownloaderApp: App {
             // 剧集页例外：它为了「海报压顶栏时的白字状态栏」仍在自己页面里强制
             // preferredColorScheme，并把内容环境的 colorScheme 钉回 App 的取值。
             .preferredColorScheme(appearance.mode.colorScheme)
+            .environmentObject(favoriteSync)
             .onChange(of: selectedTab) { old, new in
                 print("PERF_DBG tabSwitch \(old)->\(new) t=\(Self.uptimeMs())")
                 // 「我的」页离开时它会被 ZStack 销毁（if selectedTab == .settings），
@@ -171,11 +173,13 @@ struct SmartDownloaderApp: App {
             .onChange(of: scenePhase) { _, phase in
                 // 每次回前台都补查一次（与冷启动同一入口，在飞标志吸收冷启动双触发）
                 if phase == .active {
+                    favoriteSync.sync(.foreground)
                     print("PLAYER_DBG [Update] trigger foreground")
                     DramaUpdateChecker.shared.checkIfNeeded(reason: "foreground")
                 }
             }
             .onAppear {
+                favoriteSync.sync(.launch)
                 Self.runDeviceAutoTest(manager: manager)
                 Self.startStallProbeIfNeeded()
                 // 收藏更新检查（后台串行，不阻塞首屏；每次进 App 都查，样张模式跳过）

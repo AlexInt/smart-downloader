@@ -158,7 +158,7 @@ final class ProfileViewModel: ObservableObject {
         let items: [Item] = favs.compactMap { fav in
             let id = "\(fav.site)#\(fav.dramaID)"
             guard let entry = entries[id], let name = entry.name else { return nil }
-            let total = entry.episodes.map(\.sort).max() ?? 0
+            let total = entry.episodes.map(\.sort).max() ?? entry.episodeCount ?? 0
             finished[id] = Self.lastEpisodeFinished(entry)
             return Item(id: id,
                         target: DramaTarget(site: fav.site, dramaID: fav.dramaID),

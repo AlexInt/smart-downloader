@@ -88,6 +88,9 @@ struct DramaDetailView: View {
             } message: { episode in
                 Text("会同时删除本集已下载到本地的文件，删除后需要重新下载。")
             }
+            .onReceive(NotificationCenter.default.publisher(for: SDDramaFavorites.didApplySync)) { _ in
+                viewModel.reloadSyncedFavorite()
+            }
             .onAppear {
                 viewModel.load()
                 #if DEBUG

@@ -26,6 +26,7 @@ struct SmartDownloaderMacApp: App {
     @State private var sidebarCollapsed = false
     /// 数据版本号：剧集页里收藏/删除后关闭时 +1，让常驻的「我的」页重读（收藏分类要当场可见）
     @State private var dataRevision = 0
+    @StateObject private var favoriteSync = FavoriteSyncAccountViewModel()
 
     var body: some Scene {
         WindowGroup("观影") {
@@ -78,6 +79,7 @@ struct SmartDownloaderMacApp: App {
             // 切侧边栏 = 离开剧集页
             // 回到前台：磁盘可能刚插上/拔掉，清掉 2 秒缓存重新探
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                favoriteSync.sync(.foreground)
                 SDDownloadEngine.invalidateDownloadsDirCache()
                 let status = SDDownloadEngine.downloadsDirStatus()
                 print("MAC_DBG [DownloadDir] 回到前台 重新探测 fallback=\(status.isFallback) effective=\(status.effective.path)")
@@ -95,10 +97,12 @@ struct SmartDownloaderMacApp: App {
                 print("MAC_DBG [DownloadDir] 启动 configured=\(status.configured?.path ?? "默认") "
                       + "effective=\(status.effective.path) fallback=\(status.isFallback) reason=\(status.reason ?? "-")")
                 SDDramaDatabase.ensureMigrated(dbURL: SDDramaDatabase.dbURL())
+                favoriteSync.sync(.launch)
                 DownloadPreferences.cleanOnLaunch()
                 MacAppearanceStore().apply()   // init 里 NSApp 可能还没建好，首帧再兜一次
                 applyDebugLaunchArguments()
             }
+            .environmentObject(favoriteSync)
         }
         .defaultSize(width: 1180, height: 760)
     }

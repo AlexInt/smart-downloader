@@ -70,8 +70,8 @@ enum DramaUpdateStore {
         FROM drama_favorites f
         LEFT JOIN drama_update_state s ON s.site = f.site AND s.drama_id = f.drama_id
         LEFT JOIN drama_cache c ON c.site = f.site AND c.drama_id = f.drama_id
-        WHERE c.update_status IS NULL OR c.update_status = ''
-           OR (c.update_status NOT LIKE '%完结%' AND c.update_status NOT LIKE '%全%')
+        WHERE f.deleted_at IS NULL AND (c.update_status IS NULL OR c.update_status = ''
+           OR (c.update_status NOT LIKE '%完结%' AND c.update_status NOT LIKE '%全%'))
         ORDER BY (s.checked_at IS NULL) DESC, s.checked_at ASC;
         """
         var stmt: OpaquePointer?

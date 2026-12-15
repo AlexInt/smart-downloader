@@ -98,12 +98,15 @@ final class DramaDetailViewModel: ObservableObject {
     @discardableResult
     func toggleFavorite() -> Bool {
         let next = !isFavorite
-        SDDramaFavorites.setFavorite(next, site: target.site, dramaID: target.dramaID)
-        isFavorite = next
-        // 回读一次判据：写盘失败时 UI 不能自己说「已收藏」
-        let stored = SDDramaFavorites.isFavorite(site: target.site, dramaID: target.dramaID)
-        print("MAC_DBG [Drama] favorite=\(next) stored=\(stored) drama=\(target.dramaID)")
-        return next
+        let saved = SDDramaFavorites.setFavorite(next, site: target.site, dramaID: target.dramaID)
+        if saved { isFavorite = next }
+        print("MAC_DBG [Drama] favorite=\(next) saved=\(saved) drama=\(target.dramaID)")
+        return isFavorite
+    }
+
+    func reloadSyncedFavorite() {
+        let current = SDDramaFavorites.isFavorite(site: target.site, dramaID: target.dramaID)
+        if current != isFavorite { isFavorite = current }
     }
 
     // MARK: - 封面
@@ -200,14 +203,11 @@ final class DramaDetailViewModel: ObservableObject {
         errorMessage = nil
         // 封面与收藏不依赖接口，进页就并行拉（封面走收割，可能几秒后才有图）
         loadCover()
+        reloadSyncedFavorite()
         // 猜你喜欢：先给库里的快照（秒开），再后台收割网页版推荐区刷新
         loadRelated()
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
-            let favorite = SDDramaFavorites.isFavorite(site: self.target.site, dramaID: self.target.dramaID)
-            DispatchQueue.main.async {
-                self.isFavorite = favorite
-            }
             let cached = SDDramaCache.load(site: self.target.site, dramaID: self.target.dramaID)
             self.publish(cached, generation: generation)
             self.reconcileWithDisk(cached, generation: generation)

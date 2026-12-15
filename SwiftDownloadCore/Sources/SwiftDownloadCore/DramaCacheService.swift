@@ -58,6 +58,32 @@ public enum SDDramaCache {
         return entry
     }
 
+    /// 异端收藏只有最小快照。详情、封面、集列表和追更状态继续由本端生成。
+    @discardableResult
+    public static func upsertStub(site: String, dramaID: String, name: String, episodeCount: Int?,
+                                  dbURL: URL? = nil) -> Bool {
+        guard !refusesFixture(site: site, dbURL: dbURL, what: "favorite stub"),
+              let db = openDB(dbURL) else { return false }
+        defer { sqlite3_close(db) }
+        return upsertStub(site: site, dramaID: dramaID, name: name, episodeCount: episodeCount, db: db)
+    }
+
+    static func upsertStub(site: String, dramaID: String, name: String, episodeCount: Int?,
+                           db: OpaquePointer?) -> Bool {
+        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return true }
+        return SDDramaDatabase.execWrite(db, """
+            INSERT INTO drama_cache (site, drama_id, name, episode_count) VALUES (?, ?, ?, ?)
+            ON CONFLICT(site, drama_id) DO UPDATE SET
+                name = excluded.name, episode_count = COALESCE(drama_cache.episode_count, excluded.episode_count)
+            WHERE drama_cache.name IS NULL OR TRIM(drama_cache.name) = '';
+            """, what: "favorite stub") { stmt in
+            SDBind.text(stmt, 1, site)
+            SDBind.text(stmt, 2, dramaID)
+            SDBind.text(stmt, 3, name)
+            SDBind.int(stmt, 4, episodeCount)
+        }
+    }
+
     /// 一次连接读多部剧（我的/追更列表装配，避免逐条开关连接）。
     public static func rows(for keys: [(site: String, dramaID: String)], dbURL: URL? = nil)
         -> [String: SDCachedDrama] {
