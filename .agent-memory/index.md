@@ -8,6 +8,7 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-12-15 | [favorites-backend-impl](sessions/2026-12-15-favorites-backend-impl.md) | 收藏同步后端落地（backend/） | done |
 | 2026-12-15 | [favorites-sync-plan](sessions/2026-12-15-favorites-sync-plan.md) | 收藏同步方案（Vercel + Supabase） | done |
 | 2026-12-12 | [engine-shared](sessions/2026-12-12-engine-shared.md) | iOS 下载管线接入共享引擎 | done |
 | 2026-12-12 | [harvester-shared](sessions/2026-12-12-harvester-shared.md) | 封面收割脚本与推荐绑定进共享包 | done |
