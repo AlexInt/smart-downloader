@@ -3,7 +3,7 @@ import Foundation
 /// 每个 App 持有一个实例。认证、网络结果与 SQLite 同步写入在同一串行队列上排序。
 public final class SDFavoriteSyncService {
     public struct State: Equatable {
-        public enum Phase { case starting, signedOut, signingIn, idle, syncing }
+        public enum Phase { case starting, signedOut, authenticating, idle, syncing }
 
         public let phase: Phase
         public let message: String?
@@ -16,6 +16,7 @@ public final class SDFavoriteSyncService {
     }
 
     public enum Trigger: String { case launch, foreground, manual }
+    public enum AccountAction: String { case signIn = "signin", signUp = "signup" }
 
     private let dbURL: URL
     private let http: SDFavoriteHTTP
@@ -80,13 +81,17 @@ public final class SDFavoriteSyncService {
         }
     }
 
-    public func signIn(identityToken: String) {
+    public func authenticate(_ action: AccountAction, email: String, password: String) {
+        let credentials = SDFavoriteHTTP.Credentials(email: email, password: password)
         queue.async {
             self.restoreSessionIfNeeded()
             self.invalidateRequests()
-            self.publish(.signingIn)
-            print("FAVORITE_SYNC Apple exchange start")
-            self.post("api/auth/apple", SDFavoriteHTTP.AppleLogin(identityToken: identityToken)) {
+            guard let credentials else {
+                self.publishAccountState("请输入有效的邮箱地址和长度为 6 至 72 的密码")
+                return
+            }
+            self.publish(.authenticating, "正在\(action.title)…")
+            self.post("api/auth/\(action.rawValue)", credentials) {
                 (result: Result<SDFavoriteSession, SDFavoriteHTTP.Failure>) in
                 switch result {
                 case .success(let session) where session.isValid:
@@ -102,9 +107,9 @@ public final class SDFavoriteSyncService {
                     }
                     self.beginSync(session)
                 case .success:
-                    self.publishAccountState("登录服务返回了无效响应")
+                    self.publishAccountState("\(action.title)收到无效响应，请重试")
                 case .failure(let failure):
-                    self.publishAccountState(failure.userMessage(action: "Apple 登录"))
+                    self.publishAccountState(failure.accountMessage(for: action))
                 }
             }
         }
@@ -152,7 +157,7 @@ public final class SDFavoriteSyncService {
     }
 
     private func enqueueSync(reason: String) {
-        guard let session, state.phase != .signingIn else {
+        guard let session, state.phase != .authenticating else {
             print("FAVORITE_SYNC trigger=\(reason) skipped phase=\(state.phase)")
             return
         }
@@ -204,10 +209,10 @@ public final class SDFavoriteSyncService {
                 let remainder = changes.dropFirst(batch.count)
                 if remainder.isEmpty { self.finish("收藏已同步") }
                 else { self.send(remainder, session: session, canRetryUnauthorized: canRetryUnauthorized) }
-            case .failure(.http(401)) where canRetryUnauthorized:
+            case .failure(.http(401, _)) where canRetryUnauthorized:
                 print("FAVORITE_SYNC sync unauthorized → refresh and retry")
                 self.refresh(session) { self.send(changes, session: $0, canRetryUnauthorized: false) }
-            case .failure(.http(401)):
+            case .failure(.http(401, _)):
                 self.expireSession()
             case .failure(let failure):
                 self.finish(failure.userMessage(action: "收藏同步"))
@@ -227,7 +232,7 @@ public final class SDFavoriteSyncService {
                     return
                 }
                 resume(refreshed)
-            case .success, .failure(.http(401)):
+            case .success, .failure(.http(401, _)):
                 self.expireSession()
             case .failure(let failure):
                 self.finish(failure.userMessage(action: "登录续期"))
@@ -305,11 +310,34 @@ public final class SDFavoriteSyncService {
     }
 }
 
+private extension SDFavoriteSyncService.AccountAction {
+    var title: String { self == .signIn ? "登录" : "注册" }
+}
+
 private extension SDFavoriteHTTP.Failure {
+    func accountMessage(for action: SDFavoriteSyncService.AccountAction) -> String {
+        guard case .http(let status, let response) = self else { return userMessage(action: action.title) }
+        if let detail = response?.detail, !detail.isEmpty { return detail }
+        switch (status, response?.error) {
+        case (403, "email_confirmation_required"):
+            return "请先确认邮箱，再回来登录"
+        case (409, "email_taken"):
+            return "此邮箱已注册，请直接登录"
+        case (401, "sign_in_failed"):
+            return "邮箱或密码不正确"
+        case (400, "bad_request"):
+            return "请输入有效的邮箱地址和长度为 6 至 72 的密码"
+        case (400, "signup_failed"):
+            return "注册失败，请检查邮箱和密码后重试"
+        default:
+            return userMessage(action: action.title)
+        }
+    }
+
     func userMessage(action: String) -> String {
         switch self {
         case .network: return "\(action)失败，请检查网络后重试"
-        case .http(let status): return "\(action)失败（HTTP \(status)），请重试"
+        case .http(let status, _): return "\(action)失败（HTTP \(status)），请重试"
         case .invalidResponse: return "\(action)收到无效响应，请重试"
         }
     }

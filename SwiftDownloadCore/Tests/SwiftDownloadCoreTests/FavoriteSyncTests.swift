@@ -49,6 +49,77 @@ final class FavoriteSyncTests: XCTestCase {
         XCTAssertEqual(SDDramaCache.load(site: site, dramaID: "2", dbURL: rig.url)?.episodeCount, 30)
     }
 
+    func testSignupStartsSyncAndStoresSession() throws {
+        let rig = makeRig()
+        let account = session()
+        try authRequest(rig, action: .signUp, path: "/api/auth/signup").respond(sessionJSON(account))
+        let push = try rig.transport.next()
+        assertRequest(push.request, path: "/api/favorites/sync", bearer: account.accessToken)
+        try push.respond(["items": []])
+        try rig.waitForState { $0.isSignedIn && $0.message == "收藏已同步" }
+        XCTAssertTrue(rig.store.value?.refreshToken == account.refreshToken)
+    }
+
+    func testAuthenticationErrorsKeepFormAvailableWithoutStartingSync() throws {
+        let rig = makeRig()
+        let cases: [(SDFavoriteSyncService.AccountAction, String, Int, String, String)] = [
+            (.signUp, "/api/auth/signup", 403, "email_confirmation_required", "请先确认邮箱，再回来登录"),
+            (.signIn, "/api/auth/signin", 403, "email_confirmation_required", "请先确认邮箱，再回来登录"),
+            (.signUp, "/api/auth/signup", 409, "email_taken", "此邮箱已注册，请直接登录"),
+            (.signIn, "/api/auth/signin", 401, "sign_in_failed", "邮箱或密码不正确"),
+            (.signIn, "/api/auth/signin", 400, "bad_request", "请输入有效的邮箱地址和长度为 6 至 72 的密码"),
+            (.signUp, "/api/auth/signup", 400, "signup_failed", "注册失败，请检查邮箱和密码后重试"),
+            (.signIn, "/api/auth/signin", 503, "upstream_error", "登录失败（HTTP 503），请重试")
+        ]
+        for (action, path, status, code, message) in cases {
+            let request = try authRequest(rig, action: action, path: path)
+            try request.respond(["error": code], status: status)
+            try rig.waitForState { $0.phase == .signedOut && $0.message == message }
+            XCTAssertTrue(rig.store.value == nil)
+        }
+        XCTAssertTrue(rig.transport.waitUntilRequest(timeout: 0.1) == nil)
+    }
+
+    func testAuthenticationDisplaysBackendDetail() throws {
+        let rig = makeRig()
+        let detail = "请先确认邮箱地址"
+        let request = try authRequest(rig, action: .signUp, path: "/api/auth/signup")
+        try request.respond(["error": "email_confirmation_required", "detail": detail], status: 403)
+        try rig.waitForState { $0.phase == .signedOut && $0.message == detail }
+        XCTAssertTrue(rig.store.value == nil)
+    }
+
+    func testCredentialValidationMatchesBackendUTF16Limits() throws {
+        let rig = makeRig()
+        let glyph = "🙂"
+        let shortest = String(repeating: glyph, count: 3)
+        let longest = String(repeating: glyph, count: 36)
+        let email = String(repeating: glyph, count: 159) + "@b"
+        XCTAssertTrue(SDFavoriteHTTP.Credentials(email: "\u{FEFF}\(email)\n", password: shortest)?.email == email)
+        XCTAssertTrue(SDFavoriteHTTP.Credentials(email: email, password: longest)?.password == longest)
+
+        for (invalidEmail, invalidPassword) in [(email + "b", shortest), ("a@@b", shortest),
+                                                ("@b", shortest), ("a@", shortest),
+                                                (email, String(shortest.dropLast())), (email, longest + " ")] {
+            rig.service.authenticate(.signUp, email: invalidEmail, password: invalidPassword)
+            try rig.waitForState { $0.phase == .signedOut && $0.message == "请输入有效的邮箱地址和长度为 6 至 72 的密码" }
+        }
+        XCTAssertTrue(rig.transport.waitUntilRequest(timeout: 0.1) == nil)
+    }
+
+    func testSignOutCancelsAuthenticationAndDiscardsLateSession() throws {
+        let rig = makeRig()
+        let pending = try authRequest(rig, action: .signIn, path: "/api/auth/signin")
+        try rig.waitForState { $0.phase == .authenticating }
+        rig.service.signOut()
+        try rig.waitForState { $0.phase == .signedOut }
+        XCTAssertTrue(pending.cancelled)
+        try pending.respond(sessionJSON(session()))
+        // The next request observes the queue after the late response was processed.
+        _ = try authRequest(rig, action: .signIn, path: "/api/auth/signin")
+        XCTAssertTrue(rig.store.value == nil)
+    }
+
     func testInFlightEditsSurviveAndMultipleTriggersBecomeOneRequest() throws {
         let rig = makeRig(saved: session(), debounceDelay: 1)
         SDDramaFavorites.setFavorite(true, site: site, dramaID: "1", dbURL: rig.url)
@@ -132,8 +203,7 @@ final class FavoriteSyncTests: XCTestCase {
         XCTAssertTrue(last.cancelled)
         try last.respond(["items": [remote("late")]])
         // The next wire event proves the previous, already queued callback has been processed.
-        rig.service.signIn(identityToken: UUID().uuidString)
-        _ = try rig.transport.next()
+        _ = try authRequest(rig, action: .signIn, path: "/api/auth/signin")
         XCTAssertEqual(SDDramaFavorites.favorites(dbURL: rig.url).map(\.dramaID), ["current"])
         XCTAssertNil(rig.store.value)
     }
@@ -180,14 +250,20 @@ final class FavoriteSyncTests: XCTestCase {
     }
 
     private func login(_ rig: Rig, account: SDFavoriteSession) throws {
-        let fixtureIdentity = UUID().uuidString
-        rig.service.signIn(identityToken: fixtureIdentity)
+        try authRequest(rig, action: .signIn, path: "/api/auth/signin").respond(sessionJSON(account))
+    }
+
+    private func authRequest(_ rig: Rig, action: SDFavoriteSyncService.AccountAction, path: String) throws -> Pending {
+        let email = "  account@fixture.test  "
+        let password = " \(UUID().uuidString) "
+        rig.service.authenticate(action, email: email, password: password)
         let request = try rig.transport.next()
-        assertRequest(request.request, path: "/api/auth/apple")
+        assertRequest(request.request, path: path)
         let body = try request.body()
-        XCTAssertEqual(Set(body.keys), ["identityToken"])
-        XCTAssertTrue(body["identityToken"] as? String == fixtureIdentity)
-        try request.respond(sessionJSON(account))
+        XCTAssertEqual(Set(body.keys), ["email", "password"])
+        XCTAssertEqual(body["email"] as? String, "account@fixture.test")
+        XCTAssertTrue(body["password"] as? String == password)
+        return request
     }
 
     private func respondRefresh(_ request: Pending, previous: SDFavoriteSession, next: SDFavoriteSession) throws {

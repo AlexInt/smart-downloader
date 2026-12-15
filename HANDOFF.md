@@ -31,7 +31,7 @@ C2（站点接口）、C3（原生剧集详情页）已完成；真实站点端�
 
 ## 3. 已验证 / 未测
 
-**2026-12-15 收藏共享**：iOS 与 macOS 已接入共享 SQLite v5、Apple 登录和收藏同步。共享核心 63 个 XCTest（原有 51 个及新增 12 个）在 SwiftPM、iOS 模拟器和 macOS 均通过。两端 App 通过本地构建，正常入口的启动与「账号与同步」以未登录状态冒烟通过。线上三个接口的匿名错误响应符合契约。同 Apple ID 的真实双端验收见 §4。
+**2026-12-15 收藏共享**：iOS 与 macOS 复用邮箱密码注册、登录、Keychain 会话和 SQLite v5 收藏同步。共享核心 68 个 XCTest 在 SwiftPM、iOS 模拟器和 macOS 均通过。两端 App 构建通过，正常启动并打开未登录的「账号与同步」。同一授权测试账号从两套隔离的共享客户端连生产，验证了登录、收藏及剧名与集数、取消、重连收敛、退出重登和会话续期。断网及本地到期由测试注入，测试收藏已同步为墓碑。真机界面验收见 §4。
 
 **2026-12-12 共享包迁移（iOS 接入 `SwiftDownloadCore`，与 Mac 共用一份逻辑）**：iOS 工程已依赖本地包
 `../SwiftDownloadCore`（与 `PlayerCore` 同一套写法）。五块下沉：
@@ -239,7 +239,7 @@ iOS 模拟器 BUILD SUCCEEDED；VM 改读包内单一事实源。
 
 ## 4. 仍待确认的问题（真正开着的）
 
-- 收藏共享真实双端验收待 owner 操作。iOS 开发 profile 缺 Sign in with Apple entitlement，macOS 没有匹配的 Mac App Development profile，本机已知 iPhone 均不可用。确认两 App ID 的 Apple 能力和分组并更新签名后，执行 [后端方案 §8 第 5 步](backend/README.md#8-实施顺序与验收)，由云端负责人核对 Vercel 和 Supabase。
+- 收藏共享待 owner 用自动签名在 Xcode 中为两端选择自己的 Team，验证 Personal Team 装机和实际界面交互。生产注册已可直接获得会话。用获授权的新邮箱在一端注册、另一端同账号登录，再按 [后端方案 §8 第 5 步](backend/README.md#8-实施顺序与验收) 验证收藏卡与封面、取消、真实断网重连、退出及到期续期。云端负责人可核对 Vercel 和 Supabase。
 
 0. ~~Xcode GUI 构建报 `Missing package product 'PlayerCore' / 'SwiftDownloadCore'`~~（2026-12-12 用户实报；
    **iOS 与 Mac 两个工程都已在同日解决：退出 Xcode → 删该工程的 DerivedData → 重开，GUI 可构建并运行**）。
@@ -295,7 +295,7 @@ iOS 模拟器 BUILD SUCCEEDED；VM 改读包内单一事实源。
 
 ## 7. 下一步
 
-- 由 owner 在两台设备上完成收藏共享的签名和真实 Apple 登录验收（见 §4）。
+- 由 owner 在 iPhone 与 Mac 完成签名、邮箱注册登录和收藏共享真机验收（见 §4）。
 
 **主线：两平台共用一份逻辑（2026-12-12 起）**
 
