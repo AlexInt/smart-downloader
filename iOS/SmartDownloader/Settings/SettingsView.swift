@@ -15,6 +15,7 @@ import SwiftUI
 /// 与剧集页同一套 `edgeBackGesture`）。
 struct SettingsView: View {
     @Environment(\.dismiss) private var dismiss
+    @EnvironmentObject private var favoriteSync: FavoriteSyncAccountViewModel
     @StateObject private var viewModel = SettingsViewModel()
     /// 外观（跟随系统 / 浅色 / 深色）：写入即全局生效
     @ObservedObject private var appearance = AppearanceStore.shared
@@ -70,13 +71,8 @@ struct SettingsView: View {
     private var page: some View {
         ScrollView {
             VStack(spacing: 0) {
-                SettingsGroup("账号与同步", topPadding: 8) {
-                    FavoriteSyncAccountView()
-                        .font(DWFont.cn(13))
-                        .foregroundStyle(DWColor.paperInk)
-                        .padding(.vertical, 4)
-                } footnote: {
-                    EmptyView()
+                if favoriteSync.state.isSignedIn {
+                    accountGroup
                 }
                 launchGroup
                 appearanceGroup
@@ -188,6 +184,21 @@ struct SettingsView: View {
     }
 
     // MARK: - 分组 · 显示（外观）
+
+    private var accountGroup: some View {
+        SettingsGroup("账号", topPadding: 8) {
+            PaperRow(action: { favoriteSync.signOut() }) {
+                HStack(spacing: 0) {
+                    Text("退出登录")
+                        .font(DWFont.cn(14))
+                        .foregroundStyle(DWColor.paperCinnabar)
+                    Spacer(minLength: 8)
+                }
+            }
+        } footnote: {
+            SettingsFootnote("退出后，本机收藏仍会保留。")
+        }
+    }
 
     private var appearanceGroup: some View {
         SettingsGroup("显示", topPadding: 8) {

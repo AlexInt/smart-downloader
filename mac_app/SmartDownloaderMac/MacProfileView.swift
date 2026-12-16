@@ -151,7 +151,9 @@ struct MacProfileView: View {
     @ViewBuilder
     private var content: some View {
         let items = filteredItems
-        if loading && items.isEmpty {
+        if category == .favorites {
+            favoritesContent(items)
+        } else if loading && items.isEmpty {
             VStack {
                 Spacer()
                 ProgressView()
@@ -172,14 +174,47 @@ struct MacProfileView: View {
             .frame(maxWidth: .infinity)
         } else {
             ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 16) {
-                    ForEach(items) { item in
-                        card(item)
-                    }
-                }
+                posterGrid(items)
                 .padding(22)
             }
         }
+    }
+
+    private func favoritesContent(_ items: [Item]) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                FavoriteSyncAccountView()
+                if loading && items.isEmpty {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 40)
+                } else if items.isEmpty {
+                    VStack(spacing: 8) {
+                        Text(emptyTitle)
+                            .font(PaperFont.cn(13))
+                            .foregroundStyle(PaperColor.paperFaint)
+                        Text(emptyHint)
+                            .font(PaperFont.cn(11))
+                            .foregroundStyle(PaperColor.paperFaint)
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 40)
+                } else {
+                    posterGrid(items)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(22)
+        }
+    }
+
+    private func posterGrid(_ items: [Item]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 16) {
+            ForEach(items) { item in
+                card(item)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func card(_ item: Item) -> some View {

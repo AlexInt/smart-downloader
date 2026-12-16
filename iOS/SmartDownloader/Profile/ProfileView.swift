@@ -105,6 +105,9 @@ struct ProfileView: View {
     private func categoryPage(_ category: ProfileViewModel.Category) -> some View {
         ScrollView {
             VStack(spacing: 10) {
+                if category == .favorites {
+                    FavoriteSyncAccountView()
+                }
                 coverWall(category)
             }
             .padding(.top, 10)
@@ -337,7 +340,7 @@ struct ProfileView: View {
                 .foregroundStyle(DWColor.paperInkSub.opacity(0.7))
         }
         .frame(maxWidth: .infinity)
-        .padding(.top, 80)
+        .padding(.top, category == .favorites ? 36 : 80)
     }
 }
 

@@ -1,7 +1,7 @@
 import SwiftDownloadCore
 import SwiftUI
 
-/// iOS 和 macOS 各在 App 根持有一个模型，设置页只绑定状态和转发意图。
+/// iOS 和 macOS 各在 App 根持有一个模型，「我的 → 收藏」只绑定状态和转发意图。
 final class FavoriteSyncAccountViewModel: ObservableObject {
     @Published private(set) var state = SDFavoriteSyncService.State()
 
@@ -33,53 +33,133 @@ final class FavoriteSyncAccountViewModel: ObservableObject {
     }
 }
 
+#if os(macOS)
+private typealias FavoriteSyncColor = PaperColor
+private typealias FavoriteSyncFont = PaperFont
+#else
+private typealias FavoriteSyncColor = DWColor
+private typealias FavoriteSyncFont = DWFont
+#endif
+
 struct FavoriteSyncAccountView: View {
     @EnvironmentObject private var model: FavoriteSyncAccountViewModel
     @State private var email = ""
     @State private var password = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(model.statusText)
-            if model.state.isSignedIn {
-                HStack(spacing: 16) {
-                    Button("立即同步") { model.sync(.manual) }
-                        .disabled(model.state.phase == .syncing)
-                    Button("退出登录") { model.signOut() }
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("收藏云同步")
+                        .font(FavoriteSyncFont.serif(15, .semibold))
+                        .foregroundStyle(FavoriteSyncColor.paperInk)
+                    Text(model.statusText)
+                        .font(FavoriteSyncFont.cn(12))
+                        .foregroundStyle(FavoriteSyncColor.paperInkSub)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .buttonStyle(.borderless)
-            } else if model.state.phase == .signedOut || model.state.phase == .authenticating {
+                if model.state.isSignedIn {
+                    actionButton("立即同步", prominent: true) { model.sync(.manual) }
+                        .disabled(model.state.phase == .syncing)
+                        .opacity(model.state.phase == .syncing ? 0.45 : 1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+            }
+            if !model.state.isSignedIn,
+               (model.state.phase == .signedOut || model.state.phase == .authenticating) {
                 credentialsForm
             }
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .onAppear { print("FAVORITE_SYNC account settings appeared") }
+        .padding(16)
+        .frame(maxWidth: 480, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(FavoriteSyncColor.paperCanvas)
+        )
+        .overlay {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .strokeBorder(FavoriteSyncColor.paperRule, lineWidth: 0.5)
+        }
+        .onAppear { print("FAVORITE_SYNC account favorites appeared") }
         .onDisappear { password = "" }
     }
 
     private var credentialsForm: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            TextField("邮箱", text: $email)
+        VStack(alignment: .leading, spacing: 10) {
+            TextField("", text: $email,
+                      prompt: Text("邮箱").foregroundColor(FavoriteSyncColor.paperFaint))
                 .autocorrectionDisabled()
                 #if os(iOS)
                 .textInputAutocapitalization(.never)
                 .keyboardType(.emailAddress)
                 #endif
-            SecureField("密码", text: $password)
-            HStack(spacing: 16) {
-                Button("登录") { submit(.signIn) }
-                Button("注册") { submit(.signUp) }
+                .modifier(FavoriteSyncFieldStyle())
+            SecureField("", text: $password,
+                        prompt: Text("密码").foregroundColor(FavoriteSyncColor.paperFaint))
+                .modifier(FavoriteSyncFieldStyle())
+            HStack(spacing: 10) {
+                actionButton("登录", prominent: true) { submit(.signIn) }
+                actionButton("注册") { submit(.signUp) }
             }
-            .buttonStyle(.borderless)
-            .disabled(email.isEmpty || password.isEmpty)
+            .disabled(!canSubmit)
+            .opacity(canSubmit ? 1 : 0.45)
         }
-        .textFieldStyle(.roundedBorder)
         .disabled(model.state.phase == .authenticating)
+    }
+
+    private var canSubmit: Bool {
+        !email.isEmpty && !password.isEmpty && model.state.phase != .authenticating
+    }
+
+    private func actionButton(_ title: String, prominent: Bool = false,
+                              action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(FavoriteSyncFont.cn(12, .medium))
+                .foregroundStyle(prominent ? FavoriteSyncColor.paper : FavoriteSyncColor.paperInk)
+                .padding(.horizontal, 16)
+                .frame(minWidth: 64, minHeight: 36)
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(prominent ? FavoriteSyncColor.paperInk : FavoriteSyncColor.paperField)
+                )
+                .overlay {
+                    if !prominent {
+                        RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(FavoriteSyncColor.paperFieldLine.opacity(0.8), lineWidth: 1)
+                    }
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(.plain)
     }
 
     private func submit(_ action: SDFavoriteSyncService.AccountAction) {
         let submittedPassword = password
         password = ""
         model.authenticate(action, email: email, password: submittedPassword)
+    }
+}
+
+private struct FavoriteSyncFieldStyle: ViewModifier {
+    func body(content: Content) -> some View {
+        content
+            .textFieldStyle(.plain)
+            .font(FavoriteSyncFont.cn(13))
+            .foregroundStyle(FavoriteSyncColor.paperInk)
+            .tint(FavoriteSyncColor.paperCinnabar)
+            .padding(.horizontal, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: 40)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(FavoriteSyncColor.paperField)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .strokeBorder(FavoriteSyncColor.paperFieldLine.opacity(0.8), lineWidth: 1)
+            }
     }
 }

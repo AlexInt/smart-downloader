@@ -14,6 +14,7 @@ import SwiftDownloadCore
 // 纸本视觉与其它页同一套 token。
 
 struct MacSettingsView: View {
+    @EnvironmentObject private var favoriteSync: FavoriteSyncAccountViewModel
     @State private var retentionDays: Int = DownloadPreferences.retentionDays
     @State private var showsRetentionPicker = false
     /// 下载根目录（设置页点击行可改，2026-12-12 用户要求「默认下载资源地址可点击选择」）
@@ -68,12 +69,9 @@ struct MacSettingsView: View {
             Rectangle().fill(PaperColor.paperHairline).frame(height: 0.5)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    group("账号与同步") {
-                        FavoriteSyncAccountView()
-                            .font(PaperFont.cn(13))
-                            .foregroundStyle(PaperColor.paperInk)
+                    if favoriteSync.state.isSignedIn {
+                        accountGroup
                     }
-
                     group("显示") {
                         row("外观", value: appearanceModeLabel) {
                             showsAppearancePicker = true
@@ -245,6 +243,20 @@ struct MacSettingsView: View {
     }
 
     // MARK: - 分组
+
+    private var accountGroup: some View {
+        group("账号") {
+            infoRow("收藏同步账号", value: "已登录")
+            Button { favoriteSync.signOut() } label: {
+                Text("退出登录")
+                    .font(PaperFont.cn(12))
+                    .foregroundStyle(PaperColor.paperCinnabar)
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 2)
+            footnote("退出后，本机收藏仍会保留。")
+        }
+    }
 
     private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
