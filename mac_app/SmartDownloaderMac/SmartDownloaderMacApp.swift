@@ -97,6 +97,8 @@ struct SmartDownloaderMacApp: App {
                 print("MAC_DBG [DownloadDir] 启动 configured=\(status.configured?.path ?? "默认") "
                       + "effective=\(status.effective.path) fallback=\(status.isFallback) reason=\(status.reason ?? "-")")
                 SDDramaDatabase.ensureMigrated(dbURL: SDDramaDatabase.dbURL())
+                // 存量下载目录补封面：已下过视频、文件夹里还没有 cover.jpg 的补上
+                MacDownloadCovers.backfillMissingCovers()
                 favoriteSync.sync(.launch)
                 DownloadPreferences.cleanOnLaunch()
                 MacAppearanceStore().apply()   // init 里 NSApp 可能还没建好，首帧再兜一次

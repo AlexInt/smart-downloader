@@ -37,6 +37,8 @@ struct MacDownloadsView: View {
             refresh()
             refreshTasks()
             refreshDirStatus()
+            // 下载目录可能被设置页/外接盘换过：进页再补扫一次存量封面
+            MacDownloadCovers.backfillMissingCovers()
         }
         .onReceive(Timer.publish(every: 0.8, on: .main, in: .common).autoconnect()) { _ in
             refreshTasks()

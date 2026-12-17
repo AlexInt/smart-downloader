@@ -734,6 +734,7 @@ struct MacSettingsView: View {
         downloadsDirStatus = SDDownloadEngine.downloadsDirStatus()
         downloadDirNote = url == nil ? "已恢复默认位置：\(downloadsDirDisplay)" : "已改为：\(downloadsDirDisplay)"
         print("MAC_DBG [Settings] 下载目录 生效 path=\(downloadsDirPath) status=\(downloadsDirStatus.isFallback ? "回落" : "正常")")
+        MacDownloadCovers.backfillMissingCovers()
     }
 
     /// 清空缓存：封面文件 + 网页缓存，清完刷新占用并给一行提示

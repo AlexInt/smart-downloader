@@ -533,6 +533,37 @@ public enum SDDramaCache {
         return missing
     }
 
+    /// 已记录下载路径的集（site, dramaID, folder 去重；不判断路径是否存在）。
+    /// Mac 下载目录补封面用（按记录认回身份，再 stat 实际目录）。
+    public struct RecordedFolder: Sendable {
+        public let site: String
+        public let dramaID: String
+        public let folder: String
+    }
+
+    public static func recordedFolders(dbURL: URL? = nil) -> [RecordedFolder] {
+        guard let db = openDB(dbURL) else { return [] }
+        defer { sqlite3_close(db) }
+        var stmt: OpaquePointer?
+        let sql = """
+        SELECT DISTINCT site, drama_id, folder FROM drama_episodes
+        WHERE folder IS NOT NULL AND folder <> '';
+        """
+        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
+            SDDramaDatabase.fail(db, "recordedFolders prepare")
+            return []
+        }
+        defer { sqlite3_finalize(stmt) }
+        var result: [RecordedFolder] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let site = SDBind.columnText(stmt, 0),
+                  let dramaID = SDBind.columnText(stmt, 1),
+                  let folder = SDBind.columnText(stmt, 2) else { continue }
+            result.append(RecordedFolder(site: site, dramaID: dramaID, folder: folder))
+        }
+        return result
+    }
+
     public static func saveRelated(site: String, dramaID: String,
                                    items: [SDRecommendation], dbURL: URL? = nil) {
         guard !refusesFixture(site: site, dbURL: dbURL, what: "saveRelated") else { return }

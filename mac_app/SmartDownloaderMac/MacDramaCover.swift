@@ -108,6 +108,9 @@ final class MacCoverHarvester: NSObject, WKNavigationDelegate {
     private static var active: [MacCoverHarvester] = []
     /// 同一次运行内已经收割过的 key，避免来回切页重复开 webview
     private static var harvestedKeys: Set<String> = []
+    /// 正在收割的 key → 等待回调：收割完成时一并回给同时发起的调用方
+    /// （下载落盘补封面与剧集页/列表页可能同时要同一张图，后到者必须等结果而不是拿 nil）。
+    private static var inFlight: [String: [(URL?) -> Void]] = [:]
 
     /// 清缓存后要能重新收割（去重表是「本次运行已抓过」，不清就永远不再抓）
     static func forgetHarvested() {
@@ -124,17 +127,24 @@ final class MacCoverHarvester: NSObject, WKNavigationDelegate {
             completion(cached)
             return
         }
+        if inFlight[key] != nil {
+            inFlight[key]?.append(completion)
+            print("MAC_DBG [Cover] harvest wait inflight id=\(target.dramaID) waiters=\(inFlight[key]?.count ?? 0)")
+            return
+        }
         guard !harvestedKeys.contains(key) else {
             print("MAC_DBG [Cover] SKIP alreadyHarvested id=\(target.dramaID)")
             completion(nil)
             return
         }
         harvestedKeys.insert(key)
+        inFlight[key] = [completion]
         let harvester = MacCoverHarvester()
         active.append(harvester)
         harvester.begin(target: target) { url in
-            completion(url)
+            let callbacks = inFlight.removeValue(forKey: key) ?? []
             active.removeAll { $0 === harvester }
+            for callback in callbacks { callback(url) }
         }
     }
 

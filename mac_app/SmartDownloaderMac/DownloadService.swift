@@ -224,6 +224,9 @@ final class DownloadService: ObservableObject {
             let recordPath = folder.path
             SDDramaCache.markDownloaded(site: episode.site, dramaID: episode.dramaID,
                                         episodeID: episode.episodeID, folder: recordPath)
+            // 下载文件所在文件夹（季目录 + 剧目录）落一张 cover.jpg（缺图/换图都走同一入口）
+            MacDownloadCovers.install(site: episode.site, dramaID: episode.dramaID,
+                                      downloadedPath: recordPath)
             print("MAC_DBG [Drama] done ep=\(episode.sort) id=\(episode.episodeID) "
                   + "folder(暂记 HLS)=\(recordPath)（导出成功后会回写 MP4 路径）")
         }
