@@ -224,4 +224,56 @@ final class QueueTests: XCTestCase {
         XCTAssertEqual(result?.state, .failed(message: "已取消"))
         XCTAssertLessThan(Date().timeIntervalSince(start), 2)
     }
+
+    func testCancelDuringLinkResolutionNeverStartsDownload() {
+        final class VerifyFetcher: SDFetching, @unchecked Sendable {
+            var started = false
+            let lock = NSLock()
+            func fetchData(_ url: URL, byteRange: SDByteRange?, retries: Int) throws -> Data {
+                lock.lock(); started = true; lock.unlock()
+                throw SDDownloadError.invalidURL
+            }
+        }
+        let fetcher = VerifyFetcher()
+        let queue = SDDownloadQueue(fetcher: fetcher)
+        let entered = expectation(description: "obtaining link")
+        let finished = expectation(description: "cancelled")
+        let gate = DispatchSemaphore(value: 0)
+        queue.onStatus { _, snapshot in if snapshot.state.isFinished {
+            XCTAssertEqual(snapshot.state, .failed(message: "已手动取消")); finished.fulfill()
+        } }
+        let id = queue.enqueueResolving(SDDownloadTask(url: "sd-episode:test", title: "episode")) {
+            entered.fulfill()
+            _ = gate.wait(timeout: .now() + 4)
+            return SDDownloadTask(url: "https://mock.invalid/video.m3u8", title: "episode")
+        }!
+        wait(for: [entered], timeout: 2)
+        queue.cancel(id: id)
+        gate.signal()
+        wait(for: [finished], timeout: 2)
+        fetcher.lock.lock(); let started = fetcher.started; fetcher.lock.unlock()
+        XCTAssertFalse(started)
+    }
+
+    func testIndependentLinkFailuresAreReported() {
+        let queue = SDDownloadQueue(fetcher: BlockingFetcher())
+        let done = expectation(description: "separate failures")
+        done.expectedFulfillmentCount = 3
+        let lock = NSLock()
+        var failures = Set<String>()
+        queue.onStatus { id, snapshot in
+            if case .failed = snapshot.state {
+                lock.lock(); failures.insert(id); lock.unlock()
+                done.fulfill()
+            }
+        }
+        let ids = (1...3).compactMap { index in
+            queue.enqueueResolving(SDDownloadTask(url: "sd-episode:\(index)", title: "failure")) {
+                throw SDDownloadError.network("link \(index)")
+            }
+        }
+        wait(for: [done], timeout: 4)
+        lock.lock(); let recorded = failures; lock.unlock()
+        XCTAssertEqual(recorded, Set(ids))
+    }
 }

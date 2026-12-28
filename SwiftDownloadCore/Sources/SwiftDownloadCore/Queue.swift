@@ -16,6 +16,7 @@ public final class SDDownloadQueue: @unchecked Sendable {
     private struct QueuedItem {
         let id: String
         let task: SDDownloadTask
+        let resolve: (() throws -> SDDownloadTask)?
     }
 
     private let engine: SDDownloadEngine
@@ -41,12 +42,21 @@ public final class SDDownloadQueue: @unchecked Sendable {
     /// 入队一批任务（按传入顺序排队），返回各任务 id。已在飞行/排队的同 url 任务会被跳过。
     @discardableResult
     public func enqueue(_ tasks: [SDDownloadTask]) -> [String] {
+        enqueueItems(tasks.map { ($0, nil) })
+    }
+
+    /// Reserve the queue slot before requesting a short-lived episode URL. Cancellation/identity apply from creation.
+    public func enqueueResolving(_ placeholder: SDDownloadTask, resolve: @escaping () throws -> SDDownloadTask) -> String? {
+        enqueueItems([(placeholder, resolve)]).first
+    }
+
+    private func enqueueItems(_ entries: [(SDDownloadTask, (() throws -> SDDownloadTask)?)]) -> [String] {
         lock.lock()
         var ids: [String] = []
-        for task in tasks where !activeURLs.contains(task.url) {
+        for (task, resolve) in entries where !activeURLs.contains(task.url) {
             let id = UUID().uuidString
             engine.setCancelled(id, false)
-            pending.append(QueuedItem(id: id, task: task))
+            pending.append(QueuedItem(id: id, task: task, resolve: resolve))
             snapshots[id] = SDTaskSnapshot(state: .waiting)
             activeURLs.insert(task.url)
             ids.append(id)
@@ -109,11 +119,29 @@ public final class SDDownloadQueue: @unchecked Sendable {
         lock.unlock()
 
         for item in toStart {
-            engine.run(task: item.task, taskID: item.id,
-                       onStatus: { [weak self] snap in self?.handle(item.id, snap) },
-                       completion: { [weak self] in self?.finishOne(item.id) })
+            if let resolve = item.resolve {
+                DispatchQueue.global(qos: .utility).async { [weak self] in
+                    guard let self else { return }
+                    do {
+                        guard !self.engine.taskIsCancelled(item.id) else { throw SDDownloadError.cancelled }
+                        self.handle(item.id, SDTaskSnapshot(state: .parsing))
+                        let task = try resolve()
+                        guard !self.engine.taskIsCancelled(item.id) else { throw SDDownloadError.cancelled }
+                        self.run(item.id, task: task)
+                    } catch {
+                        let message = self.engine.taskIsCancelled(item.id) ? "已手动取消" : error.localizedDescription
+                        self.handle(item.id, SDTaskSnapshot(state: .failed(message: message)))
+                        self.finishOne(item.id)
+                    }
+                }
+            } else { run(item.id, task: item.task) }
             print("MAC_DBG [Queue] start id=\(item.id) title=\(item.task.title) global=\(runningTotal())/\(Self.maxConcurrentTasks)")
         }
+    }
+
+    private func run(_ id: String, task: SDDownloadTask) {
+        engine.run(task: task, taskID: id, onStatus: { [weak self] snap in self?.handle(id, snap) },
+                   completion: { [weak self] in self?.finishOne(id) })
     }
 
     private func handle(_ id: String, _ snap: SDTaskSnapshot) {

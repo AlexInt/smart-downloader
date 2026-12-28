@@ -49,10 +49,17 @@ public struct SDEpisodeIndex: Sendable {
     }
 
     /// 返回实际完整 MP4 路径，而不是只有集号；供 Finder/删除和缓存对账共同使用。
-    public static func downloadedFiles(seriesName: String, fileManager: FileManager = .default) -> [Int: URL] {
+    public static func downloadedFiles(seriesName: String, fileManager: FileManager = .default, roots: [URL]? = nil) -> [Int: URL] {
+        var results: [Int: URL] = [:]
+        for root in roots ?? SDDownloadEngine.libraryRoots(fileManager: fileManager) {
+            results.merge(downloadedFiles(seriesName: seriesName, root: root, fileManager: fileManager)) { first, _ in first }
+        }
+        return results
+    }
+
+    private static func downloadedFiles(seriesName: String, root: URL, fileManager: FileManager) -> [Int: URL] {
         let stem = SDDownloadEngine.macSeriesStem(seriesName)
         let season = SDDownloadEngine.seasonNumber(fromSeriesName: seriesName)
-        let root = SDDownloadEngine.downloadsDir()
         // 兼容之前未安全化的目录（只读，且必须仍在根目录内）。
         let legacy = SDDownloadEngine.seriesDisplayName(seriesName) ?? seriesName
         let folders = Set([stem, legacy]).map { root.appendingPathComponent($0, isDirectory: true) }
@@ -105,8 +112,11 @@ public struct SDEpisodeIndex: Sendable {
                     continue
                 }
                 grouped[sort, default: []].append(item)
-            } else if let sort = SDDownloadEngine.episodeSort(fromFolderName: item.lastPathComponent),
-                      isPlayableVideoFile(item) {
+            } else if isPlayableVideoFile(item) {
+                guard let sort = SDDownloadEngine.episodeSort(fromFolderName: item.lastPathComponent) else {
+                    unparsed.append(item)
+                    continue
+                }
                 // 平铺 MP4 终态（2026-12-11 用户两次拍板）：
                 // 「epNN.mp4」或「剧名_sNepNN.mp4」直接躺剧目录，导出成功后集目录已删
                 grouped[sort, default: []].append(item)
@@ -192,6 +202,13 @@ public enum SDLibrary {
     /// 扫描整个下载根目录，产出已下载列表。
     /// 剧目录（含 剧名/SNN/ 两层季布局）内部按 SDEpisodeIndex 去重（同集只留一份）；
     /// 顶层散装 HLS 与 mp4 单文件也收录。
+    public static func scanAll(roots: [URL]? = nil) -> [SDLibraryItem] {
+        var seen = Set<String>()
+        return (roots ?? SDDownloadEngine.libraryRoots()).flatMap { scan(root: $0) }.filter {
+            seen.insert($0.url.resolvingSymlinksInPath().standardizedFileURL.path).inserted
+        }
+    }
+
     public static func scan(root: URL? = nil) -> [SDLibraryItem] {
         let fm = FileManager.default
         let dir = root ?? SDDownloadEngine.downloadsDir()
@@ -201,6 +218,7 @@ public enum SDLibrary {
         }
         var items: [SDLibraryItem] = []
         for entry in entries.sorted(by: { $0.lastPathComponent > $1.lastPathComponent }) {
+            guard SDDownloadEngine.isInside(entry, root: dir) else { continue }
             let isDirectory = (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
             if isDirectory {
                 let playlist = entry.appendingPathComponent("playlist.m3u8")
@@ -244,6 +262,7 @@ public enum SDLibrary {
         let kept = index.bySort.values.map(\.folderURL)
             .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) + index.unparsed
         for ep in kept {
+            guard SDDownloadEngine.isInside(ep, root: dir) else { continue }
             let isDir = (try? ep.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
             if !isDir {
                 // epNN.mp4 平铺终态（2026-12-11 用户拍板）：条目就是 MP4 本身，无集目录。
@@ -315,10 +334,11 @@ public enum SDLibrary {
 
     /// 删除一条记录：HLS 删整个集目录，单文件删文件本身。返回是否删除成功。
     @discardableResult
-    public static func delete(item: SDLibraryItem) -> Bool {
+    public static func delete(item: SDLibraryItem, allowedRoots: [URL]? = nil) -> Bool {
         let target = item.kind == .hlsFolder
             ? item.url.deletingLastPathComponent()
             : item.url
+        if let allowedRoots, !allowedRoots.contains(where: { SDDownloadEngine.isInside(target, root: $0) }) { return false }
         do {
             try FileManager.default.removeItem(at: target)
             print("MAC_DBG [Library] deleted \(target.path)")
@@ -327,5 +347,13 @@ public enum SDLibrary {
             print("MAC_DBG [Library] delete FAILED \(target.path): \(error.localizedDescription)")
             return false
         }
+    }
+}
+
+/// A final episode alone never proves an entire series has been saved.
+public enum SDSeriesCompletion {
+    public static func isComplete(requiredSorts: Set<Int>, advertisedTotal: Int?, downloadedSorts: Set<Int>) -> Bool {
+        !requiredSorts.isEmpty && (advertisedTotal ?? 0) <= requiredSorts.count
+            && requiredSorts.isSubset(of: downloadedSorts)
     }
 }

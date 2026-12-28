@@ -79,6 +79,7 @@ public final class SDDownloadEngine: @unchecked Sendable {
     public func forgetTask(_ id: String) {
         cancelLock.lock(); activeCancelled.removeValue(forKey: id); activeSnapshots.removeValue(forKey: id); cancelLock.unlock()
     }
+    public func taskIsCancelled(_ id: String) -> Bool { isCancelled(id) }
     private func isCancelled(_ id: String) -> Bool {
         cancelLock.lock(); defer { cancelLock.unlock() }
         return activeCancelled[id] ?? false
@@ -290,6 +291,19 @@ public final class SDDownloadEngine: @unchecked Sendable {
     /// 调用方无需关心回落：要展示“用户选的是哪、为什么回落”请用 `downloadsDirStatus()`。
     public static func downloadsDir(fileManager: FileManager = .default) -> URL {
         downloadsDirStatus(fileManager: fileManager).effective
+    }
+
+    /// Current destination plus the app-owned default directory. When an external drive reconnects,
+    /// downloads made during fallback remain discoverable. Test roots never access the real library.
+    public static func libraryRoots(fileManager: FileManager = .default) -> [URL] {
+        let current = downloadsDir(fileManager: fileManager)
+        if ProcessInfo.processInfo.environment["SMARTDOWNLOADER_DIR"] != nil { return [current] }
+        let fallback = defaultDownloadsDir(fileManager: fileManager)
+        if current.resolvingSymlinksInPath().standardizedFileURL == fallback.resolvingSymlinksInPath().standardizedFileURL { return [current] }
+        return [current, fallback].filter { url in
+            var directory: ObjCBool = false
+            return fileManager.fileExists(atPath: url.path, isDirectory: &directory) && directory.boolValue
+        }
     }
 
     public static func seriesDirectory(for raw: String, in root: URL? = nil) -> URL {

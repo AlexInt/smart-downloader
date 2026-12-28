@@ -170,4 +170,23 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(SDEpisodeIndex.downloadedFiles(seriesName: "Demo")[1]?.resolvingSymlinksInPath().path, file.resolvingSymlinksInPath().path)
         XCTAssertEqual(SDEpisodeIndex.downloadedSorts(seriesName: "Demo"), [1])
     }
+
+    func testCompletionRequiresEveryKnownEpisode() {
+        XCTAssertFalse(SDSeriesCompletion.isComplete(requiredSorts: [1, 2, 3], advertisedTotal: 3, downloadedSorts: [3]))
+        XCTAssertFalse(SDSeriesCompletion.isComplete(requiredSorts: [1, 2], advertisedTotal: 3, downloadedSorts: [1, 2]))
+        XCTAssertTrue(SDSeriesCompletion.isComplete(requiredSorts: [1, 2, 3], advertisedTotal: 3, downloadedSorts: [1, 2, 3]))
+        XCTAssertFalse(SDSeriesCompletion.isComplete(requiredSorts: [], advertisedTotal: nil, downloadedSorts: [1]))
+    }
+
+    func testCombinedLibraryIncludesFallbackAndPrefersCurrentRoot() throws {
+        let configured = root.appendingPathComponent("external")
+        let fallback = root.appendingPathComponent("fallback")
+        let first = try makeFlatMP4("external/Show/S01/Show_s01ep01.mp4")
+        _ = try makeFlatMP4("fallback/Show/S01/Show_s01ep01.mp4")
+        let fallbackOnly = try makeFlatMP4("fallback/Show/S01/Show_s01ep02.mp4")
+        let files = SDEpisodeIndex.downloadedFiles(seriesName: "Show", roots: [configured, fallback])
+        XCTAssertEqual(files[1]?.resolvingSymlinksInPath(), first.resolvingSymlinksInPath())
+        XCTAssertEqual(files[2]?.resolvingSymlinksInPath(), fallbackOnly.resolvingSymlinksInPath())
+        XCTAssertEqual(SDLibrary.scanAll(roots: [configured, fallback]).count, 3)
+    }
 }

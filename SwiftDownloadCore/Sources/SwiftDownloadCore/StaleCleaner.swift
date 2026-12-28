@@ -87,6 +87,7 @@ public enum SDStaleCleaner {
     /// playedGuard 缺省时按 C1 行为数据判定「播过」，播放进度 > 0 即保留。
     @discardableResult
     public static func clean(candidates: [Candidate],
+                             onRemoved: ((Candidate) -> Void)? = nil,
                              playedGuard: ((Candidate) -> Bool)? = nil) -> Int {
         let defaultGuard: (Candidate) -> Bool = { candidate in
             let playlist = candidate.playbackURL
@@ -114,6 +115,7 @@ public enum SDStaleCleaner {
             do {
                 try FileManager.default.removeItem(at: candidate.folderURL)
                 removed += 1
+                onRemoved?(candidate)
                 print("MAC_DBG [cleanup] removed \(candidate.seriesName)/第\(candidate.sort)集 "
                       + "age=\(candidate.ageDays)d bytes=\(candidate.bytes)")
             } catch {
