@@ -16,7 +16,8 @@ final class LocalMediaServer {
     /// 预热池资产继续有效、尚未 failed 的 item 可自行重连（省掉整条重建链）。
     /// 全部被占用（回环端口系统共享，概率低）时回退系统分配 port 0，
     /// 此时 URL 变化，由 portSnapshot 端口校验驱动 URL 重建。
-    private let preferredPorts: [UInt16] = [18731, 18732, 18733]
+    private let preferredPorts: [UInt16]
+    init(preferredPorts: [UInt16] = [18731, 18732, 18733]) { self.preferredPorts = preferredPorts }
     /// 现役端口的跨队列快照（主线程可读）：只给「已构建 URL 是否仍指向现役服务」的校验用
     /// （预热池命中前比对端口）。写入在 stateQueue、读在主线程——短暂不一致可接受且方向安全：
     /// 不一致只会让调用方落到 MISS 重新解析 URL；反过来用旧值才会 HIT 到失效端口。
@@ -90,19 +91,21 @@ final class LocalMediaServer {
                                                                   port: NWEndpoint.Port(rawValue: desired) ?? 0)
             let listener = try NWListener(using: parameters)
             self.listener = listener
-            listener.newConnectionHandler = { [weak self] connection in
-                guard let self else { return }
-                let handler = HTTPConnectionHandler(connection: connection, root: Self.rootDirectory)
-                handler.onFinished = { [weak self, weak handler] in
-                    guard let self, let handler else { return }
-                    self.stateQueue.async {
-                        self.handlers.removeValue(forKey: ObjectIdentifier(handler))
+            listener.newConnectionHandler = { [weak self, weak listener] connection in
+                guard let self, let listener else { connection.cancel(); return }
+                self.stateQueue.async { [weak self] in
+                    guard let self, self.listener === listener, self.handlers.count < 32 else {
+                        connection.cancel()
+                        return
                     }
-                }
-                self.stateQueue.async {
+                    let handler = HTTPConnectionHandler(connection: connection, root: Self.rootDirectory)
+                    handler.onFinished = { [weak self, weak handler] in
+                        guard let self, let handler else { return }
+                        self.stateQueue.async { self.handlers.removeValue(forKey: ObjectIdentifier(handler)) }
+                    }
                     self.handlers[ObjectIdentifier(handler)] = handler
+                    handler.start()
                 }
-                handler.start()
             }
             listener.stateUpdateHandler = { [weak self, weak listener] state in
                 guard let self, let listener else { return }
@@ -203,6 +206,9 @@ final class HTTPConnectionHandler {
     /// 既符合 Network.framework 的常规做法，也天然消除这些竞态。
     private let callbackQueue = DispatchQueue(label: "LocalMediaServer.connection")
     private var buffer = Data()
+    private static let maxHeaderBytes = 32 * 1024
+    private var headerDeadline: DispatchWorkItem?
+    private var sendDeadline: DispatchWorkItem?
     private var fileHandle: FileHandle?
     /// finish 防重入：send 失败路径与 connection state .failed/.cancelled 路径都会触发，
     /// 双路进入时第二次 cancel 就是日志里「is already cancelled, ignoring cancel」的来源
@@ -224,19 +230,34 @@ final class HTTPConnectionHandler {
             }
         }
         connection.start(queue: callbackQueue)
-        receive()
+        callbackQueue.async { [weak self] in
+            guard let self else { return }
+            let deadline = DispatchWorkItem { [weak self] in self?.finish() }
+            self.headerDeadline = deadline
+            self.callbackQueue.asyncAfter(deadline: .now() + 10, execute: deadline)
+            self.receive()
+        }
     }
 
     private func receive() {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
-            guard let self else { return }
-            if let data { self.buffer.append(data) }
+            guard let self, !self.isFinished else { return }
+            if let data {
+                guard data.count <= Self.maxHeaderBytes - self.buffer.count else {
+                    self.finish()
+                    return
+                }
+                self.buffer.append(data)
+            }
             if let headerRange = self.buffer.firstRange(of: Data("\r\n\r\n".utf8)) {
+                self.headerDeadline?.cancel()
+                self.headerDeadline = nil
                 let headerData = self.buffer.subdata(in: self.buffer.startIndex..<headerRange.lowerBound)
                 guard let header = String(data: headerData, encoding: .utf8) else {
                     self.finish()
                     return
                 }
+                self.buffer.removeAll()
                 self.handleRequest(header)
             } else if error == nil && !isComplete {
                 self.receive()
@@ -263,9 +284,10 @@ final class HTTPConnectionHandler {
         }
 
         let relative = decodedPath.hasPrefix("/") ? String(decodedPath.dropFirst()) : decodedPath
-        let fileURL = root.appendingPathComponent(relative).standardizedFileURL
-        let rootPath = root.standardizedFileURL.path
+        let fileURL = root.appendingPathComponent(relative).resolvingSymlinksInPath().standardizedFileURL
+        let rootPath = root.resolvingSymlinksInPath().standardizedFileURL.path
         guard fileURL.path.hasPrefix(rootPath + "/"),
+              (try? fileURL.resourceValues(forKeys: [.isRegularFileKey]))?.isRegularFile == true,
               let handle = try? FileHandle(forReadingFrom: fileURL) else {
             respondSimple(status: "404 Not Found")
             return
@@ -305,7 +327,10 @@ final class HTTPConnectionHandler {
             headerText += "Content-Range: bytes \(start)-\(end)/\(total)\r\n"
         }
         headerText += "Connection: close\r\n\r\n"
-        connection.send(content: Data(headerText.utf8), completion: .contentProcessed { [weak self] _ in
+        armSendDeadline()
+        connection.send(content: Data(headerText.utf8), completion: .contentProcessed { [weak self] error in
+            self?.sendDeadline?.cancel()
+            if error != nil { self?.finish(); return }
             self?.sendChunk(remaining: length)
         })
     }
@@ -320,7 +345,10 @@ final class HTTPConnectionHandler {
             finish()
             return
         }
-        connection.send(content: chunk, completion: .contentProcessed { [weak self] _ in
+        armSendDeadline()
+        connection.send(content: chunk, completion: .contentProcessed { [weak self] error in
+            self?.sendDeadline?.cancel()
+            if error != nil { self?.finish(); return }
             self?.sendChunk(remaining: remaining - Int64(chunk.count))
         })
     }
@@ -328,14 +356,27 @@ final class HTTPConnectionHandler {
     private func respondSimple(status: String) {
         let body = Data("\(status)\n".utf8)
         let text = "HTTP/1.1 \(status)\r\nContent-Type: text/plain\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+        armSendDeadline()
         connection.send(content: Data(text.utf8) + body, completion: .contentProcessed { [weak self] _ in
             self?.finish()
         })
     }
 
+    private func armSendDeadline() {
+        sendDeadline?.cancel()
+        let work = DispatchWorkItem { [weak self] in self?.finish() }
+        sendDeadline = work
+        callbackQueue.asyncAfter(deadline: .now() + 15, execute: work)
+    }
+
     private func finish() {
         guard !isFinished else { return }
         isFinished = true
+        headerDeadline?.cancel()
+        headerDeadline = nil
+        sendDeadline?.cancel()
+        sendDeadline = nil
+        buffer.removeAll()
         try? fileHandle?.close()
         fileHandle = nil
         connection.cancel()
