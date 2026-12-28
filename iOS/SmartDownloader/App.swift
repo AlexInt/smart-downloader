@@ -179,6 +179,7 @@ struct SmartDownloaderApp: App {
             .onChange(of: scenePhase) { _, phase in
                 // 每次回前台都补查一次（与冷启动同一入口，在飞标志吸收冷启动双触发）
                 if phase == .active {
+                    manager.refreshLibrary() // 文件 App 可能在后台期间移动或删除视频。
                     favoriteSync.sync(.foreground)
                     print("PLAYER_DBG [Update] trigger foreground")
                     DramaUpdateChecker.shared.checkIfNeeded(reason: "foreground")

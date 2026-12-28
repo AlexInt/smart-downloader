@@ -14,6 +14,16 @@ import SwiftDownloadCore
 // 资源（散装 HLS / 普通文件 / 收编条目）走 local_actions，两张表互不覆盖。
 
 enum EpisodeActionsStore {
+    // 本次运行中已经打开播放的资源，即使位置尚未 flush，也不允许启动清理删除。
+    private static let playedLock = NSLock()
+    private static var openedThisSession = Set<MediaIdentity>()
+    static func noteOpenedForPlayback(_ identity: MediaIdentity) {
+        playedLock.lock(); openedThisSession.insert(identity); playedLock.unlock()
+    }
+    static func openedForPlayback(_ identity: MediaIdentity) -> Bool {
+        playedLock.lock(); defer { playedLock.unlock() }
+        return openedThisSession.contains(identity)
+    }
 
     /// 一集的行为数据快照：字段即表列，新增行为就加字段 + 在 DramaDatabase 的建表/补列清单加一条。
     struct Actions: Equatable {

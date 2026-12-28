@@ -177,6 +177,36 @@ struct DedupTest {
         check("刷新期间删除不会复活文件", manager.libraryRevision > revision + 1
               && !manager.tasks.contains { $0.title == "散装A" })
 
+        // 会话内完成的视频被文件 App 删除后，重扫必须摘掉记录。
+        makeEpisodeDir("外部删除样张")
+        let externallyDeleted = DownloadTask(url: "", title: "外部删除样张")
+        externallyDeleted.outputURL = root.appendingPathComponent("外部删除样张/playlist.m3u8")
+        externallyDeleted.isHLSFolder = true
+        externallyDeleted.state = .done
+        manager.register(externallyDeleted)
+        try? fm.removeItem(at: root.appendingPathComponent("外部删除样张"))
+        let beforeRefresh = manager.libraryRevision
+        manager.refreshLibrary()
+        let externalDeadline = Date().addingTimeInterval(5)
+        while manager.libraryRevision <= beforeRefresh, Date() < externalDeadline {
+            _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        check("外部删除会话内已下载文件后记录消失", !manager.containsTask(id: externallyDeleted.id))
+
+        // 已生成清理候选后刚打开播放，即使播放进度尚未落库，也应保留。
+        let recentFolder = root.appendingPathComponent("清理样张/第01集")
+        makeEpisodeDir("清理样张/第01集")
+        let oldDate = Date().addingTimeInterval(-40 * 86400)
+        try? fm.setAttributes([.creationDate: oldDate, .modificationDate: oldDate], ofItemAtPath: recentFolder.path)
+        if let candidate = StaleDownloadService.candidates(olderThanDays: 15).first(where: { $0.folderURL.lastPathComponent == "第01集" && $0.seriesName == "清理样张" }) {
+            check("未播放旧集最初符合清理条件", candidate.stillEligible(olderThanDays: 15))
+            let identity = EpisodeActionsStore.identity(seriesName: candidate.seriesName, sort: candidate.sort,
+                playlistURL: recentFolder.appendingPathComponent("playlist.m3u8"))
+            EpisodeActionsStore.noteOpenedForPlayback(identity)
+            check("候选生成后打开播放则保留", !candidate.stillEligible(olderThanDays: 15))
+            check("自动清理关闭则保留", !candidate.stillEligible(olderThanDays: 0))
+        } else { check("生成旧集清理候选", false) }
+
         if failedCount == 0 {
             print("DEDUPTEST PASS all assertions")
         } else {

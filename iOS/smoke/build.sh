@@ -35,6 +35,7 @@ SMOKE_DEPS=(
   ../SmartDownloader/Shared/PlaybackProgress.swift
   ../SmartDownloader/Downloads/Downloader.swift
   ../SmartDownloader/Downloads/StaleDownloadService.swift
+  ../SmartDownloader/Settings/DownloadRetentionPreferences.swift
   ../SmartDownloader/Downloads/DiskUsageService.swift
   ../SmartDownloader/Drama/DramaCache.swift
   ../SmartDownloader/Drama/DramaDatabase.swift

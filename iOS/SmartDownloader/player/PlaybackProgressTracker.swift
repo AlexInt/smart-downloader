@@ -33,6 +33,7 @@ final class PlaybackProgressTracker {
     /// 挂上时间回调（重复调用只装一次）
     func attach(to player: AVPlayer) {
         self.player = player
+        EpisodeActionsStore.noteOpenedForPlayback(identity)
         guard timeObserver == nil else { return }
         timeObserver = player.addPeriodicTimeObserver(
             forInterval: CMTime(seconds: 1, preferredTimescale: 600),

@@ -26,6 +26,17 @@ enum StaleDownloadService {
         let bytes: Int64
         let inode: UInt64
         let modification: Date?
+        func stillEligible(olderThanDays: Int, now: Date = Date()) -> Bool {
+            guard olderThanDays > 0,
+                  let values = try? folderURL.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey]),
+                  let date = values.creationDate ?? values.contentModificationDate,
+                  date < now.addingTimeInterval(-Double(olderThanDays) * 86_400) else { return false }
+            let identity = EpisodeActionsStore.identity(seriesName: seriesName, sort: sort,
+                playlistURL: folderURL.appendingPathComponent("playlist.m3u8"))
+            let actions = EpisodeActionsStore.actions(for: identity)
+            return !EpisodeActionsStore.openedForPlayback(identity)
+                && actions.positionSeconds <= 0 && !actions.liked && !actions.saved
+        }
         func stillMatchesFile() -> Bool {
             guard let attrs = try? FileManager.default.attributesOfItem(atPath: folderURL.path) else { return false }
             return (attrs[.systemFileNumber] as? NSNumber)?.uint64Value == inode && (attrs[.modificationDate] as? Date) == modification

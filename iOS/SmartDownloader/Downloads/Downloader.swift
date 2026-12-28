@@ -449,7 +449,8 @@ final class DownloadManager: ObservableObject {
         var ids = Set<UUID>()
         var freed: Int64 = 0
         for candidate in candidates {
-            guard candidate.stillMatchesFile() else { continue }
+            guard candidate.stillMatchesFile(),
+                  candidate.stillEligible(olderThanDays: DownloadRetentionPreferences().days) else { continue }
             let path = candidate.folderURL.resolvingSymlinksInPath().standardizedFileURL.path
             guard let task = tasks.first(where: {
                 $0.outputURL?.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path == path
@@ -567,7 +568,14 @@ final class DownloadManager: ObservableObject {
                     self.refreshLibrary()
                     return
                 }
-                let live = self.tasks.filter { !$0.isFromLibrary }
+                guard let entries else { return } // 读取失败并不代表磁盘已空。
+                let diskPaths = Set(entries.map { Self.libraryPath($0.url) })
+                let live = self.tasks.filter { task in
+                    guard !task.isFromLibrary else { return false }
+                    // 会话内完成的任务也必须以这次磁盘快照为准，不能无限保留已被文件 App 删除的条目。
+                    guard task.state == .done, let url = task.outputURL else { return true }
+                    return diskPaths.contains(Self.libraryPath(url))
+                }
                 let livePaths = Set(live.compactMap {  $0.outputURL.map(Self.libraryPath) })
                 let old = Dictionary(self.tasks.filter { $0.isFromLibrary }.compactMap { task in
                     task.outputURL.map { (Self.libraryPath($0), task) }
@@ -585,7 +593,8 @@ final class DownloadManager: ObservableObject {
                     task.createdAt = entry.date ?? Date()
                     return task
                 }
-                self.forgetSubscriptions(Set(self.tasks.filter { $0.isFromLibrary }.map(\.id)))
+                let keepIDs = Set((live + restored).map(\.id))
+                self.forgetSubscriptions(Set(self.tasks.filter { !keepIDs.contains($0.id) }.map(\.id)))
                 self.tasks = live + restored
                 self.libraryLoaded = true
                 self.libraryRevision += 1
@@ -632,12 +641,12 @@ final class DownloadManager: ObservableObject {
     }
 
     // 文件系统扫描与排序全在后台，只将轻量快照交回主线程。
-    private static func scanLibrary() -> [LibraryEntry] {
+    private static func scanLibrary() -> [LibraryEntry]? {
         let fm = FileManager.default
         let dir = DownloadEngine.downloadsDir
         var result: [LibraryEntry] = []
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        guard let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else { return [] }
+        guard let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else { return nil }
         func created(_ url: URL) -> Date? {
             let values = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
             return values?.creationDate ?? values?.contentModificationDate
