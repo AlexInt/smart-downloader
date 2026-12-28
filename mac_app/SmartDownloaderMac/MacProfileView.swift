@@ -240,7 +240,7 @@ struct MacProfileView: View {
         } label: {
             cardBody(item)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PosterHoverButtonStyle())
         .help(item.update?.hasUpdate == true ? "\(item.name) · 有新集" : item.name)
         .contextMenu {
             if let update = item.update, update.hasUpdate, let latest = update.latestSort {

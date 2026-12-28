@@ -467,7 +467,7 @@ struct MacDownloadsView: View {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 142, maximum: 220), spacing: 16)], spacing: 18) {
                             ForEach(filteredGroups) { group in
                                 libraryCard(id: "series:" + group.id, title: group.displayName,
-                                            detail: "\(group.count) 集 · " + ByteCountFormatter.string(fromByteCount: group.bytes, countStyle: .file), image: group.cover, metadata: group.metadata) {
+                                            countText: "\(group.count) 集", sizeText: ByteCountFormatter.string(fromByteCount: group.bytes, countStyle: .file), image: group.cover, metadata: group.metadata) {
                                     openGroup(group)
                                 }
                                 .contextMenu {
@@ -481,7 +481,7 @@ struct MacDownloadsView: View {
                             }
                             ForEach(filteredLoose) { item in
                                 libraryCard(id: "item:" + item.id, title: item.title,
-                                            detail: ByteCountFormatter.string(fromByteCount: item.sizeBytes ?? 0, countStyle: .file), image: nil) { reveal(item) }
+                                            countText: "本地文件", sizeText: item.sizeBytes.map { ByteCountFormatter.string(fromByteCount: $0, countStyle: .file) } ?? "—", image: nil) { reveal(item) }
                                 .contextMenu {
                                     if !editing { Button("在 Finder 中显示") { reveal(item) } }
                                 }
@@ -535,7 +535,7 @@ struct MacDownloadsView: View {
         }.clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
-    private func libraryCard(id: String, title: String, detail: String, image: NSImage?, metadata: SDDramaCardMetadata = SDDramaCardMetadata(), action: @escaping () -> Void) -> some View {
+    private func libraryCard(id: String, title: String, countText: String, sizeText: String, image: NSImage?, metadata: SDDramaCardMetadata = SDDramaCardMetadata(), action: @escaping () -> Void) -> some View {
         Button {
             if editing {
                 if selectedCards.contains(id) { selectedCards.remove(id) }
@@ -545,20 +545,32 @@ struct MacDownloadsView: View {
             VStack(alignment: .leading, spacing: 5) {
                 poster(image, title: title).aspectRatio(0.75, contentMode: .fit)
                     .overlay(alignment: .topTrailing) {
+                        VStack(alignment: .trailing, spacing: 2) {
+                            Text(countText).font(PaperFont.cn(11, .semibold))
+                            Text(sizeText).font(PaperFont.cn(10))
+                        }
+                        .foregroundStyle(Color.white)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
+                        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 5))
+                        .padding(6)
+                    }
+                    .overlay(alignment: .topLeading) {
                         if editing {
                             Image(systemName: selectedCards.contains(id) ? "checkmark.circle.fill" : "circle")
                                 .foregroundStyle(PaperColor.paperCinnabar).padding(8)
                         }
                     }
                 Text(title).font(PaperFont.cn(12)).foregroundStyle(PaperColor.paperInk).lineLimit(1)
-                Text(detail).font(PaperFont.cn(10)).foregroundStyle(PaperColor.paperFaint).lineLimit(1)
                 Text(metadata.tags ?? "—").font(PaperFont.cn(10)).foregroundStyle(PaperColor.paperFaint).lineLimit(1)
                 HStack(spacing: 4) {
                     Image(systemName: "play.fill").font(.system(size: 8))
                     Text(metadata.displayPlayCount).font(PaperFont.cn(10, .medium)).lineLimit(1)
                 }.foregroundStyle(PaperColor.paperFaint)
             }.contentShape(Rectangle())
-        }.buttonStyle(.plain).help(title)
+        }.buttonStyle(PosterHoverButtonStyle(enabled: !editing)).help(title)
     }
 
     private func seasonHeader(_ season: SeasonGroup) -> some View {

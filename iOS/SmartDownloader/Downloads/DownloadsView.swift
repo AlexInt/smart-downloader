@@ -631,28 +631,30 @@ struct DownloadsView: View {
         }
     }
 
-    /// 剧卡数据：剧名 + 「全 N 集 · 占用 · 时间」+ 可离线播放（推荐卡同一套三行文字块）
+    /// 剧卡数据：集数、占用移至封面角标，底部仅显示剧名、标签和播放数。
     private func seriesCardModel(name: String, episodes: [DownloadTask]) -> PosterCardModel {
         PosterCardModel(
             id: "series:\(name)",
             title: name,
-            subtitle: seriesSubtitle((name: name, episodes: episodes)),
             stat: vm.seriesMetadata[name]?.displayPlayCount ?? "—",
             statIcon: .play,
             cover: coverSource(vm.seriesCovers[name]),
-            tags: vm.seriesMetadata[name]?.tags ?? ""
+            tags: vm.seriesMetadata[name]?.tags ?? "",
+            downloadBadge: PosterDownloadBadge(countText: "\(episodes.count) 集",
+                                               sizeText: vm.seriesSizeText(name) ?? "—")
         )
     }
 
-    /// 散装卡数据：标题 + 本地文件时间 + 可离线播放
+    /// 散装卡没有可靠集数，使用「本地文件」和实际占用角标。
     private func standaloneCardModel(_ task: DownloadTask) -> PosterCardModel {
         PosterCardModel(
             id: "task:\(task.id.uuidString)",
             title: task.title,
-            subtitle: "本地文件 · \(task.createdAt.downloadsListText)",
             stat: "—",
             statIcon: .play,
-            tags: ""
+            tags: "",
+            downloadBadge: PosterDownloadBadge(countText: "本地文件",
+                                               sizeText: vm.standaloneSizeText(task.id) ?? "—")
         )
     }
 
@@ -749,13 +751,6 @@ struct DownloadsView: View {
             text += " · \(DiskUsageService.formatted(vm.seriesTotalBytes))"
         }
         return text
-    }
-
-    /// 剧行说明（画布 19:310「全 32 集 · 1.1 GB · 昨日 21:40」）：集数 + 占用 + 时间
-    private func seriesSubtitle(_ group: (name: String, episodes: [DownloadTask])) -> String {
-        var parts = ["已下载 \(group.episodes.count) 集"]
-        if let sizeText = vm.seriesSizeText(group.name) { parts.append(sizeText) }
-        return parts.joined(separator: " · ")
     }
 
     private var visibleCompletedIDs: Set<UUID> {

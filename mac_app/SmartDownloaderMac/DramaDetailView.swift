@@ -452,7 +452,7 @@ struct DramaDetailView: View {
                                 relatedCard(item)
                             }
                         }
-                        .padding(.bottom, 4)
+                        .padding(5) // 给悬停放大和阴影留空间，不裁切边缘
                     }
                 }
                 .padding(.top, 32)
@@ -500,7 +500,7 @@ struct DramaDetailView: View {
             .frame(width: 116, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PosterHoverButtonStyle())
         .help(item.title ?? "")
     }
 

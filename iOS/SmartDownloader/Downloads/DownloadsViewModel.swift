@@ -27,6 +27,7 @@ final class DownloadsViewModel: ObservableObject {
     }
     /// 每部剧的磁盘占用（字节；未计算到的剧不在字典里）：副剧行右侧 label 用
     @Published private(set) var seriesSizes: [String: Int64] = [:]
+    @Published private(set) var standaloneSizes: [UUID: Int64] = [:]
     /// 剧集区总占用：「已下载顶部：剧集·N部·xx.xGB」用
     @Published private(set) var seriesTotalBytes: Int64 = 0
     /// 剧名 → 本地封面文件（画布 19:307 的 60×82 封面位）。
@@ -116,11 +117,19 @@ final class DownloadsViewModel: ObservableObject {
             TaskSnap(id: $0.id, title: $0.title, seriesName: $0.seriesName!,
                      outputURL: $0.outputURL, isHLSFolder: $0.isHLSFolder, sort: $0.episodeSort)
         }
+        let loose = manager.tasks.filter { $0.state == .done && $0.seriesName == nil }.compactMap { task -> (UUID, URL, Bool)? in
+            guard let url = task.outputURL else { return nil }
+            return (task.id, task.isHLSFolder ? url.deletingLastPathComponent() : url, task.isHLSFolder)
+        }
+        let cachedLoose = standaloneSizes
         let cacheCopy = episodeSizeCache
         let groupNames = Set(snaps.map(\.seriesName))
         /// 只在「下载中」出现过的剧名：分组循环覆盖不到，单独补一次封面
         let activeSeries = Set(manager.tasks.filter { $0.state != .done }.compactMap(\.seriesName))
         Self.sizeQueue.async { [weak self] in
+            let looseSizes = Dictionary(uniqueKeysWithValues: loose.map { id, url, folder in
+                (id, cachedLoose[id] ?? (folder ? DiskUsageService.directorySize(url) : DiskUsageService.fileSize(url)))
+            })
             let groups = Dictionary(grouping: snaps, by: { $0.seriesName })
             /// 剧名 → 本地封面：身份解析已在下面按剧做过，封面只是顺手取一次文件路径
             var covers: [String: URL] = [:]
@@ -188,6 +197,7 @@ final class DownloadsViewModel: ObservableObject {
                     sizesBySeries[plan.name] = seriesTotal
                     total += seriesTotal
                 }
+                self.standaloneSizes = looseSizes
                 self.seriesSizes = sizesBySeries
                 self.seriesTotalBytes = total
                 self.seriesCovers = covers
@@ -216,6 +226,10 @@ final class DownloadsViewModel: ObservableObject {
     func seriesSizeText(_ name: String) -> String? {
         guard let bytes = seriesSizes[name] else { return nil }
         return DiskUsageService.formatted(bytes)
+    }
+
+    func standaloneSizeText(_ id: UUID) -> String? {
+        standaloneSizes[id].map(DiskUsageService.formatted)
     }
 
     // MARK: - 派生列表

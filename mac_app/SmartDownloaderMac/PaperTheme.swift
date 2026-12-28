@@ -70,3 +70,28 @@ struct PaperCloseShape: Shape {
         return path
     }
 }
+
+/// 海报墙专用：保持原网格占位与按钮行为，悬停只放大视觉，不改变布局。
+struct PosterHoverButtonStyle: ButtonStyle {
+    var enabled = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        HoverLabel(content: configuration.label, enabled: enabled)
+    }
+
+    private struct HoverLabel<Content: View>: View {
+        let content: Content
+        let enabled: Bool
+        @State private var hovered = false
+
+        var body: some View {
+            let active = enabled && hovered
+            content
+                .scaleEffect(active ? 1.02 : 1)
+                .shadow(color: .black.opacity(active ? 0.14 : 0), radius: 4, y: 2)
+                .animation(.easeOut(duration: 0.16), value: active)
+                .contentShape(Rectangle())
+                .onHover { hovered = $0 }
+        }
+    }
+}

@@ -24,6 +24,12 @@ enum PosterStatIcon {
     case play
 }
 
+/// 已下载卡右上角：集数（散装文件则标明文件）/ 占用。
+struct PosterDownloadBadge {
+    let countText: String
+    let sizeText: String
+}
+
 /// 一张海报卡的展示数据（纯数据，无 IO）。
 struct PosterCardModel: Identifiable {
     let id: String
@@ -38,6 +44,7 @@ struct PosterCardModel: Identifiable {
     var showsUpdateBorder: Bool = false
     /// Optional extra compact tag row for library cards; nil preserves recommendation layout.
     var tags: String? = nil
+    var downloadBadge: PosterDownloadBadge? = nil
 }
 
 /// 卡片度量（画布 22:163 / 30:104 / 19:200）
@@ -93,6 +100,7 @@ struct PosterCardView: View {
                 .strokeBorder(model.showsUpdateBorder ? DWColor.paperGold : DWColor.paperRule,
                               lineWidth: model.showsUpdateBorder ? 1.5 : 0.5)
         }
+        .modifier(PosterPointerHover(enabled: selection == nil))
         .contentShape(RoundedRectangle(cornerRadius: PosterCardMetrics.cornerRadius))
     }
 
@@ -119,6 +127,21 @@ struct PosterCardView: View {
                 }
             }
             .overlay(alignment: .topTrailing) {
+                if let badge = model.downloadBadge {
+                    VStack(alignment: .trailing, spacing: 2) {
+                        Text(badge.countText).font(DWFont.cn(compact ? 10 : 11, .semibold))
+                        Text(badge.sizeText).font(DWFont.cn(compact ? 9 : 10))
+                    }
+                    .foregroundStyle(Color.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 4)
+                    .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 5))
+                    .padding(6)
+                }
+            }
+            .overlay(alignment: model.downloadBadge == nil ? .topTrailing : .topLeading) {
                 if let selection {
                     selectionMark(selection)
                         .padding(8)
@@ -188,12 +211,14 @@ struct PosterCardView: View {
                 .frame(height: 20, alignment: .leading)
                 .padding(.top, 6)
 
-            Text(model.subtitle)
-                .font(captionFont)
-                .foregroundStyle(DWColor.paperInkSub)
-                .lineLimit(1)
-                .frame(height: 14, alignment: .leading)
-                .padding(.top, 2)
+            if model.downloadBadge == nil {
+                Text(model.subtitle)
+                    .font(captionFont)
+                    .foregroundStyle(DWColor.paperInkSub)
+                    .lineLimit(1)
+                    .frame(height: 14, alignment: .leading)
+                    .padding(.top, 2)
+            }
 
             if let tags = model.tags {
                 Text(tags.isEmpty ? "—" : tags)
@@ -227,8 +252,23 @@ struct PosterCardView: View {
             .padding(.top, 3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: PosterCardMetrics.textHeight + (model.tags == nil ? 0 : 16), alignment: .topLeading)
+        .frame(height: PosterCardMetrics.textHeight + (model.tags == nil ? 0 : 16) - (model.downloadBadge == nil ? 0 : 16), alignment: .topLeading)
         .padding(.horizontal, PosterCardMetrics.textInset)
+    }
+}
+
+/// 鼠标/触控板悬停仅改变渲染，不参与网格度量；手指触摸不触发。
+private struct PosterPointerHover: ViewModifier {
+    let enabled: Bool
+    @State private var hovered = false
+
+    func body(content: Content) -> some View {
+        let active = enabled && hovered
+        content
+            .scaleEffect(active ? 1.02 : 1)
+            .shadow(color: .black.opacity(active ? 0.14 : 0), radius: 4, y: 2)
+            .animation(.easeOut(duration: 0.16), value: active)
+            .onHover { hovered = $0 }
     }
 }
 
