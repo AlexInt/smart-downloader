@@ -40,10 +40,10 @@ public final class SDDownloadQueue: @unchecked Sendable {
     @discardableResult
     public func enqueue(_ tasks: [SDDownloadTask]) -> [String] {
         lock.lock()
-        let existing = activeURLs
         var ids: [String] = []
-        for task in tasks where !existing.contains(task.url) {
+        for task in tasks where !activeURLs.contains(task.url) {
             let id = UUID().uuidString
+            engine.setCancelled(id, false)
             pending.append(QueuedItem(id: id, task: task))
             snapshots[id] = SDTaskSnapshot(state: .waiting)
             activeURLs.insert(task.url)
@@ -66,7 +66,20 @@ public final class SDDownloadQueue: @unchecked Sendable {
     }
 
     public func cancel(id: String) {
-        engine.setCancelled(id, true)
+        lock.lock()
+        if let index = pending.firstIndex(where: { $0.id == id }) {
+            let item = pending.remove(at: index)
+            activeURLs.remove(item.task.url)
+            let snapshot = SDTaskSnapshot(state: .failed(message: "已手动取消"))
+            snapshots[id] = snapshot
+            let handler = statusHandler
+            lock.unlock()
+            handler?(id, snapshot)
+        } else {
+            // pump 取出任务后不再重置取消标记，防止刚取消的任务继续下载。
+            engine.setCancelled(id, true)
+            lock.unlock()
+        }
     }
 
     public func runningTotal() -> Int {
@@ -87,7 +100,6 @@ public final class SDDownloadQueue: @unchecked Sendable {
 
         for item in toStart {
             lock.lock(); runningURLs[item.id] = item.task.url; lock.unlock()
-            engine.setCancelled(item.id, false)
             engine.run(task: item.task, taskID: item.id,
                        onStatus: { [weak self] snap in self?.handle(item.id, snap) },
                        completion: { [weak self] in self?.finishOne(item.id) })
@@ -103,9 +115,6 @@ public final class SDDownloadQueue: @unchecked Sendable {
             if let url = runningURLs.removeValue(forKey: id) {
                 activeURLs.remove(url)
             }
-            if let item = pending.first(where: { $0.id == id }) {
-                activeURLs.remove(item.task.url)
-            }
         }
         let handler = statusHandler
         lock.unlock()
@@ -116,8 +125,9 @@ public final class SDDownloadQueue: @unchecked Sendable {
         lock.lock()
         runningCount = max(0, runningCount - 1)
         let hasPending = !pending.isEmpty
+        let remaining = runningCount
         lock.unlock()
-        print("MAC_DBG [Queue] finish id=\(id) global=\(runningCount)/\(Self.maxConcurrentTasks)")
+        print("MAC_DBG [Queue] finish id=\(id) global=\(remaining)/\(Self.maxConcurrentTasks)")
         if hasPending { pump() }
     }
 }

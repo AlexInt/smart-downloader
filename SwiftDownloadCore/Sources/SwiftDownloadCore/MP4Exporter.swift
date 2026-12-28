@@ -87,9 +87,11 @@ public enum SDMP4Exporter {
         } catch {
             throw SDMP4ExporterError.failed(error.localizedDescription)
         }
-        process.waitUntilExit()
+        // 先持续读完 stderr，再等待退出；大量错误输出填满 pipe 时先 wait 会死锁，
+        // 串行导出队列中的后续任务也会被卡住。
         let errorText = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        process.waitUntilExit()
         guard process.terminationStatus == 0,
               fileManager.fileExists(atPath: temp.path),
               (try? temp.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) ?? 0 > 0 else {

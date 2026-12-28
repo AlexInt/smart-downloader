@@ -293,7 +293,7 @@ public final class SDDownloadEngine: @unchecked Sendable {
                     isCancelled: (@Sendable () -> Bool)? = nil,
                     onStatus: @escaping (SDTaskSnapshot) -> Void,
                     completion: @escaping () -> Void) {
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .utility).async {
             self.perform(task: task, taskID: taskID, isCancelled: isCancelled, onStatus: { snapshot in
                 self.recordSnapshot(snapshot, id: taskID)
                 onStatus(snapshot)
@@ -344,43 +344,47 @@ public final class SDDownloadEngine: @unchecked Sendable {
             try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: tempDir) }
 
-            let slots = DispatchSemaphore(value: Self.maxConcurrency)
+            // 每集只派发有限数量的工作线程；旧实现每片派发一个 block 再 wait，
+            // 长播放列表会让 GCD 为阻塞的 block 大量创建线程，拖慢整个 App。
             let group = DispatchGroup()
             let errorLock = NSLock()
             var batchError: Error?
             var completed = 0
-            for (index, segment) in playlist.segments.enumerated() {
+            let workerCount = min(Self.maxConcurrency, playlist.segments.count)
+            for worker in 0..<workerCount {
                 group.enter()
-                DispatchQueue.global(qos: .userInitiated).async {
+                DispatchQueue.global(qos: .utility).async {
                     defer { group.leave() }
-                    slots.wait()
-                    defer { slots.signal() }
-                    Self.globalSliceSlots.wait()
-                    defer { Self.globalSliceSlots.signal() }
-                    if cancelled() { return }
-                    do {
-                        var data = try self.fetcher.fetchData(segment.url,
-                                                              byteRange: segment.byteRange, retries: 3)
-                        if let keyURL = segment.keyURL {
-                            guard let key = keys[keyURL.absoluteString] else {
-                                throw SDDownloadError.missingKey
+                    for index in stride(from: worker, to: playlist.segments.count, by: workerCount) {
+                        if cancelled() { break }
+                        Self.globalSliceSlots.wait()
+                        defer { Self.globalSliceSlots.signal() }
+                        if cancelled() { break }
+                        let segment = playlist.segments[index]
+                        do {
+                            var data = try self.fetcher.fetchData(segment.url,
+                                                                  byteRange: segment.byteRange, retries: 3)
+                            if let keyURL = segment.keyURL {
+                                guard let key = keys[keyURL.absoluteString] else {
+                                    throw SDDownloadError.missingKey
+                                }
+                                data = try SDCrypto.aesDecrypt(data, key: key,
+                                                               iv: segment.iv ?? Data(repeating: 0, count: 16))
                             }
-                            data = try SDCrypto.aesDecrypt(data, key: key,
-                                                           iv: segment.iv ?? Data(repeating: 0, count: 16))
+                            try data.write(to: tempDir.appendingPathComponent(Self.tempSegName(index)),
+                                           options: .atomic)
+                        } catch {
+                            errorLock.lock()
+                            if batchError == nil { batchError = error }
+                            errorLock.unlock()
                         }
-                        try data.write(to: tempDir.appendingPathComponent(Self.tempSegName(index)),
-                                       options: .atomic)
-                    } catch {
+                        // 同一任务的进度按完成顺序回调，避免锁外回调交错导致进度倒退。
                         errorLock.lock()
-                        if batchError == nil { batchError = error }
+                        completed += 1
+                        onStatus(SDTaskSnapshot(state: .downloading, current: completed,
+                                                total: playlist.segments.count))
                         errorLock.unlock()
                     }
-                    errorLock.lock()
-                    completed += 1
-                    let done = completed
-                    errorLock.unlock()
-                    onStatus(SDTaskSnapshot(state: .downloading, current: done,
-                                            total: playlist.segments.count))
                 }
             }
             group.wait()
