@@ -8,6 +8,7 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-12-28 | [mac-download-performance](sessions/2026-12-28-mac-download-performance.md) | Mac 多任务下载卡顿排查与修复 | done |
 | 2026-12-17 | [mac-download-cover](sessions/2026-12-17-mac-download-cover.md) | Mac 下载目录封面 cover.jpg（新下载写入 + 存量补图） | done |
 | 2026-12-15 | [ios-xcode-run](sessions/2026-12-15-ios-xcode-run.md) | iOS Xcode Run 包解析与真机签名 | done |
 | 2026-12-15 | [favorites-email-auth](sessions/2026-12-15-favorites-email-auth.md) | 收藏共享改用邮箱密码 | done |
