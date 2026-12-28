@@ -85,7 +85,7 @@ RunLoop.main.add(timer, forMode: .common)
 fetcher.gate.leave()
 precondition(until(30) { errors == taskCount && service.activeCount == 0 })
 timer.invalidate()
-precondition(service.activeTasks().isEmpty)
+precondition(service.activeTasks().count == taskCount && service.activeTasks().allSatisfy(\.isFailed))
 precondition(delivered < 200 && progressDeliveries < 100, "进度更新洪泛未修复: \(delivered) total / \(progressDeliveries) progress")
 precondition(ticks >= 10 && worstGap < 0.5, "主线程心跳严重阻塞")
 print("PERF [CHECK] \(taskCount * fetcher.segments) slice events; \(delivered) status deliveries, \(errors) terminal errors, main ticks=\(ticks), worst gap=\(Int(worstGap * 1000))ms")
@@ -146,6 +146,8 @@ let failed = DownloadService(fetcher: SuccessFetcher(fixture: fixture), exporter
 })
 let failedID = failed.startTaskID(SDDownloadTask(url: "https://mock.invalid/failure/index.m3u8", title: "preserve"))!
 precondition(until(10) { failed.status(id: failedID)["state"] as? String == "error" })
+precondition(failed.activeTasks().contains { $0.id == failedID && $0.isFailed })
+precondition(!SDLibrary.scan(root: root).contains { $0.url.path.contains(".sd-export-") })
 precondition(try! String(contentsOf: prior, encoding: .utf8) == "prior")
 let entered = DispatchSemaphore(value: 0)
 let gate = DispatchGroup(); gate.enter()
@@ -165,3 +167,18 @@ gate.leave()
 precondition(until(10) { cancellable.status(id: cancelID)["state"] as? String == "error" })
 precondition(try! String(contentsOf: prior, encoding: .utf8) == "prior")
 print("PASS failed/cancelled remux retains prior MP4")
+
+
+// Failed remux stays as an error row and retries from the same complete HLS, without network.
+var attempts = 0
+let retryable = DownloadService(fetcher: SuccessFetcher(fixture: fixture), exporter: { playlist, name in
+    attempts += 1
+    if attempts == 1 { throw SDDownloadError.network("one-time remux failure") }
+    return try SDMP4Exporter.export(playlist: playlist, preferredName: name)
+})
+let retryID = retryable.startTaskID(SDDownloadTask(url: "https://mock.invalid/retry/index.m3u8", title: "retry"))!
+precondition(until(10) { retryable.status(id: retryID)["state"] as? String == "error" })
+retryable.retry(id: retryID)
+precondition(until(10) { retryable.status(id: retryID)["state"] as? String == "done" })
+precondition(attempts == 2 && retryable.activeTasks().isEmpty)
+print("PASS failed remux visible and retry from retained HLS")

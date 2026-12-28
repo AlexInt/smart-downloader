@@ -71,6 +71,12 @@ final class DownloadService: ObservableObject {
     private var activeSnapshots: [String: SDTaskSnapshot] = [:]
     private var statuses: [String: [String: Any]] = [:]
     private var recent: [String] = []
+    private var failedJobs: [String: Job] = [:]
+    private var failedSnapshots: [String: SDTaskSnapshot] = [:]
+    private var failedExports: [String: SDTaskSnapshot] = [:]
+    private var retrying = Set<String>()
+    private var completionRevision = 0
+    func libraryRevision() -> Int { lock.lock(); defer { lock.unlock() }; return completionRevision }
     private var nextOrder = 0
     private var cancelled: Set<String> = []
     private var committing: Set<String> = []
@@ -78,11 +84,11 @@ final class DownloadService: ObservableObject {
     private let globalRelay = MacDownloadProgressRelay<String, [String: Any]>(interval: 0.6)
     private let episodeRelay = MacDownloadProgressRelay<String, EpisodeStatus>()
     private let exportQueue = DispatchQueue(label: "smartdownloader.mp4-export", qos: .utility)
-    private let exporter: (URL, String) throws -> URL
+    private let exporter: ((URL, String) throws -> URL)?
 
     init(fetcher: any SDFetching = SDURLSessionFetcher(),
-         exporter: @escaping (URL, String) throws -> URL = { try SDMP4Exporter.export(playlist: $0, preferredName: $1) }) {
-        queue = SDDownloadQueue(fetcher: fetcher)
+         exporter: ((URL, String) throws -> URL)? = nil) {
+        queue = SDDownloadQueue(fetcher: fetcher, layout: .macExportStaging)
         self.exporter = exporter
         queue.onStatus { [weak self] id, snap in self?.handle(id: id, snapshot: snap) }
     }
@@ -94,7 +100,7 @@ final class DownloadService: ObservableObject {
     func startTask(_ task: SDDownloadTask) -> Bool { startTaskID(task) != nil }
 
     @discardableResult
-    func startTaskID(_ task: SDDownloadTask) -> String? { register(task, episode: nil) }
+    func startTaskID(_ task: SDDownloadTask, episode: EpisodeTask? = nil) -> String? { register(task, episode: episode) }
 
     /// 按 URL 找到正在下载的任务；页面重新打开时可以恢复原任务。
     func taskID(forURL url: String) -> String? {
@@ -150,8 +156,8 @@ final class DownloadService: ObservableObject {
 
     func activeTasks() -> [ActiveTask] {
         lock.lock()
-        let snapshots = activeSnapshots
-        let metadata = jobs
+        let snapshots = activeSnapshots.merging(failedSnapshots) { active, _ in active }
+        let metadata = jobs.merging(failedJobs) { active, _ in active }
         lock.unlock()
         return snapshots.keys.sorted { (metadata[$0]?.order ?? 0) < (metadata[$1]?.order ?? 0) }.compactMap { id in
             guard let snapshot = snapshots[id], let job = metadata[id] else { return nil }
@@ -195,9 +201,73 @@ final class DownloadService: ObservableObject {
         activeSnapshots.removeValue(forKey: id)
         cancelled.remove(id)
         committing.remove(id)
+        if case .failed(let message) = snapshot.state, !cancelledMessage(message) {
+            failedJobs[id] = job
+            failedSnapshots[id] = snapshot
+        } else {
+            failedJobs.removeValue(forKey: id)
+            failedSnapshots.removeValue(forKey: id)
+            failedExports.removeValue(forKey: id)
+        }
+        recent.removeAll { $0 == id }
         recent.append(id)
-        if recent.count > 512 { statuses.removeValue(forKey: recent.removeFirst()) }
+        if recent.count > 512 {
+            let expired = recent.removeFirst()
+            statuses.removeValue(forKey: expired)
+            failedJobs.removeValue(forKey: expired)
+            failedSnapshots.removeValue(forKey: expired)
+            failedExports.removeValue(forKey: expired)
+        }
+        completionRevision += 1
         notifyCountLocked()
+    }
+
+    private func cancelledMessage(_ message: String) -> Bool {
+        message == "已取消" || message == "已手动取消"
+    }
+
+    /// 失败记录保留在下载页，可重新下载，或直接重试已完整下载的 HLS 转封装。
+    func retry(id: String) {
+        lock.lock()
+        guard let job = failedJobs[id], !retrying.contains(id), !jobs.values.contains(where: { $0.key == job.key || $0.task.url == job.task.url }) else { lock.unlock(); return }
+        if let source = failedExports.removeValue(forKey: id), let url = source.outputURL, FileManager.default.fileExists(atPath: url.path) {
+            failedJobs.removeValue(forKey: id); failedSnapshots.removeValue(forKey: id)
+            recent.removeAll { $0 == id }
+            jobs[id] = job
+            let saving = SDTaskSnapshot(state: .saving, current: source.current, total: source.total)
+            activeSnapshots[id] = saving
+            publishLocked(id: id, job: job, snapshot: saving)
+            notifyCountLocked()
+            lock.unlock()
+            exportQueue.async { [weak self] in self?.exportMP4(id: id, job: job, snapshot: source) }
+        } else {
+            retrying.insert(id)
+            lock.unlock()
+            // 原生剧集重新请求有效直链；普通嗅探任务则重试原 URL。
+            DispatchQueue.global(qos: .utility).async { [weak self] in
+                guard let self else { return }
+                defer { self.lock.lock(); self.retrying.remove(id); self.lock.unlock() }
+                var input = job.task
+                if let episode = job.episode {
+                    do {
+                        let url = try SDDramaSession(target: SDDramaTarget(site: episode.site, dramaID: episode.dramaID, episodeNumber: episode.sort)).freshVideoURL(for: episode.episodeID)
+                        input = SDDownloadTask(url: url, title: input.title, seriesName: input.seriesName, episodeSort: input.episodeSort)
+                    } catch {
+                        self.lock.lock()
+                        if self.failedJobs[id] != nil {
+                            let snapshot = SDTaskSnapshot(state: .failed(message: "重新获取下载地址失败：" + error.localizedDescription))
+                            self.failedSnapshots[id] = snapshot
+                            self.publishLocked(id: id, job: job, snapshot: snapshot)
+                        }
+                        self.lock.unlock()
+                        return
+                    }
+                }
+                if self.register(input, episode: job.episode) != nil {
+                    self.lock.lock(); self.failedJobs.removeValue(forKey: id); self.failedSnapshots.removeValue(forKey: id); self.lock.unlock()
+                }
+            }
+        }
     }
 
     private func publishLocked(id: String, job: Job, snapshot: SDTaskSnapshot) {
@@ -244,7 +314,12 @@ final class DownloadService: ObservableObject {
         do {
             try checkCancelled(id)
             let base = SDDownloadLayout.macFlat.folderBase(job.task)
-            let mp4 = try exporter(playlist, base)
+            let mp4: URL
+            if let exporter { mp4 = try exporter(playlist, base) }
+            else { mp4 = try SDMP4Exporter.export(playlist: playlist, preferredName: base, isCancelled: { [weak self] in
+                guard let self else { return true }
+                return (try? self.checkCancelled(id)) == nil
+            }) }
             guard SDDownloadEngine.isInside(mp4, root: dir),
                   (try? mp4.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) ?? 0 > 0 else {
                 throw SDDownloadError.network("导出结果无效")
@@ -290,6 +365,7 @@ final class DownloadService: ObservableObject {
             }
         }
         lock.lock()
+        if case .failed(let message) = result.state, !cancelledMessage(message) { failedExports[id] = snapshot }
         finishLocked(id: id, job: job, snapshot: result)
         lock.unlock()
     }

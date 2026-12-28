@@ -31,6 +31,7 @@ struct MacDownloadsView: View {
     @State private var seriesGroups: [SeriesGroup] = []
     @State private var standalone: [SDLibraryItem] = []
     @State private var scanGeneration = 0
+    @State private var lastLibraryRevision = -1
     @State private var expandedSeries: Set<String> = []
     @State private var pendingDelete: SDLibraryItem?
     @State private var deletionError: String?
@@ -58,6 +59,7 @@ struct MacDownloadsView: View {
         }
         .onReceive(Timer.publish(every: 0.8, on: .main, in: .common).autoconnect()) { _ in
             if page == .active { refreshTasks() }
+            else if service.libraryRevision() != lastLibraryRevision { refresh() }
         }
         .confirmationDialog("删除「\(pendingDelete?.title ?? "")」？",
                             isPresented: Binding(get: { pendingDelete != nil },
@@ -93,7 +95,7 @@ struct MacDownloadsView: View {
                 Spacer()
             }
             HStack(spacing: 8) {
-                segment(page == .active ? "下载中 \(activeTasks.count)" : "下载中",
+                segment(page == .active ? "下载中 \(activeTasks.filter { !$0.isFailed }.count)" : "下载中",
                         selected: page == .active) { page = .active; refreshTasks() }
                 segment(page == .completed ? "已下载 \(items.count)" : "已下载",
                         selected: page == .completed) { page = .completed; refresh() }
@@ -222,6 +224,11 @@ struct MacDownloadsView: View {
                     .foregroundStyle(PaperColor.paperInk)
                     .lineLimit(1)
                 Spacer()
+                if task.isFailed {
+                    Button("重试") { service.retry(id: task.id); refreshTasks() }.buttonStyle(.plain)
+                } else {
+                    Button("取消") { service.cancel(id: task.id) }.buttonStyle(.plain)
+                }
                 Text(task.isFailed ? "失败" : stateLabel(task))
                     .font(PaperFont.cn(10))
                     .foregroundStyle(task.isFailed ? PaperColor.paperCinnabar : PaperColor.paperFaint)
@@ -379,6 +386,7 @@ struct MacDownloadsView: View {
     }
 
     private func refresh() {
+        lastLibraryRevision = service.libraryRevision()
         scanGeneration += 1
         let generation = scanGeneration
         DispatchQueue.global(qos: .utility).async {
