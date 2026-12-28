@@ -1,5 +1,6 @@
 import Foundation
 import SQLite3
+import CryptoKit
 
 // MARK: - C1 剧集元数据缓存（Service，磁盘是下载态唯一账本，这里只存镜像）
 
@@ -100,43 +101,94 @@ public enum SDDramaCache {
         return result
     }
 
-    /// 按剧名（落盘目录名）反查身份：先精确、再按下载目录的安全化规则容错。
+    private static func storageSlot(_ name: String) -> String {
+        SDDownloadEngine.macSeriesStem(name).lowercased() + "#" + String(SDDownloadEngine.seasonNumber(fromSeriesName: name))
+    }
+
+    private static func isolatedStorageName(_ name: String, site: String, dramaID: String) -> String {
+        let digest = SHA256.hash(data: Data((site + "\u{0}" + dramaID).utf8))
+            .prefix(12).map { String(format: "%02x", $0) }.joined()
+        let season = SDDownloadEngine.seasonNumber(fromSeriesName: name)
+        let stem = String(SDDownloadEngine.macSeriesStem(name).prefix(40))
+        return stem + "_sd" + digest + (season == 1 ? "" : " S\(season)")
+    }
+
+    /// 稳定预留一部剧的磁盘名字。已有映射永不因缓存刷新或同名剧出现而改变。
+    /// 没有明确所有者的旧同名目录不自动认领/移动；新下载分别分配独立目录。
+    public static func storageName(for name: String, site: String, dramaID: String, dbURL: URL? = nil) -> String {
+        let fallback = isolatedStorageName(name, site: site, dramaID: dramaID)
+        guard !site.isEmpty, !dramaID.isEmpty, let db = openDB(dbURL) else { return fallback }
+        defer { sqlite3_close(db) }
+        var result = fallback
+        let success = SDDramaDatabase.writeTransaction(db) {
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, "SELECT name FROM series_storage WHERE site=? AND drama_id=?;", -1, &stmt, nil) == SQLITE_OK else { return false }
+            SDBind.text(stmt, 1, site)
+            SDBind.text(stmt, 2, dramaID)
+            let state = sqlite3_step(stmt)
+            if state == SQLITE_ROW, let stored = SDBind.columnText(stmt, 0) {
+                result = stored
+                sqlite3_finalize(stmt)
+                return true
+            }
+            sqlite3_finalize(stmt)
+            guard state == SQLITE_DONE else { return false }
+            stmt = nil
+            guard sqlite3_prepare_v2(db, "SELECT site, drama_id, name FROM drama_cache WHERE name IS NOT NULL UNION ALL SELECT site, drama_id, name FROM series_storage;", -1, &stmt, nil) == SQLITE_OK else { return false }
+            let slot = storageSlot(name)
+            var collision = false
+            var step = sqlite3_step(stmt)
+            while step == SQLITE_ROW {
+                if (SDBind.columnText(stmt, 0) != site || SDBind.columnText(stmt, 1) != dramaID),
+                   let other = SDBind.columnText(stmt, 2),
+                   storageSlot(other) == slot || (SDBind.columnText(stmt, 0) != site &&
+                       SDDownloadEngine.macSeriesStem(other).lowercased() == SDDownloadEngine.macSeriesStem(name).lowercased()) {
+                    collision = true
+                }
+                step = sqlite3_step(stmt)
+            }
+            sqlite3_finalize(stmt)
+            guard step == SQLITE_DONE else { return false }
+            result = collision || SDDownloadEngine.sanitizeTitle(name) == nil ? fallback : name
+            return SDDramaDatabase.execWrite(db, "INSERT INTO series_storage(site,drama_id,name,slot) VALUES(?,?,?,?);", what: "reserve series storage") {
+                SDBind.text($0, 1, site)
+                SDBind.text($0, 2, dramaID)
+                SDBind.text($0, 3, result)
+                SDBind.text($0, 4, storageSlot(result))
+            }
+        }
+        return success ? result : fallback
+    }
+
+    /// 有明确映射优先使用映射；历史同名目录如果无可靠归属，降级为本地路径身份而非最新剧。
     public static func seriesIdentity(forSeriesName name: String, dbURL: URL? = nil) -> SDSeriesIdentity? {
         guard let db = openDB(dbURL) else { return nil }
         defer { sqlite3_close(db) }
-        var stmt: OpaquePointer?
-        let sql = "SELECT site, drama_id, name FROM drama_cache ORDER BY fetched_at DESC;"
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
-            SDDramaDatabase.fail(db, "series identity prepare")
-            return nil
+        let slot = storageSlot(name)
+        let normalized = SDDownloadEngine.sanitizeTitle(name)?.lowercased()
+        func matches(_ candidate: String) -> Bool {
+            candidate == name || storageSlot(candidate) == slot ||
+            (normalized != nil && SDDownloadEngine.sanitizeTitle(candidate)?.lowercased() == normalized)
         }
-        let normalized = SDDownloadEngine.sanitizeTitle(name) ?? name
-        var exact: (String, String)?
-        var tolerant: (String, String)?
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            let site = SDBind.columnText(stmt, 0) ?? ""
-            let dramaID = SDBind.columnText(stmt, 1) ?? ""
-            let cached = SDBind.columnText(stmt, 2) ?? ""
-            if cached == name, exact == nil { exact = (site, dramaID) }
-            if (SDDownloadEngine.sanitizeTitle(cached) ?? cached) == normalized, tolerant == nil {
-                tolerant = (site, dramaID)
+        func lookup(_ query: String) -> [(String, String)] {
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, query, -1, &stmt, nil) == SQLITE_OK else { return [] }
+            defer { sqlite3_finalize(stmt) }
+            var values: [(String, String)] = []
+            var status = sqlite3_step(stmt)
+            while status == SQLITE_ROW {
+                if let site = SDBind.columnText(stmt, 0), let id = SDBind.columnText(stmt, 1),
+                   let stored = SDBind.columnText(stmt, 2), matches(stored) {
+                    values.append((site, id))
+                }
+                status = sqlite3_step(stmt)
             }
+            return status == SQLITE_DONE ? values : []
         }
-        sqlite3_finalize(stmt)
-        let resolved = exact ?? tolerant
-        guard let resolved else { return nil }
-        var ids: [Int: Int] = [:]
-        stmt = nil
-        guard sqlite3_prepare_v2(db, "SELECT episode_id, sort FROM drama_episodes WHERE site=? AND drama_id=?;",
-                                 -1, &stmt, nil) == SQLITE_OK else { return nil }
-        SDBind.text(stmt, 1, resolved.0)
-        SDBind.text(stmt, 2, resolved.1)
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            let sort = SDBind.columnInt(stmt, 1) ?? 0
-            if sort > 0 { ids[sort] = SDBind.columnInt(stmt, 0) ?? 0 }
-        }
-        sqlite3_finalize(stmt)
-        return SDSeriesIdentity(site: resolved.0, dramaID: resolved.1, episodeIDsBySort: ids)
+        let assigned = lookup("SELECT site, drama_id, name FROM series_storage;")
+        let candidates = assigned.isEmpty ? lookup("SELECT site, drama_id, name FROM drama_cache WHERE name IS NOT NULL;") : assigned
+        guard candidates.count == 1, let resolved = candidates.first else { return nil }
+        return seriesIdentity(site: resolved.0, dramaID: resolved.1, dbURL: dbURL)
     }
 
     /// 缓存剧摘要列表（「我的」页的追更/历史等分类要用：按 site+dramaID 列出所有抓过的剧）。

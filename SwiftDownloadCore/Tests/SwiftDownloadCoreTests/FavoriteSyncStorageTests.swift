@@ -30,8 +30,8 @@ final class FavoriteSyncStorageTests: XCTestCase {
         sqlite3_close(old)
         let db = try XCTUnwrap(SDDramaDatabase.open(dbURL: dbURL))
         defer { sqlite3_close(db) }
-        XCTAssertEqual(SDDramaDatabase.schemaVersion, 5)
-        XCTAssertEqual(try row(db, "PRAGMA user_version;"), [5])
+        XCTAssertEqual(SDDramaDatabase.schemaVersion, 6)
+        XCTAssertEqual(try row(db, "PRAGMA user_version;"), [6])
         XCTAssertEqual(try row(db, "SELECT updated_at, deleted_at, dirty FROM drama_favorites WHERE drama_id='1';"),
                        [1_765_785_600_123, nil, 1])
         for id in ["2", "3"] {

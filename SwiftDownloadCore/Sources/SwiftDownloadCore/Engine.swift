@@ -283,7 +283,7 @@ public final class SDDownloadEngine: @unchecked Sendable {
     }
 
     public static func seriesDirectory(for raw: String, in root: URL? = nil) -> URL {
-        (root ?? downloadsDir()).appendingPathComponent(sanitizeTitle(raw) ?? raw, isDirectory: true)
+        (root ?? downloadsDir()).appendingPathComponent(sanitizeTitle(raw) ?? "download", isDirectory: true)
     }
 
     /// 同步管线：内部派后台线程；状态回写闭包可能在任意线程，宿主负责切主线程。

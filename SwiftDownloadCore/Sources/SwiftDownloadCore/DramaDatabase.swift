@@ -13,7 +13,7 @@ import SQLite3
 let SD_SQLITE_TRANSIENT = unsafeBitCast(OpaquePointer(bitPattern: -1), to: sqlite3_destructor_type.self)
 
 public enum SDDramaDatabase {
-    public static let schemaVersion = 5
+    public static let schemaVersion = 6
     private static let cacheDBName = "drama_cache.sqlite3"
     private static var migrated = false
     private static let migrationLock = NSLock()
@@ -142,6 +142,13 @@ public enum SDDramaDatabase {
 
     private static func createBaseTables(_ db: OpaquePointer?) {
         let schema = """
+        CREATE TABLE IF NOT EXISTS series_storage (
+            site TEXT NOT NULL,
+            drama_id TEXT NOT NULL,
+            name TEXT NOT NULL,
+            slot TEXT NOT NULL UNIQUE,
+            PRIMARY KEY (site, drama_id)
+        );
         CREATE TABLE IF NOT EXISTS drama_cache (
             site TEXT NOT NULL,
             drama_id TEXT NOT NULL,

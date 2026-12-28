@@ -62,6 +62,29 @@ final class DramaCacheServiceTests: XCTestCase {
         XCTAssertEqual(loaded.episodes.map(\.id), [101])
     }
 
+    func testAmbiguousLegacyNameNeverGuessesMostRecentDrama() throws {
+        for (site, id, episodeID) in [("https://different-one.test", "1", 101), ("https://different-two.test", "2", 201)] {
+            SDDramaCache.saveEpisodeList(site: site, dramaID: id, name: "同名剧", updateStatus: nil,
+                                        episodes: [SDCachedEpisode(id: episodeID, sort: 1, playable: true)], dbURL: dbURL)
+        }
+        XCTAssertNil(SDDramaCache.seriesIdentity(forSeriesName: "同名剧", dbURL: dbURL))
+    }
+
+    func testStorageReservationSeparatesSameNameAcrossSites() throws {
+        let one = "https://one.test", two = "https://two.test"
+        SDDramaCache.saveEpisodeList(site: one, dramaID: "7", name: "Demo Show 第二季", updateStatus: nil,
+                                     episodes: [SDCachedEpisode(id: 101, sort: 1, playable: true)], dbURL: dbURL)
+        let first = SDDramaCache.storageName(for: "Demo Show 第二季", site: one, dramaID: "7", dbURL: dbURL)
+        SDDramaCache.saveEpisodeList(site: two, dramaID: "7", name: "Demo_Show 第二季", updateStatus: nil,
+                                     episodes: [SDCachedEpisode(id: 201, sort: 1, playable: true)], dbURL: dbURL)
+        let second = SDDramaCache.storageName(for: "Demo_Show 第二季", site: two, dramaID: "7", dbURL: dbURL)
+        XCTAssertNotEqual(SDDownloadEngine.macSeriesStem(first), SDDownloadEngine.macSeriesStem(second))
+        XCTAssertEqual(SDDownloadEngine.seasonNumber(fromSeriesName: second), 2)
+        XCTAssertEqual(SDDramaCache.storageName(for: "Changed title", site: one, dramaID: "7", dbURL: dbURL), first)
+        XCTAssertEqual(SDDramaCache.seriesIdentity(forSeriesName: first, dbURL: dbURL)?.site, one)
+        XCTAssertEqual(SDDramaCache.seriesIdentity(forSeriesName: second, dbURL: dbURL)?.site, two)
+    }
+
     func testSeriesIdentityResolvesSanitizedSeriesName() throws {
         SDDramaCache.saveInfo(site: "https://smoke.test", dramaID: "7", name: "剧/名:测试",
                               updateStatus: nil, cover: nil, intro: nil, tags: nil, episodeCount: nil,
