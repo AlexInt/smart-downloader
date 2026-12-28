@@ -161,7 +161,8 @@ final class DramaDetailViewModel: ObservableObject {
     private func reconcileWithDisk(_ cached: SDCachedDrama?, generation: Int) {
         guard let cached, let name = cached.name else { return }
         let storage = SDDramaCache.storageName(for: name, site: target.site, dramaID: target.dramaID)
-        let onDisk = Set(SDEpisodeIndex.downloadedSorts(seriesName: storage))
+        let files = SDEpisodeIndex.downloadedFiles(seriesName: storage)
+        let onDisk = Set(files.keys)
         // 外接盘没接上时：磁盘扫描看不到那些集，把它们标成「位置不可用」而不是「未下载」，
         // 免得用户以为丢了、又重下一份到回落的默认目录（2026-12-12 用户拍板）。
         let rootStatus = SDDownloadEngine.downloadsDirStatus()
@@ -177,8 +178,12 @@ final class DramaDetailViewModel: ObservableObject {
         var current = cached
         for index in current.episodes.indices {
             let shouldBeDownloaded = onDisk.contains(current.episodes[index].sort)
-            if shouldBeDownloaded != current.episodes[index].downloaded {
+            let actualPath = files[current.episodes[index].sort]?.path
+            // 保留未连接外置盘的记录，但绝不拿旧路径操作新下载文件。
+            let resolvedPath = actualPath ?? (unavailable[current.episodes[index].sort] != nil ? current.episodes[index].folder : nil)
+            if shouldBeDownloaded != current.episodes[index].downloaded || resolvedPath != current.episodes[index].folder {
                 current.episodes[index].downloaded = shouldBeDownloaded
+                current.episodes[index].folder = resolvedPath
                 changed = true
                 print("MAC_DBG [Drama] 磁盘对账 ep=\(current.episodes[index].sort) downloaded=\(shouldBeDownloaded)")
             }
@@ -370,6 +375,12 @@ final class DramaDetailViewModel: ObservableObject {
         var removedPath: String?
 
         if let folder = episode.folder, !folder.isEmpty {
+            guard let name = drama?.name else { showToast("无法确认文件位置"); return }
+            let storage = SDDramaCache.storageName(for: name, site: site, dramaID: dramaID)
+            guard SDEpisodeIndex.downloadedFiles(seriesName: storage)[episode.sort]?.resolvingSymlinksInPath().standardizedFileURL.path
+                    == URL(fileURLWithPath: folder).resolvingSymlinksInPath().standardizedFileURL.path else {
+                showToast("文件位置已改变，请刷新后重试"); load(); return
+            }
             let url = URL(fileURLWithPath: folder)
             let fm = FileManager.default
             var isDir: ObjCBool = false

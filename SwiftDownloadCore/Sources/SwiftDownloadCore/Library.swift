@@ -23,8 +23,17 @@ public struct SDEpisodeIndex: Sendable {
             return nil
         }
         return files
-            .filter { ["mp4", "m4v", "mov"].contains($0.pathExtension.lowercased()) }
+            .filter { isPlayableVideoFile($0) }
             .max { stamp($0) < stamp($1) }
+    }
+
+    /// HLS 的初始化片段及进行中的重封装不是独立视频。
+    public static func isPlayableVideoFile(_ url: URL) -> Bool {
+        let name = url.lastPathComponent.lowercased()
+        guard ["mp4", "m4v", "mov"].contains(url.pathExtension.lowercased()),
+              name != "init.mp4", !name.hasSuffix(".remux.mp4"), !name.hasPrefix(".") else { return false }
+        let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
+        return values?.isRegularFile == true && (values?.fileSize ?? 0) > 0
     }
 
     /// 磁盘对账（2026-12-11 统一下载通道的事实源）：剧名 →「已下载集号集合」。
@@ -36,6 +45,11 @@ public struct SDEpisodeIndex: Sendable {
     /// 下载了几集」）：「X」与「X第二季」剥完季号后 stem 相同、共享同一个剧目录，
     /// 各自的集放在 S01 / S02 子目录里；把 S* 全扫等于把第二季下过的集算到第一季头上。
     public static func downloadedSorts(seriesName: String, fileManager: FileManager = .default) -> [Int] {
+        downloadedFiles(seriesName: seriesName, fileManager: fileManager).keys.sorted()
+    }
+
+    /// 返回实际完整 MP4 路径，而不是只有集号；供 Finder/删除和缓存对账共同使用。
+    public static func downloadedFiles(seriesName: String, fileManager: FileManager = .default) -> [Int: URL] {
         let stem = SDDownloadEngine.macSeriesStem(seriesName)
         let season = SDDownloadEngine.seasonNumber(fromSeriesName: seriesName)
         let root = SDDownloadEngine.downloadsDir()
@@ -45,18 +59,18 @@ public struct SDEpisodeIndex: Sendable {
             .filter { SDDownloadEngine.isInside($0, root: root) }
         let seasonDirs = folders.flatMap { (try? fileManager.contentsOfDirectory(
             at: $0, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [] }
-        var sorts: Set<Int> = []
+        var candidates: [Int: [URL]] = [:]
         for dir in seasonDirs where Self.seasonNumber(ofDirectory: dir.lastPathComponent) == season {
             let files = (try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
-            for file in files where file.pathExtension.lowercased() == "mp4" {
+            for file in files where file.pathExtension.lowercased() == "mp4" && isPlayableVideoFile(file) && SDDownloadEngine.isInside(file, root: root) {
                 if let sort = SDDownloadEngine.episodeSort(fromFolderName: file.lastPathComponent) {
-                    sorts.insert(sort)
+                    candidates[sort, default: []].append(file)
                 }
             }
         }
-        let result = sorts.sorted()
-        print("MAC_DBG [Index] downloadedSorts name=\(seriesName) season=S\(season) sorts=\(result)")
-        return result
+        return Dictionary(uniqueKeysWithValues: candidates.compactMap { sort, files in
+            preferredEpisodeFolder(files.sorted { $0.path < $1.path }, sort: sort).map { (sort, $0) }
+        })
     }
 
     /// 季目录名（S1 / S01 / s02）→ 季号；不是季目录返回 nil
@@ -92,7 +106,7 @@ public struct SDEpisodeIndex: Sendable {
                 }
                 grouped[sort, default: []].append(item)
             } else if let sort = SDDownloadEngine.episodeSort(fromFolderName: item.lastPathComponent),
-                      ["mp4", "m4v", "mov"].contains(item.pathExtension.lowercased()) {
+                      isPlayableVideoFile(item) {
                 // 平铺 MP4 终态（2026-12-11 用户两次拍板）：
                 // 「epNN.mp4」或「剧名_sNepNN.mp4」直接躺剧目录，导出成功后集目录已删
                 grouped[sort, default: []].append(item)
@@ -212,7 +226,7 @@ public enum SDLibrary {
                 }
                 // 根层剩余集（老「第NN集/」目录 + 平铺 MP4）——与季目录共存时也收录（M6）
                 appendEpisodes(in: entry, seriesName: seriesName, season: nil, fm: fm, into: &items)
-            } else if ["mp4", "m4v", "mov"].contains(entry.pathExtension.lowercased()) {
+            } else if SDEpisodeIndex.isPlayableVideoFile(entry) {
                 items.append(makeSingleFile(entry))
             }
         }

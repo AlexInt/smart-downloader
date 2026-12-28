@@ -149,4 +149,25 @@ final class LibraryTests: XCTestCase {
         let loose = SDLibrary.scan(root: root).first { $0.seriesName == "散装剧" }
         XCTAssertEqual(loose?.seasonNumber, nil, "单层剧目录无季号")
     }
+
+    func testIntermediateMP4NeverAppearsAsPlayableVideo() throws {
+        let folder = try makeHLS("剧/HLS/第01集")
+        let initFile = try makeFlatMP4("剧/HLS/第01集/init.mp4")
+        let remux = try makeFlatMP4("剧/HLS/第01集/ep1.remux.mp4")
+        XCTAssertNil(SDEpisodeIndex.playableSingleFile(folder, fileManager: .default))
+        XCTAssertFalse(SDEpisodeIndex.isPlayableVideoFile(initFile))
+        XCTAssertFalse(SDEpisodeIndex.isPlayableVideoFile(remux))
+        _ = try makeHLS("剧/S01/.sd-export-in-progress")
+        XCTAssertFalse(SDLibrary.scan(root: root).contains { $0.url.path.contains(".sd-export-") })
+    }
+
+    func testDownloadedFilesReturnsRealPath() throws {
+        let old = ProcessInfo.processInfo.environment["SMARTDOWNLOADER_DIR"]
+        setenv("SMARTDOWNLOADER_DIR", root.path, 1)
+        defer { if let old { setenv("SMARTDOWNLOADER_DIR", old, 1) } else { unsetenv("SMARTDOWNLOADER_DIR") } }
+        let file = try makeFlatMP4("Demo/S01/Demo_s01ep01(1).mp4")
+        _ = try makeFlatMP4("Demo/S01/Demo_s01ep02.remux.mp4")
+        XCTAssertEqual(SDEpisodeIndex.downloadedFiles(seriesName: "Demo")[1]?.resolvingSymlinksInPath().path, file.resolvingSymlinksInPath().path)
+        XCTAssertEqual(SDEpisodeIndex.downloadedSorts(seriesName: "Demo"), [1])
+    }
 }

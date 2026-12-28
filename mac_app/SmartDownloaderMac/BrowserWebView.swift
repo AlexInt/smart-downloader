@@ -424,13 +424,19 @@ struct BrowserWebView: NSViewRepresentable {
                 diskQueue.async { [weak self] in
                     guard let self else { return }
                     var task = SDDownloadTask(url: url, title: title)
+                    var episode: DownloadService.EpisodeTask?
                     if let target, !pageName.isEmpty {
-                        let name = SDDramaCache.load(site: target.site, dramaID: target.dramaID)?.name ?? pageName
+                        let cached = SDDramaCache.load(site: target.site, dramaID: target.dramaID)
+                        let name = cached?.name ?? pageName
+                        let sort = target.episodeNumber
+                        if let entry = cached?.episodes.first(where: { $0.sort == sort }) {
+                            episode = DownloadService.EpisodeTask(site: target.site, dramaID: target.dramaID, episodeID: entry.id, sort: sort, title: title)
+                        }
                         let storage = SDDramaCache.storageName(for: name, site: target.site, dramaID: target.dramaID)
                         task = SDDownloadTask(url: url, title: title, seriesName: storage,
                                               episodeSort: target.episodeNumber)
                     }
-                    let taskID = self.downloads.startTaskID(task) ?? self.downloads.taskID(forURL: url)
+                    let taskID = self.downloads.startTaskID(task, episode: episode) ?? self.downloads.taskID(forURL: url)
                     DispatchQueue.main.async { [weak self] in
                         self?.resolve(id, value: ["ok": taskID != nil, "taskID": taskID ?? ""])
                     }
