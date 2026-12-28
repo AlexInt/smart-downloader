@@ -29,6 +29,15 @@ final class OrientationPolicyTests: XCTestCase {
         XCTAssertEqual(OrientationPolicy.fullscreenIntent(angle: 40), .none, "45° 抖动区不动作")
     }
 
+    func testUpsideDownPortraitDoesNotTriggerLandscape() {
+        for angle in [150.0, -150, 180, -180, .infinity, -.infinity, .nan] {
+            XCTAssertFalse(OrientationPolicy.shouldEnter(angle: angle, videoIsLandscape: true, isReady: true))
+            XCTAssertNotEqual(OrientationPolicy.fullscreenIntent(angle: angle), .enter)
+        }
+        XCTAssertEqual(OrientationPolicy.fullscreenIntent(angle: 180), .exit)
+        XCTAssertEqual(OrientationPolicy.fullscreenIntent(angle: 130), .none)
+    }
+
     func testRotationFollowsDeviceDirection() {
         XCTAssertEqual(OrientationPolicy.rotationAngle(forGravityAngle: 90), -.pi / 2)
         XCTAssertEqual(OrientationPolicy.rotationAngle(forGravityAngle: -90), .pi / 2)

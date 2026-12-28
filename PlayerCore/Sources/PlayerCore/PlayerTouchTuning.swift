@@ -10,7 +10,7 @@ public enum PlayerTouchTuning {
     /// 长按 2x：按满 0.30s 才起手（0.15s 会把「起手前顿一下」的横滑误判成 2x）
     public static let longPressDuration: TimeInterval = 0.30
     /// 长按允许的最大位移（识别前；起来后漂移不中断 2x）
-    public static let longPressMaxDistance: CGFloat = 44
+    public static let longPressMaxDistance: CGFloat = 12
     /// 长按松手 / 横滑抬手后的吞单击窗（防止同一次抬手被认成单击 → 误暂停）
     public static let tapSuppression: TimeInterval = 0.25
     /// 横滑锁轴：|dx| > |dy| 且 |dx| 超过这个距离才认领

@@ -30,7 +30,7 @@ public enum OrientationPolicy {
     /// 竖屏中的意图判定：仅横屏片源 + 就绪 + 稳定越进入阈值才进入
     public static func shouldEnter(angle: Double, videoIsLandscape: Bool, isReady: Bool) -> Bool {
         guard videoIsLandscape, isReady else { return false }
-        return abs(angle) >= enterThreshold
+        return angle.isFinite && abs(angle) >= enterThreshold && abs(angle) <= 180 - enterThreshold
     }
 
     /// 全屏中的意图判定：
@@ -42,9 +42,10 @@ public enum OrientationPolicy {
     }
 
     public static func fullscreenIntent(angle: Double) -> FullscreenIntent {
+        guard angle.isFinite, abs(angle) <= 180 else { return .none }
         let absAngle = abs(angle)
-        if absAngle <= exitThreshold { return .exit }
-        if absAngle >= enterThreshold { return .enter }
+        if absAngle <= exitThreshold || absAngle >= 180 - exitThreshold { return .exit }
+        if absAngle >= enterThreshold && absAngle <= 180 - enterThreshold { return .enter }
         return .none
     }
 

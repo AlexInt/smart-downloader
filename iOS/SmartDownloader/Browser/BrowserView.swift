@@ -388,7 +388,7 @@ struct BrowserView: View {
         // 保活容器下浏览页常驻底层：非浏览 tab（如启动时在下载/设置 tab）不自动推入，
         // 避免详情页盖住其它页；回到浏览 tab 时由 onChange(of: selectedTab) 补推
         guard selectedTab == .browser else { return }
-        guard lastAutoDramaKey != target.id else {
+        guard lastAutoDramaKey != target.id, dramaPageTarget?.id != target.id else {
             print("BROWSER: detectDrama SKIP reason=sameKey \(target.id) undoSPA=\(undoSPA)")
             return
         }
@@ -402,6 +402,8 @@ struct BrowserView: View {
 
     /// 用户点击剧集链接（路由已在 decidePolicy 取消）：每次点击都推入原生剧集页
     private func pushDramaPage(_ target: DramaTarget) {
+        guard !routePreferences.useWebDramaPage, selectedTab == .browser else { return }
+        lastAutoDramaKey = target.id
         dramaPageTarget = target
         print("BROWSER: 点击剧集 -> \(target.id) 推入原生剧集页")
     }
