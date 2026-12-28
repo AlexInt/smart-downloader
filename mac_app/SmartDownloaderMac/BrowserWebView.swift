@@ -161,12 +161,20 @@ struct BrowserWebView: NSViewRepresentable {
           back: () => call('back', []),
           forward: () => call('forward', []),
           download: (url, title) => call('download', [url, title]),
-          get_status: () => call('get_status', []),
-          cancel_download: () => call('cancel_download', [])
+          get_status: (id, url) => call('get_status', [id || '', url || '']),
+          cancel_download: (id) => call('cancel_download', [id || ''])
         }
       };
       window.__sdStatus = { state: 'idle', current: 0, total: 0, message: '', output: '' };
-      window.__sdSetStatus = (status) => { window.__sdStatus = status; };
+      window.__sdStatusByURL = new Map();
+      window.__sdSetStatus = (status) => {
+        window.__sdStatus = status;
+        if (status.url) {
+          window.__sdStatusByURL.delete(status.url);
+          window.__sdStatusByURL.set(status.url, status);
+          if (window.__sdStatusByURL.size > 128) window.__sdStatusByURL.delete(window.__sdStatusByURL.keys().next().value);
+        }
+      };
     })();
     """
 
@@ -394,12 +402,14 @@ struct BrowserWebView: NSViewRepresentable {
                         print("MAC_DBG [Download] 浮层下载带剧集上下文 series=\(seriesName) ep=\(target.episodeNumber)")
                     }
                 }
-                resolve(id, value: ["ok": downloads.startTask(task)])
+                let taskID = downloads.startTaskID(task) ?? downloads.taskID(forURL: url)
+                resolve(id, value: ["ok": taskID != nil, "taskID": taskID ?? ""])
             case "get_status":
-                print("MAC_DBG [Bridge] get_status 轮询 current=\(downloads.status()["state"] ?? "-")")
-                resolve(id, value: downloads.status())
+                let taskID = args.first as? String ?? ""
+                let url = args.dropFirst().first as? String ?? ""
+                resolve(id, value: downloads.status(id: taskID.isEmpty ? downloads.taskID(forURL: url) : taskID))
             case "cancel_download":
-                downloads.cancelActive()
+                if let taskID = args.first as? String, !taskID.isEmpty { downloads.cancel(id: taskID) }
                 resolve(id, value: true)
             default:
                 resolve(id, value: NSNull())
@@ -454,6 +464,8 @@ struct BrowserWebView: NSViewRepresentable {
             case "downloading":
                 let pct = total > 0 ? current * 100 / total : 0
                 parent?.statusText = "\(label)下载中 \(current)/\(total) (\(pct)%)"
+            case "saving":
+                parent?.statusText = "\(label)正在保存 MP4"
             case "done":
                 parent?.statusText = "\(label)下载完成"
                 scheduleStatusClear()
@@ -486,7 +498,7 @@ struct BrowserWebView: NSViewRepresentable {
 
         private func resolve(_ id: String, value: Any) {
             print("MAC_DBG [Bridge] resolve id=\(id) value=\(String(describing: value).prefix(100))")
-            web?.evaluateJavaScript("window.__sdResolve(\(id), \(Self.json(value)));") { _, err in
+            web?.evaluateJavaScript("window.__sdResolve(\(Self.json(id)), \(Self.json(value)));") { _, err in
                 if let err { print("MAC_DBG [Bridge] resolve 注入失败 id=\(id): \(err.localizedDescription)") }
             }
         }

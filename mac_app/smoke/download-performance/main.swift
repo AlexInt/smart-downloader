@@ -86,7 +86,7 @@ fetcher.gate.leave()
 precondition(until(30) { errors == taskCount && service.activeCount == 0 })
 timer.invalidate()
 precondition(service.activeTasks().isEmpty)
-precondition(delivered < 200 && progressDeliveries < 100, "进度更新洪泛未修复")
+precondition(delivered < 200 && progressDeliveries < 100, "进度更新洪泛未修复: \(delivered) total / \(progressDeliveries) progress")
 precondition(ticks >= 10 && worstGap < 0.5, "主线程心跳严重阻塞")
 print("PERF [CHECK] \(taskCount * fetcher.segments) slice events; \(delivered) status deliveries, \(errors) terminal errors, main ticks=\(ticks), worst gap=\(Int(worstGap * 1000))ms")
 print("PASS real DownloadService queue snapshots + coalescing + main run loop")
@@ -103,6 +103,8 @@ struct SuccessFetcher: SDFetching {
 }
 let fixture = try Data(contentsOf: root.appendingPathComponent("fixture.ts"))
 let successful = DownloadService(fetcher: SuccessFetcher(fixture: fixture))
+let previousMP4 = root.appendingPathComponent("success0.mp4")
+try Data("old verified MP4".utf8).write(to: previousMP4)
 var exported = Set<String>()
 successful.onStatus = { status in
     if status["state"] as? String == "done",
@@ -119,4 +121,47 @@ for path in exported {
     precondition((try! FileManager.default.attributesOfItem(atPath: path)[.size] as! NSNumber).intValue > 0)
     precondition(!FileManager.default.fileExists(atPath: URL(fileURLWithPath: path).deletingPathExtension().path))
 }
-print("PASS three real MP4 remux outputs, no leftover HLS directories")
+precondition(try! String(contentsOf: previousMP4, encoding: .utf8) == "old verified MP4")
+print("PASS three real MP4 remux outputs, prior same-name file preserved")
+
+// Test cancellation of exactly one queued task. Remaining tasks must keep their own identity.
+let scopedFetcher = StressFetcher()
+let scoped = DownloadService(fetcher: scopedFetcher)
+let ids = (0..<5).map { i in
+    scoped.startTaskID(SDDownloadTask(url: "https://mock.invalid/scoped\(i)/index.m3u8", title: "scoped\(i)"))!
+}
+scoped.cancel(id: ids[4])
+precondition(until(2) { scoped.status(id: ids[4])["state"] as? String == "error" })
+precondition(scoped.activeTasks().count == 4)
+for id in ids.prefix(4) { precondition(scoped.status(id: id)["id"] as? String == id) }
+scopedFetcher.gate.leave()
+precondition(until(20) { scoped.activeCount == 0 })
+print("PASS cancellation isolated to task ID")
+
+// Failed and cancelled exports do not replace older finished outputs.
+let prior = root.appendingPathComponent("preserve.mp4")
+try Data("prior".utf8).write(to: prior)
+let failed = DownloadService(fetcher: SuccessFetcher(fixture: fixture), exporter: { _, _ in
+    throw SDDownloadError.network("synthetic remux failure")
+})
+let failedID = failed.startTaskID(SDDownloadTask(url: "https://mock.invalid/failure/index.m3u8", title: "preserve"))!
+precondition(until(10) { failed.status(id: failedID)["state"] as? String == "error" })
+precondition(try! String(contentsOf: prior, encoding: .utf8) == "prior")
+let entered = DispatchSemaphore(value: 0)
+let gate = DispatchGroup(); gate.enter()
+let cancellable = DownloadService(fetcher: SuccessFetcher(fixture: fixture), exporter: { playlist, title in
+    entered.signal()
+    gate.wait()
+    return try SDMP4Exporter.export(playlist: playlist, preferredName: title)
+})
+let cancelID = cancellable.startTaskID(SDDownloadTask(url: "https://mock.invalid/cancel/index.m3u8", title: "preserve"))!
+var exportEntered = false
+precondition(until(10) {
+    if !exportEntered { exportEntered = entered.wait(timeout: .now()) == .success }
+    return exportEntered
+})
+cancellable.cancel(id: cancelID)
+gate.leave()
+precondition(until(10) { cancellable.status(id: cancelID)["state"] as? String == "error" })
+precondition(try! String(contentsOf: prior, encoding: .utf8) == "prior")
+print("PASS failed/cancelled remux retains prior MP4")

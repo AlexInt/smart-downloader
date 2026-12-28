@@ -33,6 +33,7 @@ struct MacDownloadsView: View {
     @State private var scanGeneration = 0
     @State private var expandedSeries: Set<String> = []
     @State private var pendingDelete: SDLibraryItem?
+    @State private var deletionError: String?
     @State private var activeTasks: [DownloadService.ActiveTask] = []
     /// 下载根目录现状（外接盘没接上 → 回落态，页面顶部挂横幅）
     @State private var dirStatus: SDDownloadEngine.SDDownloadsDirStatus?
@@ -63,12 +64,22 @@ struct MacDownloadsView: View {
                                                  set: { if !$0 { pendingDelete = nil } }),
                             titleVisibility: .visible) {
             Button("删除", role: .destructive) {
-                if let item = pendingDelete { SDLibrary.delete(item: item) }
+                guard let item = pendingDelete else { return }
                 pendingDelete = nil
-                refresh()
+                DispatchQueue.global(qos: .utility).async {
+                    let ok = SDLibrary.delete(item: item)
+                    DispatchQueue.main.async {
+                        if !ok { deletionError = "无法删除「\(item.title)」，文件和记录已保留。" }
+                        refresh()
+                    }
+                }
             }
             Button("取消", role: .cancel) { pendingDelete = nil }
         }
+        .alert("删除失败", isPresented: Binding(get: { deletionError != nil },
+                                              set: { if !$0 { deletionError = nil } })) {
+            Button("好") { deletionError = nil }
+        } message: { Text(deletionError ?? "") }
     }
 
     // MARK: - 头部

@@ -42,6 +42,9 @@ final class DramaDetailViewModel: ObservableObject {
         downloads.onEpisodeStatus = { [weak self] status in
             self?.apply(status)
         }
+        for status in downloads.episodeStatuses(site: target.site, dramaID: target.dramaID) {
+            episodeSnapshots[status.episode.sort] = status.snapshot
+        }
     }
 
     // MARK: - 阶段派生（镜像 iOS Shared/DownloadModels.swift EpisodePhaseResolver）

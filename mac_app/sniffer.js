@@ -190,6 +190,7 @@
   }
 
   function renderSelect() {
+    var previous = sel.value;
     while (sel.options.length) sel.remove(0);
     if (!found.length) {
       sel.appendChild(new Option('未检测到视频', ''));
@@ -200,6 +201,7 @@
       var short = f.url.length > 60 ? f.url.slice(0, 57) + '...' : f.url;
       sel.appendChild(new Option('[' + f.source + '] ' + short, f.url));
     }
+    if (previous && found.some(function(f) { return f.url === previous; })) sel.value = previous;
   }
   renderSelect();
 
@@ -207,6 +209,7 @@
 
   function setBtn(text, bg, color, disabled) {
     if (window.__sdDbg) console.log('[SNIFFER] setBtn:', text);
+    if (nativeShell && dlBtn.textContent === text && dlBtn.disabled === !!disabled) return;
     dlBtn.textContent = text;
     dlBtn.disabled = !!disabled;
     if (nativeShell) {
@@ -248,14 +251,21 @@
 
   // 取消 / 重试：下载中显示「取消」，失败后显示「重试」（B4）。
   var lastKnownURL = '';
+  var taskByURL = new Map();
+  var pendingURLs = new Set();
+  function selectedURL() { return sel.value || (found.length ? found[found.length - 1].url : ''); }
   var cancelBtn = makeBtn();
   cancelBtn.className = nativeShell ? 'sd-paper-button' : '';
   cancelBtn.style.display = 'none';
   cancelBtn.onclick = function () {
     if (cancelBtn.dataset.mode === 'cancel') {
-      pywebview.api.cancel_download();
-    } else if (cancelBtn.dataset.mode === 'retry' && lastKnownURL) {
-      pywebview.api.download(lastKnownURL, document.title || '');
+      if (nativeShell) {
+        var id = taskByURL.get(selectedURL());
+        if (id) pywebview.api.cancel_download(id);
+      } else pywebview.api.cancel_download();
+    } else if (cancelBtn.dataset.mode === 'retry') {
+      if (nativeShell) startDownload();
+      else if (lastKnownURL) pywebview.api.download(lastKnownURL, document.title || '');
     }
   };
   function showCancel() {
@@ -271,19 +281,25 @@
   function hideAux() { cancelBtn.style.display = 'none'; }
 
   function startDownload() {
-    var url = sel.value || (found.length ? found[found.length - 1].url : '');
-    if (!url) return;
+    var url = selectedURL();
+    if (!url || pendingURLs.has(url)) return;
     lastKnownURL = url;
+    pendingURLs.add(url);
     setBtn('开始下载...', '#0a84ff', '#fff', true);
-    showCancel();
-    // Bug B（2026-12-11）：入队被去重跳过（同 URL 已在排队/飞行）时
-    // 原来忽略返回值，按钮永远停在「开始下载...」。ok=false → 直接回「下载视频」。
+    if (!nativeShell) showCancel(); else hideAux();
     pywebview.api.download(url, document.title || '').then(function (r) {
-      if (r && r.ok === false) {
+      pendingURLs.delete(url);
+      if (nativeShell && r && r.taskID) {
+        taskByURL.set(url, r.taskID);
+        pywebview.api.get_status(r.taskID, url).then(applyState);
+      } else if (r && r.ok === false && url === selectedURL()) {
         setBtn('已在下载队列', '#5e5ce6', '#fff', false);
-        setTimeout(function () { updateButton(); }, 1500);
+        setTimeout(updateButton, 1500);
         hideAux();
       }
+    }).catch(function () {
+      pendingURLs.delete(url);
+      if (url === selectedURL()) { updateButton(); hideAux(); }
     });
   }
   dlBtn.onclick = startDownload;
@@ -323,40 +339,62 @@
   var lastBridgePoll = 0;
   function applyState(st) {
     if (!st) return;
+    if (nativeShell) {
+      var url = selectedURL();
+      if (pendingURLs.has(url)) return;
+      if (st.state === 'idle') { updateButton(); hideAux(); return; }
+      if (!st.id || st.url !== url) return;
+      if (taskByURL.get(url) && taskByURL.get(url) !== st.id) return;
+      taskByURL.set(url, st.id);
+    }
     if (window.__sdDbg && st.state !== lastState) console.log('[SNIFFER] poll state:', lastState, '→', st.state);
     if (st.state === 'downloading') {
       var pct = st.total ? Math.round(st.current / st.total * 100) : 0;
       setBtn('下载中 ' + st.current + '/' + st.total + ' (' + pct + '%)', '#0a84ff', '#fff', true);
       showCancel();
-    } else if (st.state === 'waiting' || st.state === 'parsing') {
-      setBtn(st.state === 'waiting' ? '排队中...' : '解析中...', '#5e5ce6', '#fff', true);
+    } else if (st.state === 'waiting' || st.state === 'parsing' || st.state === 'saving') {
+      setBtn(st.state === 'waiting' ? '排队中...' : st.state === 'saving' ? '正在保存 MP4...' : '解析中...', '#5e5ce6', '#fff', true);
       showCancel();
     } else if (st.state === 'done' || st.state === 'error') {
       // 终态：完成 →「已下载 ✓」禁用（防止误点重复下载，2026-12-11 用户实报）；
       // 失败 → 恢复「下载视频」+ 重试入口。详情都在原生顶栏。
       if (st.state === 'done') {
-        var finURL = sel.value || (found.length ? found[found.length - 1].url : '');
+        var finURL = nativeShell ? st.url : selectedURL();
         if (finURL) downloadedURL = finURL;
         setBtn('已下载 ✓', '#48484a', '#fff', true);
         hideAux();
       } else {
         hideAux();
         setBtn('下载视频', '#30d158', '#fff', false);
-        if (lastKnownURL) showRetry();
+        if (nativeShell ? taskByURL.has(selectedURL()) : lastKnownURL) showRetry();
       }
     } else if (st.state === 'idle' && st.state !== lastState) {
       updateButton();
     }
     lastState = st.state;
   }
+  sel.addEventListener('change', function () {
+    hideAux();
+    updateButton();
+    if (!nativeShell) return;
+    var url = selectedURL();
+    pywebview.api.get_status(taskByURL.get(url) || '', url).then(function(st) {
+      if (url === selectedURL()) applyState(st);
+    }).catch(function(){});
+  });
   setInterval(function () {
-    // 主通道：原生推送的 __sdStatus
-    if (window.__sdStatus) applyState(window.__sdStatus);
-    // 兜底：每 2s 走一次桥（推送链因页面重注入断掉时仍能追上状态）
+    var url = selectedURL();
+    if (nativeShell) {
+      var status = window.__sdStatusByURL && window.__sdStatusByURL.get(url);
+      if (status) applyState(status);
+    } else if (window.__sdStatus) applyState(window.__sdStatus);
     var now = Date.now();
     if (now - lastBridgePoll > 2000 && window.pywebview && pywebview.api) {
       lastBridgePoll = now;
-      pywebview.api.get_status().then(applyState).catch(function () {});
+      if (nativeShell) pywebview.api.get_status(taskByURL.get(url) || '', url).then(function(st) {
+        if (url === selectedURL()) applyState(st);
+      }).catch(function(){});
+      else pywebview.api.get_status().then(applyState).catch(function(){});
     }
   }, 500);
 })();
