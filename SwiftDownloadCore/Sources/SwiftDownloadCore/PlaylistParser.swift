@@ -29,6 +29,7 @@ public enum SDPlaylistParser {
     /// 在 master 播放列表中取最高 BANDWIDTH 的子列表地址；媒体列表返回 nil
     public static func bestVariantURI(in text: String) -> String? {
         let lines = text.components(separatedBy: .newlines)
+        guard hasHeader(lines) else { return nil }
         var best: (bandwidth: Int, uri: String)?
         var index = 0
         while index < lines.count {
@@ -56,7 +57,14 @@ public enum SDPlaylistParser {
         return Int(line[range].dropFirst("BANDWIDTH=".count)) ?? 0
     }
 
+    private static func hasHeader(_ lines: [String]) -> Bool {
+        lines.first(where: { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty })?
+            .trimmingCharacters(in: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FEFF}"))) == "#EXTM3U"
+    }
+
     public static func parse(text: String, base: URL) -> SDPlaylist {
+        let lines = text.components(separatedBy: .newlines)
+        guard hasHeader(lines) else { return SDPlaylist() }
         var result = SDPlaylist()
         var mediaSequence = 0
         var currentKey: URL?
@@ -66,13 +74,14 @@ public enum SDPlaylistParser {
         var pendingDuration: Double?
         var uriOffsets: [String: Int] = [:]
 
-        for rawLine in text.components(separatedBy: .newlines) {
-            let line = rawLine.trimmingCharacters(in: .whitespaces)
+        for rawLine in lines {
+            let line = rawLine.trimmingCharacters(in: CharacterSet.whitespaces.union(CharacterSet(charactersIn: "\u{FEFF}")))
             if line.isEmpty { continue }
 
             if line.hasPrefix("#EXT-X-MEDIA-SEQUENCE:") {
-                mediaSequence = Int(line.dropFirst("#EXT-X-MEDIA-SEQUENCE:".count)
-                    .trimmingCharacters(in: .whitespaces)) ?? 0
+                guard let parsed = Int(line.dropFirst("#EXT-X-MEDIA-SEQUENCE:".count)
+                    .trimmingCharacters(in: .whitespaces)), parsed >= 0 else { return SDPlaylist() }
+                mediaSequence = parsed
             } else if line.hasPrefix("#EXT-X-KEY:") {
                 if line.contains("METHOD=NONE") {
                     currentKey = nil
@@ -86,25 +95,35 @@ public enum SDPlaylistParser {
                     result.initURL = URL(string: uri, relativeTo: base)?.absoluteURL
                 }
             } else if line.hasPrefix("#EXT-X-BYTERANGE:") {
-                pendingByteRange = parseByteRange(line.dropFirst("#EXT-X-BYTERANGE:".count))
+                guard let range = parseByteRange(line.dropFirst("#EXT-X-BYTERANGE:".count)) else { return SDPlaylist() }
+                pendingByteRange = range
             } else if line.hasPrefix("#EXTINF:") {
                 let value = line.dropFirst("#EXTINF:".count)
                 let firstField = value.split(separator: ",").first ?? ""
-                pendingDuration = Double(firstField.trimmingCharacters(in: .whitespaces)) ?? 0
+                guard let duration = Double(firstField.trimmingCharacters(in: .whitespaces)),
+                      duration.isFinite, duration >= 0, duration <= 86_400 else { return SDPlaylist() }
+                pendingDuration = duration
             } else if line.hasPrefix("#") {
                 continue
             } else {
-                guard let segmentURL = URL(string: line, relativeTo: base)?.absoluteURL else { continue }
-                let iv = currentIV ?? sequenceIV(mediaSequence + index)
+                guard let segmentURL = URL(string: line, relativeTo: base)?.absoluteURL,
+                      let scheme = segmentURL.scheme, ["https","http","file"].contains(scheme),
+                      let duration = pendingDuration else { return SDPlaylist() }
+                let (sequence, overflow) = mediaSequence.addingReportingOverflow(index)
+                guard !overflow else { return SDPlaylist() }
+                let iv = currentIV ?? sequenceIV(sequence)
                 var byteRange = pendingByteRange
-                if byteRange != nil {
+                if var range = byteRange {
                     let uriKey = segmentURL.absoluteString
-                    let offset = byteRange!.offset ?? uriOffsets[uriKey] ?? 0
-                    byteRange!.offset = offset
-                    uriOffsets[uriKey] = offset + byteRange!.length
+                    let offset = range.offset ?? uriOffsets[uriKey] ?? 0
+                    let (end, rangeOverflow) = offset.addingReportingOverflow(range.length)
+                    guard !rangeOverflow, offset >= 0 else { return SDPlaylist() }
+                    range.offset = offset
+                    byteRange = range
+                    uriOffsets[uriKey] = end
                 }
                 result.segments.append(SDSegment(url: segmentURL, keyURL: currentKey, iv: iv,
-                                                 byteRange: byteRange, duration: pendingDuration ?? 0))
+                                                 byteRange: byteRange, duration: duration))
                 if let key = currentKey { result.keyURLs.insert(key.absoluteString) }
                 index += 1
                 pendingByteRange = nil
@@ -122,11 +141,15 @@ public enum SDPlaylistParser {
     }
 
     public static func parseByteRange(_ raw: Substring) -> SDByteRange? {
-        let parts = raw.split(separator: "@")
-        guard let first = parts.first,
+        let parts = raw.split(separator: "@", omittingEmptySubsequences: false)
+        guard parts.count <= 2, let first = parts.first,
               let length = Int(first.trimmingCharacters(in: .whitespaces)), length > 0 else { return nil }
         var offset: Int?
-        if parts.count > 1 { offset = Int(parts[1].trimmingCharacters(in: .whitespaces)) }
+        if parts.count == 2 {
+            guard let value = Int(parts[1].trimmingCharacters(in: .whitespaces)), value >= 0,
+                  !value.addingReportingOverflow(length).overflow else { return nil }
+            offset = value
+        }
         return SDByteRange(length: length, offset: offset)
     }
 

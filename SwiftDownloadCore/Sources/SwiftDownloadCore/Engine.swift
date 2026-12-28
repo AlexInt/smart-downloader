@@ -1,4 +1,5 @@
 import Foundation
+import Darwin
 
 // MARK: - 落盘布局（平台注入）
 
@@ -9,11 +10,14 @@ import Foundation
 public struct SDDownloadLayout: Sendable {
     public let parentDirectory: @Sendable (SDDownloadTask, URL) -> URL
     public let folderBase: @Sendable (SDDownloadTask) -> String
+    public let replaceExistingHLS: Bool
 
     public init(parentDirectory: @escaping @Sendable (SDDownloadTask, URL) -> URL,
-                folderBase: @escaping @Sendable (SDDownloadTask) -> String) {
+                folderBase: @escaping @Sendable (SDDownloadTask) -> String,
+                replaceExistingHLS: Bool = true) {
         self.parentDirectory = parentDirectory
         self.folderBase = folderBase
+        self.replaceExistingHLS = replaceExistingHLS
     }
 
     /// Mac 平铺布局（2026-12-11 用户两次拍板）：
@@ -23,17 +27,15 @@ public struct SDDownloadLayout: Sendable {
         parentDirectory: { task, root in
             guard let seriesName = task.seriesName, task.episodeSort != nil else { return root }
             let season = SDDownloadEngine.seasonNumber(fromSeriesName: seriesName)
-            let stem = SDDownloadEngine.seriesDisplayName(seriesName)
-                ?? (SDDownloadEngine.sanitizeTitle(seriesName) ?? "download")
+            let stem = SDDownloadEngine.macSeriesStem(seriesName)
             return root.appendingPathComponent("\(stem)/\(String(format: "S%02d", season))", isDirectory: true)
         },
         folderBase: { task in
-            guard let seriesName = task.seriesName, let sort = task.episodeSort else { return task.title }
+            guard let seriesName = task.seriesName, let sort = task.episodeSort else { return SDDownloadEngine.sanitizeTitle(task.title) ?? "download" }
             let season = SDDownloadEngine.seasonNumber(fromSeriesName: seriesName)
-            let stem = SDDownloadEngine.seriesDisplayName(seriesName)
-                ?? (SDDownloadEngine.sanitizeTitle(seriesName) ?? "download")
+            let stem = SDDownloadEngine.macSeriesStem(seriesName)
             return "\(stem)_\(String(format: "s%02d", season))ep\(String(format: "%02d", sort))"
-        })
+        }, replaceExistingHLS: false)
 }
 
 // MARK: - 核心下载引擎（GCD + 信号量，纯 Foundation）
@@ -44,6 +46,7 @@ public final class SDDownloadEngine: @unchecked Sendable {
     public static let maxConcurrency = 6
     public static let globalSliceBudget = 12
     private static let globalSliceSlots = DispatchSemaphore(value: globalSliceBudget)
+    private static let commitLock = NSLock()
 
     private let fetcher: any SDFetching
     private let layout: SDDownloadLayout
@@ -397,36 +400,32 @@ public final class SDDownloadEngine: @unchecked Sendable {
             // 落盘布局由平台注入：Mac 平铺季目录、iOS 保留「剧名/第NN集」。
             let parentDir = layout.parentDirectory(task, root)
             let folderBase = layout.folderBase(task)
+            guard Self.isInside(parentDir, root: root, permitRoot: true),
+                  Self.isSafeComponent(folderBase) else { throw SDDownloadError.invalidOutputPath }
             try FileManager.default.createDirectory(at: parentDir, withIntermediateDirectories: true)
-            if task.seriesName != nil, let sort = task.episodeSort {
-                let siblings = (try? FileManager.default.contentsOfDirectory(
-                    at: parentDir, includingPropertiesForKeys: nil)) ?? []
-                for sibling in siblings
-                // review M4：只删「视频产物」——HLS 目录（含 playlist.m3u8）或视频单文件。
-                // 不过滤的话 notes_s02ep10.txt 这种尾巴碰巧像 epNN 的普通文件也会被删。
-                where Self.episodeSort(fromFolderName: sibling.lastPathComponent) == sort
-                      && (FileManager.default.fileExists(
-                            atPath: sibling.appendingPathComponent("playlist.m3u8").path)
-                          || ["mp4", "m4v", "mov"].contains(sibling.pathExtension.lowercased())) {
-                    try? FileManager.default.removeItem(at: sibling)
-                }
-            }
-            let folder = parentDir.appendingPathComponent(Self.uniqueFolderName(base: folderBase, in: parentDir),
-                                                          isDirectory: true)
-            // H1（review 2026-12-11）：改名重构时误删了这行，切片 moveItem 到不存在的目录必失败
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            guard Self.isInside(parentDir, root: root, permitRoot: true) else { throw SDDownloadError.invalidOutputPath }
+
+            // staging 与最终文件同卷；旧产物在新清单和所有切片准备完之前绝不动。
+            let staging = parentDir.appendingPathComponent(".sd-stage-" + UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: staging, withIntermediateDirectories: false)
+            var preserveStaging = false
+            defer { if !preserveStaging { try? FileManager.default.removeItem(at: staging) } }
             let ext = isTS ? "ts" : "m4s"
             for index in 0..<playlist.segments.count {
+                if cancelled() { throw SDDownloadError.cancelled }
                 let source = tempDir.appendingPathComponent(Self.tempSegName(index))
-                let dest = folder.appendingPathComponent(String(format: "seg_%06d.%@", index, ext))
+                let dest = staging.appendingPathComponent(String(format: "seg_%06d.%@", index, ext))
                 try FileManager.default.moveItem(at: source, to: dest)
             }
             if !isTS, let initData {
-                try initData.write(to: folder.appendingPathComponent("init.mp4"))
+                try initData.write(to: staging.appendingPathComponent("init.mp4"))
             }
             let playlistText = Self.buildLocalPlaylist(segments: playlist.segments, isTS: isTS)
+            try playlistText.write(to: staging.appendingPathComponent("playlist.m3u8"), atomically: true, encoding: .utf8)
+            let folder = try Self.commitPlaylist(staging: staging, parent: parentDir, base: folderBase,
+                                                  replaceEpisode: layout.replaceExistingHLS && task.seriesName != nil && task.episodeSort != nil,
+                                                  root: root, cancelled: cancelled, preserveStaging: &preserveStaging)
             let playlistURL2 = folder.appendingPathComponent("playlist.m3u8")
-            try playlistText.write(to: playlistURL2, atomically: true, encoding: .utf8)
             onStatus(SDTaskSnapshot(state: .done(output: ""), current: playlist.segments.count,
                                     total: playlist.segments.count, outputURL: playlistURL2,
                                     isHLSFolder: true))
@@ -449,6 +448,68 @@ public final class SDDownloadEngine: @unchecked Sendable {
 
     // MARK: 本地产物工具（纯静态，供宿主与测试复用）
 
+    /// 只允许真实路径位于已选择目录内，避免标题产生意外子目录。
+    public static func isInside(_ candidate: URL, root: URL, permitRoot: Bool = false) -> Bool {
+        let parent = root.standardizedFileURL.resolvingSymlinksInPath().path
+        let path = candidate.standardizedFileURL.resolvingSymlinksInPath().path
+        return (permitRoot && path == parent) || path.hasPrefix(parent + "/")
+    }
+
+    private static func isSafeComponent(_ name: String) -> Bool {
+        !name.isEmpty && name != "." && name != ".." && !name.hasPrefix(".")
+            && !name.contains("/") && !name.contains("\u{0000}")
+    }
+
+    /// 只在提交处串行。对已有完整 HLS 目录做同卷原子交换；其余情况只新增，
+    /// 从不提前移除旧 MP4，也不删除无法确认归属的目录。
+    private static func commitPlaylist(staging: URL, parent: URL, base: String, replaceEpisode: Bool,
+                                       root: URL, cancelled: () -> Bool, preserveStaging: inout Bool) throws -> URL {
+        commitLock.lock()
+        defer { commitLock.unlock() }
+        if cancelled() { throw SDDownloadError.cancelled }
+        let fm = FileManager.default
+        let preferred = parent.appendingPathComponent(base, isDirectory: true)
+        guard isInside(preferred, root: root) else { throw SDDownloadError.invalidOutputPath }
+        if replaceEpisode, fm.fileExists(atPath: preferred.appendingPathComponent("playlist.m3u8").path),
+           (try? preferred.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink != true {
+            // RENAME_SWAP 原子交换两个目录；交换失败时旧目录仍在原位。
+            guard renameatx_np(AT_FDCWD, staging.path, AT_FDCWD, preferred.path, UInt32(RENAME_SWAP)) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            if cancelled() {
+                // 此刻 staging 持有旧目录；交换回去后 defer 只删除新文件。
+                guard renameatx_np(AT_FDCWD, staging.path, AT_FDCWD, preferred.path, UInt32(RENAME_SWAP)) == 0 else {
+                    // 恢复失败时保留旧数据到可见的独立备份，不让 staging 清理误删旧文件。
+                    let backup = parent.appendingPathComponent("Recovered-" + UUID().uuidString, isDirectory: true)
+                    preserveStaging = true
+                    try? fm.moveItem(at: staging, to: backup)
+                    throw SDDownloadError.network("取消时未能恢复原目录")
+                }
+                throw SDDownloadError.cancelled
+            }
+            return preferred
+        }
+        let folder = parent.appendingPathComponent(uniqueFolderName(base: base, in: parent), isDirectory: true)
+        guard isInside(folder, root: root) else { throw SDDownloadError.invalidOutputPath }
+        try fm.moveItem(at: staging, to: folder)
+        if cancelled() {
+            try? fm.removeItem(at: folder)
+            throw SDDownloadError.cancelled
+        }
+        return folder
+    }
+
+    public static func macSeriesStem(_ name: String) -> String {
+        let normalized = sanitizeTitle(seriesDisplayName(name)) ?? "download"
+        var result = ""
+        for character in normalized {
+            let next = result + String(character)
+            if next.utf8.count > 200 { break }
+            result = next
+        }
+        return result.isEmpty ? "download" : result
+    }
+
     public static func tempSegName(_ index: Int) -> String {
         String(format: "seg_%06d.bin", index)
     }
@@ -464,7 +525,7 @@ public final class SDDownloadEngine: @unchecked Sendable {
 
     public static func buildLocalPlaylist(segments: [SDSegment], isTS: Bool) -> String {
         let maxDuration = segments.map(\.duration).max() ?? 0
-        let target = max(1, Int(maxDuration.rounded(.up)))
+        let target = max(1, Int(max(0, min(maxDuration.isFinite ? maxDuration : 0, 86_400)).rounded(.up)))
         var lines = ["#EXTM3U", "#EXT-X-VERSION:3",
                      "#EXT-X-TARGETDURATION:\(target)", "#EXT-X-PLAYLIST-TYPE:VOD"]
         if !isTS { lines.append(#"#EXT-X-MAP:URI="init.mp4""#) }
@@ -504,7 +565,7 @@ public final class SDDownloadEngine: @unchecked Sendable {
     /// 「XX Season 4」→「XX」；「XX S05」→「XX」。无季号尾巴原样返回。
     /// 目录名再走 sanitizeTitle（文件系统非法字符）。
     public static func seriesDisplayName(_ name: String) -> String? {
-        let patterns = [#"\s*第\s*([一二三四五六七八九十]|\d+)\s*季\s*$"#,
+        let patterns = [#"\s*第\s*([一二三四五六七八九十]+|\d+)\s*季\s*$"#,
                         #"\s*Season\s*\d+\s*$"#,
                         #"(?:^|\s)S\s*\d+\s*$"#]
         var trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -545,7 +606,8 @@ public final class SDDownloadEngine: @unchecked Sendable {
     /// **这是全库唯一的「名字 → 集号」入口**：调用方不要再自己 format/parse。
     public static func episodeSort(fromFolderName name: String) -> Int? {
         let stem = (name as NSString).deletingPathExtension
-        for text in [stem, name] {
+        for rawText in [stem, name] {
+            let text = rawText.replacingOccurrences(of: #"\s*\(\d+\)$"#, with: "", options: .regularExpression)
             // epNN 须锚定结尾（含 sNNepNN 变体，如「剧名_s02ep10」），
             // 避免误伤含 ep 的普通词；第NN集保持非锚定（兼容「第01集(1)」去重后缀）。
             // 注意 sNNepNN 只取 ep 后的数字（s02 是季号，不能混进集号）。

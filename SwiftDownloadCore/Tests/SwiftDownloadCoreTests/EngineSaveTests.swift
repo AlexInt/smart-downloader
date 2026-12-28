@@ -80,4 +80,41 @@ final class EngineSaveTests: XCTestCase {
             atPath: root.appendingPathComponent("散装电影/playlist.m3u8").path),
             "散装任务落 root/title/（parentDir=root 已存在，历史上一直可用）")
     }
+    func testRedownloadAndCancelKeepPriorVideoUntilCommit() throws {
+        let task = SDDownloadTask(url: "https://mock.invalid/test.m3u8", title: "第01集",
+                                  seriesName: "Demo Show", episodeSort: 1)
+        let parent = SDDownloadLayout.macFlat.parentDirectory(task, root)
+        let folder = parent.appendingPathComponent(SDDownloadLayout.macFlat.folderBase(task))
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let oldPlaylist = folder.appendingPathComponent("playlist.m3u8")
+        try Data("old playable playlist".utf8).write(to: oldPlaylist)
+        let oldMP4 = parent.appendingPathComponent("Demo_Show_s01ep01.mp4")
+        try Data("old mp4".utf8).write(to: oldMP4)
+        let engine = SDDownloadEngine(fetcher: MockFetcher())
+        let cancelled = expectation(description: "cancel while saving")
+        var terminal: SDTaskSnapshot?
+        engine.run(task: task, taskID: "cancel", onStatus: { snap in
+            if snap.state == .saving { engine.setCancelled("cancel", true) }
+            if snap.state.isFinished { terminal = snap }
+        }, completion: { cancelled.fulfill() })
+        wait(for: [cancelled], timeout: 10)
+        XCTAssertEqual(terminal?.state, .failed(message: "已取消"))
+        XCTAssertEqual(try String(contentsOf: oldPlaylist), "old playable playlist")
+        XCTAssertEqual(try String(contentsOf: oldMP4), "old mp4")
+        let newOutput = try XCTUnwrap(runTask(task)?.outputURL)
+        XCTAssertTrue(try String(contentsOf: newOutput).contains("#EXTM3U"))
+        XCTAssertNotEqual(newOutput.standardizedFileURL, oldPlaylist.standardizedFileURL)
+        XCTAssertEqual(try String(contentsOf: oldPlaylist), "old playable playlist")
+        XCTAssertEqual(try String(contentsOf: oldMP4), "old mp4", "HLS 落盘成功仍不应提前删除原 MP4")
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: parent.path).contains { $0.hasPrefix(".sd-stage-") })
+        XCTAssertEqual(SDEpisodeIndex.downloadedSorts(seriesName: "Demo Show"), [1])
+    }
+
+    func testTitleCannotEscapeDownloadRoot() {
+        let task = SDDownloadTask(url: "https://mock.invalid/test.m3u8", title: "../demo")
+        let output = runTask(task)?.outputURL
+        XCTAssertNotNil(output)
+        XCTAssertTrue(output.map { SDDownloadEngine.isInside($0, root: root) } ?? false)
+    }
+
 }

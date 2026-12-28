@@ -36,16 +36,18 @@ public struct SDEpisodeIndex: Sendable {
     /// 下载了几集」）：「X」与「X第二季」剥完季号后 stem 相同、共享同一个剧目录，
     /// 各自的集放在 S01 / S02 子目录里；把 S* 全扫等于把第二季下过的集算到第一季头上。
     public static func downloadedSorts(seriesName: String, fileManager: FileManager = .default) -> [Int] {
-        guard let display = SDDownloadEngine.seriesDisplayName(seriesName),
-              let stem = SDDownloadEngine.sanitizeTitle(display) else { return [] }
+        let stem = SDDownloadEngine.macSeriesStem(seriesName)
         let season = SDDownloadEngine.seasonNumber(fromSeriesName: seriesName)
         let root = SDDownloadEngine.downloadsDir()
-        let seasonDirs = (try? fileManager.contentsOfDirectory(
-            at: root.appendingPathComponent(stem, isDirectory: true),
-            includingPropertiesForKeys: nil)) ?? []
+        // 兼容之前未安全化的目录（只读，且必须仍在根目录内）。
+        let legacy = SDDownloadEngine.seriesDisplayName(seriesName) ?? seriesName
+        let folders = Set([stem, legacy]).map { root.appendingPathComponent($0, isDirectory: true) }
+            .filter { SDDownloadEngine.isInside($0, root: root) }
+        let seasonDirs = folders.flatMap { (try? fileManager.contentsOfDirectory(
+            at: $0, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [] }
         var sorts: Set<Int> = []
         for dir in seasonDirs where Self.seasonNumber(ofDirectory: dir.lastPathComponent) == season {
-            let files = (try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+            let files = (try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
             for file in files where file.pathExtension.lowercased() == "mp4" {
                 if let sort = SDDownloadEngine.episodeSort(fromFolderName: file.lastPathComponent) {
                     sorts.insert(sort)
@@ -70,7 +72,7 @@ public struct SDEpisodeIndex: Sendable {
 
     public static func scan(seriesDirectory dir: URL) -> SDEpisodeIndex {
         let fm = FileManager.default
-        let subs = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
+        let subs = (try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
         var grouped: [Int: [URL]] = [:]
         var unparsed: [URL] = []
         for item in subs {
@@ -180,7 +182,7 @@ public enum SDLibrary {
         let fm = FileManager.default
         let dir = root ?? SDDownloadEngine.downloadsDir()
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        guard let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey]) else {
+        guard let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else {
             return []
         }
         var items: [SDLibraryItem] = []
@@ -197,7 +199,7 @@ public enum SDLibrary {
                 // 剧名/SNN/ 两层季布局（2026-12-11 用户拍板）：季目录逐层进列表。
                 // review M6：季目录不能「非空即跳过根层」——混合存量（老「第NN集/」目录 +
                 // 新 SNN 目录共存）时两层都要收录。
-                let subs = (try? fm.contentsOfDirectory(at: entry, includingPropertiesForKeys: [.isDirectoryKey])) ?? []
+                let subs = (try? fm.contentsOfDirectory(at: entry, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles])) ?? []
                 let seasonDirs = subs.filter {
                     ((try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false)
                         && seasonNumber(fromDirName: $0.lastPathComponent) != nil

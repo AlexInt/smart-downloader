@@ -51,6 +51,7 @@ public enum SDDownloadError: LocalizedError, Equatable, Sendable {
     case cancelled
     case network(String)
     case invalidURL
+    case invalidOutputPath
 
     public var errorDescription: String? {
         switch self {
@@ -64,6 +65,7 @@ public enum SDDownloadError: LocalizedError, Equatable, Sendable {
             return "切片下载不完整 (期望 \(expected) 字节, 实得 \(got))"
         case .network(let detail): return "网络错误：\(detail)"
         case .invalidURL: return "无效的 URL"
+        case .invalidOutputPath: return "文件名称或保存目录不有效"
         }
     }
 }

@@ -59,9 +59,9 @@ public final class SDURLSessionFetcher: SDFetching, @unchecked Sendable {
         }
     }
 
-    private func httpData(for request: URLRequest) throws -> Data {
+    private func httpData(for request: URLRequest) throws -> (Data, URLResponse) {
         let semaphore = DispatchSemaphore(value: 0)
-        var outcome: Result<Data, Error>?
+        var outcome: Result<(Data, URLResponse), Error>?
         let task = session.dataTask(with: request) { data, response, error in
             if let error {
                 outcome = .failure(error)
@@ -70,7 +70,7 @@ public final class SDURLSessionFetcher: SDFetching, @unchecked Sendable {
                     if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                         throw SDDownloadError.badStatus(http.statusCode)
                     }
-                    outcome = .success(data)
+                    outcome = .success((data, response))
                 } catch { outcome = .failure(error) }
             } else {
                 outcome = .failure(SDDownloadError.network("空响应"))
@@ -85,26 +85,35 @@ public final class SDURLSessionFetcher: SDFetching, @unchecked Sendable {
         return try result.get()
     }
 
-    private func makeRequest(_ url: URL, byteRange: SDByteRange?) -> (URLRequest, Int?) {
+    private func makeRequest(_ url: URL, byteRange: SDByteRange?) throws -> URLRequest {
         var request = URLRequest(url: url)
         request.timeoutInterval = 30
         for (field, value) in Self.browserHeaders {
             request.setValue(value, forHTTPHeaderField: field)
         }
-        var expected: Int?
-        if let range = byteRange, let offset = range.offset {
-            request.setValue("bytes=\(offset)-\(offset + range.length - 1)", forHTTPHeaderField: "Range")
-            expected = range.length
+        if let range = byteRange {
+            let offset = range.offset ?? 0
+            let (end, overflow) = offset.addingReportingOverflow(range.length)
+            guard offset >= 0, range.length > 0, !overflow else { throw SDDownloadError.notMediaPlaylist }
+            request.setValue("bytes=\(offset)-\(end - 1)", forHTTPHeaderField: "Range")
         }
-        return (request, expected)
+        return request
     }
 
-    private func trimToRange(_ payload: Data, expected: Int?) throws -> Data {
-        guard let expected else { return payload }
-        guard payload.count >= expected else {
-            throw SDDownloadError.shortSegment(expected: expected, got: payload.count)
+    /// 206 需要请求区间一致；忽略 Range 的 200 必须从绝对偏移截取。
+    public static func normalizeRange(_ payload: Data, response: URLResponse, range: SDByteRange?) throws -> Data {
+        guard let range else { return payload }
+        let offset = range.offset ?? 0
+        let (end, overflow) = offset.addingReportingOverflow(range.length)
+        guard offset >= 0, range.length > 0, !overflow else { throw SDDownloadError.notMediaPlaylist }
+        if let http = response as? HTTPURLResponse, http.statusCode == 206 {
+            let expected = "bytes \(offset)-\(end - 1)/"
+            guard http.value(forHTTPHeaderField: "Content-Range")?.lowercased().hasPrefix(expected) == true,
+                  payload.count == range.length else { throw SDDownloadError.network("服务器返回了错误的切片范围") }
+            return payload
         }
-        return payload.count > expected ? Data(payload.prefix(expected)) : payload
+        guard payload.count >= end else { throw SDDownloadError.shortSegment(expected: end, got: payload.count) }
+        return Data(payload.dropFirst(offset).prefix(range.length))
     }
 
     public func fetchData(_ url: URL, byteRange: SDByteRange?, retries: Int) throws -> Data {
@@ -115,9 +124,9 @@ public final class SDURLSessionFetcher: SDFetching, @unchecked Sendable {
         var lastError: Error = SDDownloadError.network("未知")
         for attempt in 0...retries {
             do {
-                let (request, expected) = makeRequest(url, byteRange: byteRange)
-                let payload = try httpData(for: request)
-                return try trimToRange(payload, expected: expected)
+                let request = try makeRequest(url, byteRange: byteRange)
+                let (payload, response) = try httpData(for: request)
+                return try Self.normalizeRange(payload, response: response, range: byteRange)
             } catch {
                 lastError = error
                 if isConnectionLevelError(error) {
@@ -198,10 +207,10 @@ public final class SDURLSessionFetcher: SDFetching, @unchecked Sendable {
             comps.host = ip.contains(":") ? "[\(ip)]" : ip
             guard let ipURL = comps.url else { continue }
             do {
-                var (request, expected) = makeRequest(ipURL, byteRange: byteRange)
+                var request = try makeRequest(ipURL, byteRange: byteRange)
                 request.setValue(host, forHTTPHeaderField: "Host")
-                let payload = try httpData(for: request)
-                return try trimToRange(payload, expected: expected)
+                let (payload, response) = try httpData(for: request)
+                return try Self.normalizeRange(payload, response: response, range: byteRange)
             } catch { lastError = error; continue }
         }
         throw lastError
