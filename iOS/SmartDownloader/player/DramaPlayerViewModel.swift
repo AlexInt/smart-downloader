@@ -52,6 +52,7 @@ final class DramaPlayerViewModel: ObservableObject {
     /// 期间 syncTime 显示锁定在目标位置，seek 完成回调清锁、真实时钟无缝接管；
     /// load/stop（切集/退页）也清，防止锁遗留到新 item
     private var pendingSeekFraction: Double?
+    private var seekGeneration = 0
     /// 是否正在播（驱动竖屏中央播放/暂停大按钮，画布 19:57）。
     /// 周期回调 0.25s 刷新一次足够（按钮只做显示，动作走 togglePlayback）；
     /// togglePlayback 与 load 里另即时刷新一次，避免点按后按钮要等一个周期才翻面。
@@ -290,6 +291,7 @@ final class DramaPlayerViewModel: ObservableObject {
         statusWatch = nil
         endFastForward()
         cancelScrubThenEndGesture()   // 切集打断拖动：丢预览 + 手势收尾（不 seek）
+        seekGeneration &+= 1
         pendingSeekFraction = nil     // 切集丢弃在飞 seek 的目标锁（新 item 进度从零算）
         hideScrubHudNow()
         loadError = nil
@@ -564,6 +566,7 @@ final class DramaPlayerViewModel: ObservableObject {
             print("PLAYER_DBG [Playback] seek SKIP reason=badDuration total=\(total)")
             return
         }
+        guard fraction.isFinite else { return }
         let ratio = min(max(fraction, 0), 1)
         pendingSeekFraction = ratio   // 在飞期间显示锁定目标（syncTime 里的钳制）
         if abs(ratio - lastLoggedSeek) > 0.05 {
@@ -572,20 +575,15 @@ final class DramaPlayerViewModel: ObservableObject {
         }
         showScrubHud(reason: "seek")
         let target = CMTime(seconds: total * ratio, preferredTimescale: 600)
-        if let completion {
-            player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
-                // seek 回调队列文档未承诺主线程；VM 状态只在主线程碰，显式回主队列
-                DispatchQueue.main.async {
-                    self.pendingSeekFraction = nil   // 已落地，真实时钟接管显示
-                    completion()
-                }
-            }
-        } else {
-            player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { _ in
-                // 无 completion 的调用方（菜单重播）也要清锁，否则进度冻结在目标
-                DispatchQueue.main.async { [weak self] in
-                    self?.pendingSeekFraction = nil
-                }
+        seekGeneration &+= 1
+        let generation = seekGeneration
+        player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero) { [weak self, weak item] finished in
+            DispatchQueue.main.async {
+                guard let self, let item, self.seekGeneration == generation,
+                      self.player.currentItem === item else { return }
+                self.pendingSeekFraction = nil
+                if finished { completion?() }
+                else { self.syncTime(self.player.currentTime()) }
             }
         }
         syncTime(target)
@@ -710,6 +708,7 @@ final class DramaPlayerViewModel: ObservableObject {
 
     func stop() {
         print("PLAYER_DBG [Playback] stop")
+        seekGeneration &+= 1
         pendingSeekFraction = nil     // 退页丢弃在飞 seek 的目标锁
         // 退出前把本集位置落盘（趁 item 还在），再拆观察器与播放器
         progressTracker?.detach()
