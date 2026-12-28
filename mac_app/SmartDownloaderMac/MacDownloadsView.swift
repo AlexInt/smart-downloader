@@ -13,14 +13,29 @@ struct MacDownloadsView: View {
         case completed = "已下载"
     }
 
-    @ObservedObject var service: DownloadService
+    let service: DownloadService
     @State private var page: Page = .active
+    private struct SeasonGroup: Identifiable {
+        let number: Int
+        let items: [SDLibraryItem]
+        var id: Int { number }
+    }
+    private struct SeriesGroup: Identifiable {
+        let name: String
+        let loose: [SDLibraryItem]
+        let seasons: [SeasonGroup]
+        let count: Int
+        var id: String { name }
+    }
     @State private var items: [SDLibraryItem] = []
+    @State private var seriesGroups: [SeriesGroup] = []
+    @State private var standalone: [SDLibraryItem] = []
+    @State private var scanGeneration = 0
     @State private var expandedSeries: Set<String> = []
     @State private var pendingDelete: SDLibraryItem?
     @State private var activeTasks: [DownloadService.ActiveTask] = []
     /// 下载根目录现状（外接盘没接上 → 回落态，页面顶部挂横幅）
-    @State private var dirStatus = SDDownloadEngine.downloadsDirStatus()
+    @State private var dirStatus: SDDownloadEngine.SDDownloadsDirStatus?
     /// 记录里指向的文件已经不在磁盘上的集数（「另有 N 集在没接上的位置」）
     @State private var missingRecorded = 0
     /// 横幅关闭：只关本次运行，状态反复时不再骚扰（2026-12-12 拍板）
@@ -34,14 +49,14 @@ struct MacDownloadsView: View {
         }
         .background(PaperColor.paper)
         .onAppear {
-            refresh()
+            if page == .completed { refresh() }
             refreshTasks()
             refreshDirStatus()
             // 下载目录可能被设置页/外接盘换过：进页再补扫一次存量封面
             MacDownloadCovers.backfillMissingCovers()
         }
         .onReceive(Timer.publish(every: 0.8, on: .main, in: .common).autoconnect()) { _ in
-            refreshTasks()
+            if page == .active { refreshTasks() }
         }
         .confirmationDialog("删除「\(pendingDelete?.title ?? "")」？",
                             isPresented: Binding(get: { pendingDelete != nil },
@@ -68,12 +83,12 @@ struct MacDownloadsView: View {
             }
             HStack(spacing: 8) {
                 segment(page == .active ? "下载中 \(activeTasks.count)" : "下载中",
-                        selected: page == .active) { page = .active }
+                        selected: page == .active) { page = .active; refreshTasks() }
                 segment(page == .completed ? "已下载 \(items.count)" : "已下载",
                         selected: page == .completed) { page = .completed; refresh() }
                 Spacer()
             }
-            if dirStatus.isFallback, !bannerDismissed { fallbackBanner }
+            if dirStatus?.isFallback == true, !bannerDismissed { fallbackBanner }
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 12)
@@ -116,7 +131,7 @@ struct MacDownloadsView: View {
     }
 
     private var bannerText: String {
-        var text = "选定的下载位置暂时用不了（\(dirStatus.reason ?? "外接盘未连接")），现在先存到默认位置 "
+        var text = "选定的下载位置暂时用不了（\(dirStatus?.reason ?? "外接盘未连接")），现在先存到默认位置 "
             + shortDefaultDir
         if missingRecorded > 0 {
             text += "；另有 \(missingRecorded) 集在没接上的位置，接回磁盘就能打开"
@@ -132,12 +147,12 @@ struct MacDownloadsView: View {
 
     /// 探一次目录现状 + 缺文件集数（不阻塞主线程，缺文件统计走后台）
     private func refreshDirStatus() {
-        SDDownloadEngine.invalidateDownloadsDirCache()
-        dirStatus = SDDownloadEngine.downloadsDirStatus()
-        print("MAC_DBG [DownloadDir] 下载页 statusFallback=\(dirStatus.isFallback) reason=\(dirStatus.reason ?? "-")")
         DispatchQueue.global(qos: .utility).async {
-            let missing = SDDramaCache.recordedFoldersMissingCount()
+            SDDownloadEngine.invalidateDownloadsDirCache()
+            let status = SDDownloadEngine.downloadsDirStatus()
+            let missing = status.isFallback ? SDDramaCache.recordedFoldersMissingCount() : 0
             DispatchQueue.main.async {
+                dirStatus = status
                 missingRecorded = missing
             }
         }
@@ -239,21 +254,13 @@ struct MacDownloadsView: View {
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(seriesNames, id: \.self) { series in
-                            let seasons = seasonNumbers(of: series)
+                        ForEach(seriesGroups) { series in
                             seriesHeader(series)
-                            if expandedSeries.contains(series) {
-                                if seasons.isEmpty {
-                                    ForEach(items.filter { $0.seriesName == series }) { item in
-                                        row(item, indent: true)
-                                    }
-                                } else {
-                                    ForEach(seasons, id: \.self) { season in
-                                        seasonHeader(series, season: season)
-                                        ForEach(items.filter { $0.seriesName == series && $0.seasonNumber == season }) { item in
-                                            row(item, indent: true)
-                                        }
-                                    }
+                            if expandedSeries.contains(series.name) {
+                                ForEach(series.loose) { item in row(item, indent: true) }
+                                ForEach(series.seasons) { season in
+                                    seasonHeader(season)
+                                    ForEach(season.items) { item in row(item, indent: true) }
                                 }
                             }
                         }
@@ -267,20 +274,8 @@ struct MacDownloadsView: View {
         }
     }
 
-    private var seriesNames: [String] {
-        Set(items.compactMap(\.seriesName)).sorted()
-    }
-
-    private func seasonNumbers(of series: String) -> [Int] {
-        Set(items.filter { $0.seriesName == series }.compactMap(\.seasonNumber)).sorted()
-    }
-
-    private var standalone: [SDLibraryItem] {
-        items.filter { $0.seriesName == nil }
-    }
-
-    private func seriesHeader(_ series: String) -> some View {
-        let eps = items.filter { $0.seriesName == series }
+    private func seriesHeader(_ group: SeriesGroup) -> some View {
+        let series = group.name
         let expanded = expandedSeries.contains(series)
         return HStack(spacing: 6) {
             PaperChevronShape(pointsLeft: !expanded)
@@ -289,7 +284,7 @@ struct MacDownloadsView: View {
             Text(series)
                 .font(PaperFont.cn(13))
                 .foregroundStyle(PaperColor.paperInk)
-            Text("\(eps.count) 集")
+            Text("\(group.count) 集")
                 .font(PaperFont.cn(11))
                 .foregroundStyle(PaperColor.paperFaint)
             Spacer()
@@ -302,13 +297,12 @@ struct MacDownloadsView: View {
         }
     }
 
-    private func seasonHeader(_ series: String, season: Int) -> some View {
-        let eps = items.filter { $0.seriesName == series && $0.seasonNumber == season }
-        return HStack(spacing: 6) {
-            Text(String(format: "S%02d", season))
+    private func seasonHeader(_ season: SeasonGroup) -> some View {
+        HStack(spacing: 6) {
+            Text(String(format: "S%02d", season.number))
                 .font(PaperFont.cn(11))
                 .foregroundStyle(PaperColor.paperFaint)
-            Text("\(eps.count) 集")
+            Text("\(season.items.count) 集")
                 .font(PaperFont.cn(10))
                 .foregroundStyle(PaperColor.paperFaint)
             Spacer()
@@ -374,18 +368,41 @@ struct MacDownloadsView: View {
     }
 
     private func refresh() {
-        DispatchQueue.global(qos: .userInitiated).async {
+        scanGeneration += 1
+        let generation = scanGeneration
+        DispatchQueue.global(qos: .utility).async {
             let scanned = SDLibrary.scan()
+            // 一次分组在后台完成，SwiftUI body 不再为每部剧、每一季反复遍历全库。
+            let bySeries = Dictionary(grouping: scanned.compactMap { item -> (String, SDLibraryItem)? in
+                item.seriesName.map { ($0, item) }
+            }, by: { $0.0 })
+            let groups = bySeries.keys.sorted().map { name -> SeriesGroup in
+                let episodes = bySeries[name, default: []].map { $0.1 }
+                let bySeason = Dictionary(grouping: episodes.compactMap { item -> (Int, SDLibraryItem)? in
+                    item.seasonNumber.map { ($0, item) }
+                }, by: { $0.0 })
+                let seasons = bySeason.keys.sorted().map { number in
+                    SeasonGroup(number: number, items: bySeason[number, default: []].map { $0.1 })
+                }
+                return SeriesGroup(name: name, loose: episodes.filter { $0.seasonNumber == nil },
+                                   seasons: seasons, count: episodes.count)
+            }
+            let loose = scanned.filter { $0.seriesName == nil }
             DispatchQueue.main.async {
+                guard scanGeneration == generation else { return }
+                let oldNames = Set(seriesGroups.map(\.name))
+                let names = Set(groups.map(\.name))
+                expandedSeries = expandedSeries.intersection(names).union(names.subtracting(oldNames))
                 items = scanned
-                expandedSeries = Set(scanned.compactMap(\.seriesName))
+                seriesGroups = groups
+                standalone = loose
             }
         }
     }
 
     private func refreshTasks() {
         let tasks = service.activeTasks()
-        if tasks.map(\.id) != activeTasks.map(\.id) || tasks.map(\.current) != activeTasks.map(\.current) {
+        if tasks != activeTasks {
             activeTasks = tasks
         }
     }

@@ -15,7 +15,7 @@ struct SmartDownloaderMacApp: App {
     @State private var canGoForward = false
     @State private var statusText = ""
     @State private var showDownloads = false
-    @State private var downloads = DownloadService()
+    @StateObject private var downloads = DownloadService()
     @State private var dramaTarget: DramaTargetBox?
     /// 剧集页返回栈：「猜你喜欢」点进去是**同页切剧**，返回键要能逐层退回上一部（对齐 iOS 的 push/pop）
     @State private var dramaHistory: [DramaTargetBox] = []
@@ -33,7 +33,7 @@ struct SmartDownloaderMacApp: App {
             HStack(spacing: 0) {
                 MacSidebar(selection: $sidebarSelection,
                            collapsed: $sidebarCollapsed,
-                           downloadsBadge: downloads.activeTasks().count)
+                           downloadsBadge: downloads.activeCount)
                 // 剧集页是**导航页**不是浮窗（2026-12-11 用户要求）：侧边栏留在左边，
                 // 右侧内容区整个换成剧集页，返回就回到原来那页。
                 // ZStack 而不是 switch：浏览页的 WKWebView 保持挂载，返回时不用重新加载。
@@ -80,9 +80,11 @@ struct SmartDownloaderMacApp: App {
             // 回到前台：磁盘可能刚插上/拔掉，清掉 2 秒缓存重新探
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 favoriteSync.sync(.foreground)
-                SDDownloadEngine.invalidateDownloadsDirCache()
-                let status = SDDownloadEngine.downloadsDirStatus()
-                print("MAC_DBG [DownloadDir] 回到前台 重新探测 fallback=\(status.isFallback) effective=\(status.effective.path)")
+                DispatchQueue.global(qos: .utility).async {
+                    SDDownloadEngine.invalidateDownloadsDirCache()
+                    let status = SDDownloadEngine.downloadsDirStatus()
+                    print("MAC_DBG [DownloadDir] 回到前台 重新探测 fallback=\(status.isFallback) effective=\(status.effective.path)")
+                }
             }
             .onChange(of: sidebarSelection) { _ in
                 if dramaTarget != nil {

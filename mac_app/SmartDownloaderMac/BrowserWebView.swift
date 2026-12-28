@@ -58,9 +58,7 @@ struct BrowserWebView: NSViewRepresentable {
             WKUserScript(source: PlayerPopupGuardScript.source, injectionTime: .atDocumentStart, forMainFrameOnly: false)
         )
         downloads.onStatus = { [weak coordinator = context.coordinator] status in
-            DispatchQueue.main.async {
-                coordinator?.applyDownloadStatus(status)
-            }
+            coordinator?.applyDownloadStatus(status)
         }
         context.coordinator.urlObservation = web.observe(\.url, options: [.initial, .new]) { [weak coordinator = context.coordinator] webView, _ in
             DispatchQueue.main.async {
@@ -438,6 +436,8 @@ struct BrowserWebView: NSViewRepresentable {
         }
 
         func applyDownloadStatus(_ status: [String: Any]) {
+            statusClearWork?.cancel()
+            statusClearWork = nil
             let state = status["state"] as? String ?? "idle"
             let current = status["current"] as? Int ?? 0
             let total = status["total"] as? Int ?? 0

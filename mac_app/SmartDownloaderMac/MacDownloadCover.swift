@@ -13,8 +13,7 @@ import SwiftDownloadCore
 /// （与剧集页/我的页同一个 `MacCoverHarvester`，站点图床是密文，URLSession 直拉必失败）。
 /// 收割失败只记日志，下次启动补扫时再试。
 ///
-/// 线程约定：排队/收割/写盘都在主线程串行做（WebKit 必须在主线程；每次拷贝几十 KB），
-/// 扫描磁盘与查库在后台队列。
+/// 线程约定：主线程只负责排队和 WebKit 收割；查库、探测和封面写盘在 utility 串行队列。
 enum MacDownloadCovers {
     static let fileName = "cover.jpg"
 
@@ -26,6 +25,7 @@ enum MacDownloadCovers {
 
     private static var jobs: [Job] = []
     private static var busy = false
+    private static let ioQueue = DispatchQueue(label: "smartdownloader.download-cover", qos: .utility)
 
     // MARK: - 下载完成入口
 
@@ -33,7 +33,7 @@ enum MacDownloadCovers {
     /// - Parameter downloadedPath: 刚下载完的产物路径（HLS 集目录 / playlist.m3u8 / 最终 MP4 均可）。
     static func install(site: String, dramaID: String, downloadedPath: String) {
         guard !site.isEmpty, !dramaID.isEmpty else { return }
-        let directories = coverDirectories(for: URL(fileURLWithPath: downloadedPath))
+        let directories = missingDirectories(coverDirectories(for: URL(fileURLWithPath: downloadedPath)))
         guard !directories.isEmpty else { return }
         print("MAC_DBG [DownloadCover] install key=\(site)#\(dramaID) path=\(downloadedPath) dirs=\(directories.map(\.path))")
         DispatchQueue.main.async {
@@ -44,10 +44,10 @@ enum MacDownloadCovers {
     // MARK: - 存量补图
 
     /// 扫描当前下载目录，把「已经下过视频、文件夹里还没有 cover.jpg」的目录补上封面。
-    /// 启动时 / 进下载页 / 改下载目录后调用；扫描在后台，收割与写盘回到主线程串行。
+    /// 启动时 / 进下载页 / 改下载目录后调用；扫描与写盘在后台，WebKit 收割回主线程串行。
     static func backfillMissingCovers() {
-        let root = SDDownloadEngine.downloadsDir().standardizedFileURL
-        DispatchQueue.global(qos: .utility).async {
+        ioQueue.async {
+            let root = SDDownloadEngine.downloadsDir().standardizedFileURL
             let candidates = backfillCandidates(root: root)
             guard !candidates.isEmpty else {
                 print("MAC_DBG [DownloadCover] backfill 无缺图目录 root=\(root.path)")
@@ -189,13 +189,17 @@ enum MacDownloadCovers {
 
     // MARK: - 主线程串行队列
 
-    private static func enqueue(site: String, dramaID: String, directories: [URL]) {
+    private static func missingDirectories(_ directories: [URL]) -> [URL] {
         let fm = FileManager.default
-        let missing = directories.filter { dir in
+        return directories.filter { dir in
             var isDir: ObjCBool = false
             return fm.fileExists(atPath: dir.path, isDirectory: &isDir) && isDir.boolValue && !hasCover(dir)
         }
-        guard !missing.isEmpty else { return }
+    }
+
+    private static func enqueue(site: String, dramaID: String, directories: [URL]) {
+        guard !directories.isEmpty else { return }
+        let missing = directories
         let key = "\(site)#\(dramaID)"
         if let index = jobs.firstIndex(where: { "\($0.site)#\($0.dramaID)" == key }) {
             jobs[index].directories = merged(jobs[index].directories, missing)
@@ -220,18 +224,29 @@ enum MacDownloadCovers {
         busy = true
         let job = jobs.removeFirst()
         let key = "\(job.site)#\(job.dramaID)"
-        if let cached = MacCoverCache.validURL(site: job.site, dramaID: job.dramaID) {
-            let ok = write(cached, to: job.directories)
-            print("MAC_DBG [DownloadCover] cache \(ok ? "ok" : "FAIL") key=\(key) dirs=\(job.directories.map(\.lastPathComponent))")
-            finishOne()
-            return
-        }
-        print("MAC_DBG [DownloadCover] harvest key=\(key) dirs=\(job.directories.map(\.lastPathComponent))")
-        let target = SDDramaTarget(site: job.site, dramaID: job.dramaID, episodeNumber: 1)
-        MacCoverHarvester.harvest(target: target) { url in
-            let ok = url.map { write($0, to: job.directories) } ?? false
-            print("MAC_DBG [DownloadCover] harvest \(ok ? "ok" : "FAIL") key=\(key) dirs=\(job.directories.map(\.lastPathComponent))")
-            finishOne()
+        ioQueue.async {
+            let missing = missingDirectories(job.directories)
+            guard !missing.isEmpty else {
+                DispatchQueue.main.async { finishOne() }
+                return
+            }
+            if let cached = MacCoverCache.validURL(site: job.site, dramaID: job.dramaID) {
+                let ok = write(cached, to: missing)
+                print("MAC_DBG [DownloadCover] cache \(ok ? "ok" : "FAIL") key=\(key)")
+                DispatchQueue.main.async { finishOne() }
+                return
+            }
+            DispatchQueue.main.async {
+                print("MAC_DBG [DownloadCover] harvest key=\(key)")
+                let target = SDDramaTarget(site: job.site, dramaID: job.dramaID, episodeNumber: 1)
+                MacCoverHarvester.harvest(target: target) { url in
+                    ioQueue.async {
+                        let ok = url.map { write($0, to: missing) } ?? false
+                        print("MAC_DBG [DownloadCover] harvest \(ok ? "ok" : "FAIL") key=\(key)")
+                        DispatchQueue.main.async { finishOne() }
+                    }
+                }
+            }
         }
     }
 

@@ -56,7 +56,7 @@ final class DramaDetailViewModel: ObservableObject {
             return .done
         case .failed(let message):
             // 手动取消不算失败：回到未下载态，可以再点（对齐 iOS）
-            return message.contains("已手动取消") ? .idle : .failed(message)
+            return (message.contains("已手动取消") || message == "已取消") ? .idle : .failed(message)
         case .waiting:
             return .queued
         case .parsing, .saving:
@@ -336,7 +336,7 @@ final class DramaDetailViewModel: ObservableObject {
 
     /// 取消某一集（对齐 iOS contextMenu 取消下载）
     func requestCancel(_ episode: SDCachedEpisode) {
-        downloads.cancelEpisode(sort: episode.sort)
+        downloads.cancelEpisode(site: target.site, dramaID: target.dramaID, sort: episode.sort)
     }
 
     /// 点删除图标/右键删除：**只登记待删集**，由页面弹确认框，确认后才真删。
@@ -451,10 +451,11 @@ final class DramaDetailViewModel: ObservableObject {
         downloadGeneration += 1
         let generation = downloadGeneration
         if all { isFetchingLinks = true }
+        var snapshots = episodeSnapshots
         for episode in episodes {
-            // 重试同集先清旧快照；waiting 让格子立刻进入排队淡环
-            episodeSnapshots[episode.sort] = SDTaskSnapshot(state: .waiting)
+            snapshots[episode.sort] = SDTaskSnapshot(state: .waiting)
         }
+        episodeSnapshots = snapshots
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             guard let self else { return }
             for episode in episodes {
@@ -487,7 +488,11 @@ final class DramaDetailViewModel: ObservableObject {
     }
 
     private func apply(_ status: DownloadService.EpisodeStatus) {
-        episodeSnapshots[status.episode.sort] = status.snapshot
+        // 共享队列也在下载别的剧；不能让其他剧的进度重绘（或污染）本剧选集格。
+        guard status.episode.site == target.site, status.episode.dramaID == target.dramaID else { return }
+        if episodeSnapshots[status.episode.sort] != status.snapshot {
+            episodeSnapshots[status.episode.sort] = status.snapshot
+        }
         if case .done = status.snapshot.state, var current = drama {
             if let index = current.episodes.firstIndex(where: { $0.id == status.episode.episodeID }) {
                 current.episodes[index].downloaded = true
