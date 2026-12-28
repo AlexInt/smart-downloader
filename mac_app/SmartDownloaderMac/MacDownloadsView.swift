@@ -17,7 +17,13 @@ struct MacDownloadsView: View {
     let service: DownloadService
     var onOpenDrama: (SDDramaTarget) -> Void = { _ in }
     var dataRevision: Int = 0
-    @State private var page: Page = .active
+    @State private var page: Page = {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-downloadLibraryPreview") { return .completed }
+        #endif
+        return .active
+    }()
+    @State private var previewOpened = false
     private struct SeasonGroup: Identifiable {
         let number: Int
         let items: [SDLibraryItem]
@@ -30,11 +36,14 @@ struct MacDownloadsView: View {
         let count: Int
         let displayName: String
         let dramaTarget: SDDramaTarget?
+        var metadata: SDDramaCardMetadata
+        let metadataTarget: SDDramaTarget?
+        let season: Int?
         let cover: NSImage?
         let bytes: Int64
         let newest: Date
         var allItems: [SDLibraryItem] { loose + seasons.flatMap(\.items) }
-        var id: String { name }
+        var id: String { "\(name.utf8.count):\(name):\(season.map(String.init) ?? "legacy")" }
     }
     @State private var items: [SDLibraryItem] = []
     @State private var seriesGroups: [SeriesGroup] = []
@@ -46,8 +55,9 @@ struct MacDownloadsView: View {
     @State private var search = ""
     private enum LibrarySort: String, CaseIterable {
         case newest = "最新下载", oldest = "最早下载", largest = "容量从大到小", smallest = "容量从小到大"
+        case playHigh = "播放数从高到低", playLow = "播放数从低到高"
     }
-    @State private var sort: LibrarySort = .newest
+    @AppStorage("MacDownloads.librarySort") private var sort: LibrarySort = .newest
     @State private var editing = false
     @State private var selectedCards = Set<String>()
     @State private var pendingBulk: [SDLibraryItem] = []
@@ -61,6 +71,7 @@ struct MacDownloadsView: View {
     @State private var deletionError: String?
     @State private var activeTasks: [DownloadService.ActiveTask] = []
     @State private var taskCovers: [String: NSImage] = [:]
+    @State private var taskMetadata: [String: SDDramaCardMetadata] = [:]
     @State private var loadingCoverKeys = Set<String>()
     /// 下载根目录现状（外接盘没接上 → 回落态，页面顶部挂横幅）
     @State private var dirStatus: SDDownloadEngine.SDDownloadsDirStatus?
@@ -81,6 +92,9 @@ struct MacDownloadsView: View {
             refreshTasks()
             refreshDirStatus()
             // 下载目录可能被设置页/外接盘换过：进页再补扫一次存量封面
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-downloadLibraryPreview") { return }
+            #endif
             MacDownloadCovers.backfillMissingCovers()
         }
         .onReceive(Timer.publish(every: 0.8, on: .main, in: .common).autoconnect()) { _ in
@@ -281,7 +295,7 @@ struct MacDownloadsView: View {
         Dictionary(grouping: tasks, by: { $0.seriesName.map { "series:" + $0 } ?? "task:" + $0.id }).map { key, values in
             let series = values.first?.seriesName
             return TaskGroup(id: key, series: series,
-                             title: seriesGroups.first(where: { $0.name == series })?.displayName ?? values.first?.displaySeries ?? series ?? values.first?.title ?? "",
+                             title: seriesGroups.first(where: { $0.name == series || ($0.name == SDDownloadEngine.macSeriesStem(series ?? "") && $0.season == SDDownloadEngine.seasonNumber(fromSeriesName: series)) })?.displayName ?? values.first?.displaySeries ?? series ?? values.first?.title ?? "",
                              tasks: values)
         }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
     }
@@ -315,7 +329,7 @@ struct MacDownloadsView: View {
     }
 
     private func taskGroupRow(_ group: TaskGroup, failed: Bool) -> some View {
-        let entry = group.series.flatMap { series in seriesGroups.first { $0.name == SDDownloadEngine.macSeriesStem(series) } }
+        let entry = group.series.flatMap { series in seriesGroups.first { $0.name == SDDownloadEngine.macSeriesStem(series) && $0.season == SDDownloadEngine.seasonNumber(fromSeriesName: series) } }
         let expanded = expandedTasks.contains(group.id + (failed ? "-failed" : "-active"))
         let key = group.id + (failed ? "-failed" : "-active")
         let related = group.series.map { series in activeTasks.filter { $0.seriesName == series } } ?? group.tasks
@@ -339,6 +353,14 @@ struct MacDownloadsView: View {
                             Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 10))
                         }.foregroundStyle(PaperColor.paperInk)
                     }.buttonStyle(.plain)
+                    if let stats = entry?.metadata ?? group.series.flatMap({ taskMetadata[$0] }),
+                       stats.playCount != nil || stats.tags != nil {
+                        HStack(spacing: 5) {
+                            Image(systemName: "play.fill").font(.system(size: 8))
+                            Text(stats.displayPlayCount)
+                            if let tags = stats.tags { Text("· " + tags).lineLimit(1) }
+                        }.font(PaperFont.cn(10)).foregroundStyle(PaperColor.paperFaint)
+                    }
                     Text(group.series == nil ? stateLabel(group.tasks[0]) : "已完成 \(complete)/\(count) 集 · 下载中 \(active) · 失败 \(errors)")
                         .font(PaperFont.cn(11)).foregroundStyle(PaperColor.paperInkSub)
                     ProgressView(value: min(1, progress)).tint(PaperColor.paperCinnabar)
@@ -407,7 +429,7 @@ struct MacDownloadsView: View {
 
     private var completedList: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let name = selectedSeries, let group = seriesGroups.first(where: { $0.name == name }) {
+            if let name = selectedSeries, let group = seriesGroups.first(where: { $0.id == name }) {
                 HStack {
                     Button { selectedSeries = nil } label: { Label("返回下载库", systemImage: "chevron.left") }.buttonStyle(.plain)
                     Text(group.displayName).font(PaperFont.serif(16, .medium))
@@ -433,7 +455,7 @@ struct MacDownloadsView: View {
                     }.buttonStyle(.plain)
                     if editing {
                         Button("删除所选 (\(selectedCards.count))") {
-                            pendingBulk = seriesGroups.filter { selectedCards.contains("series:" + $0.name) }.flatMap(\.allItems)
+                            pendingBulk = seriesGroups.filter { selectedCards.contains("series:" + $0.id) }.flatMap(\.allItems)
                                 + standalone.filter { selectedCards.contains("item:" + $0.id) }
                         }.buttonStyle(.plain).foregroundStyle(PaperColor.paperCinnabar).disabled(selectedCards.isEmpty)
                     }
@@ -444,14 +466,16 @@ struct MacDownloadsView: View {
                     ScrollView {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 142, maximum: 220), spacing: 16)], spacing: 18) {
                             ForEach(filteredGroups) { group in
-                                libraryCard(id: "series:" + group.name, title: group.displayName,
-                                            detail: "\(group.count) 集 · " + ByteCountFormatter.string(fromByteCount: group.bytes, countStyle: .file), image: group.cover) {
-                                    if let target = group.dramaTarget { onOpenDrama(target) }
-                                    else { selectedSeries = group.name }
+                                libraryCard(id: "series:" + group.id, title: group.displayName,
+                                            detail: "\(group.count) 集 · " + ByteCountFormatter.string(fromByteCount: group.bytes, countStyle: .file), image: group.cover, metadata: group.metadata) {
+                                    openGroup(group)
                                 }
                                 .contextMenu {
                                     if !editing {
                                         Button("在 Finder 中显示") { revealGroup(group) }
+                                        if group.dramaTarget != nil {
+                                            Button("查看本地文件") { selectedSeries = group.id }
+                                        }
                                     }
                                 }
                             }
@@ -470,14 +494,19 @@ struct MacDownloadsView: View {
     }
 
     private var filteredGroups: [SeriesGroup] {
-        seriesGroups.filter { search.isEmpty || $0.displayName.localizedCaseInsensitiveContains(search) }.sorted {
+        let groups = seriesGroups.filter { search.isEmpty || $0.displayName.localizedCaseInsensitiveContains(search) }
+        if sort == .playHigh || sort == .playLow {
+            return SDDramaCardMetadata.ordered(groups.sorted { $0.id < $1.id }, ascending: sort == .playLow) { $0.metadata.playCount }
+        }
+        return groups.sorted {
             switch sort {
             case .newest: if $0.newest != $1.newest { return $0.newest > $1.newest }
             case .oldest: if $0.newest != $1.newest { return $0.newest < $1.newest }
             case .largest: if $0.bytes != $1.bytes { return $0.bytes > $1.bytes }
             case .smallest: if $0.bytes != $1.bytes { return $0.bytes < $1.bytes }
+            case .playHigh, .playLow: break
             }
-            return $0.name < $1.name
+            return $0.id < $1.id
         }
     }
     private var filteredLoose: [SDLibraryItem] {
@@ -487,6 +516,7 @@ struct MacDownloadsView: View {
             case .oldest: return ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast)
             case .largest: return ($0.sizeBytes ?? 0) > ($1.sizeBytes ?? 0)
             case .smallest: return ($0.sizeBytes ?? 0) < ($1.sizeBytes ?? 0)
+            case .playHigh, .playLow: return $0.title < $1.title
             }
         }
     }
@@ -505,7 +535,7 @@ struct MacDownloadsView: View {
         }.clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
-    private func libraryCard(id: String, title: String, detail: String, image: NSImage?, action: @escaping () -> Void) -> some View {
+    private func libraryCard(id: String, title: String, detail: String, image: NSImage?, metadata: SDDramaCardMetadata = SDDramaCardMetadata(), action: @escaping () -> Void) -> some View {
         Button {
             if editing {
                 if selectedCards.contains(id) { selectedCards.remove(id) }
@@ -522,6 +552,11 @@ struct MacDownloadsView: View {
                     }
                 Text(title).font(PaperFont.cn(12)).foregroundStyle(PaperColor.paperInk).lineLimit(1)
                 Text(detail).font(PaperFont.cn(10)).foregroundStyle(PaperColor.paperFaint).lineLimit(1)
+                Text(metadata.tags ?? "—").font(PaperFont.cn(10)).foregroundStyle(PaperColor.paperFaint).lineLimit(1)
+                HStack(spacing: 4) {
+                    Image(systemName: "play.fill").font(.system(size: 8))
+                    Text(metadata.displayPlayCount).font(PaperFont.cn(10, .medium)).lineLimit(1)
+                }.foregroundStyle(PaperColor.paperFaint)
             }.contentShape(Rectangle())
         }.buttonStyle(.plain).help(title)
     }
@@ -579,6 +614,12 @@ struct MacDownloadsView: View {
         .frame(height: 30)
     }
 
+    private func openGroup(_ group: SeriesGroup) {
+        print("MAC_DBG [Library] route destination=\(group.dramaTarget == nil ? "local-files" : "native-drama")")
+        if let target = group.dramaTarget { onOpenDrama(target) }
+        else { selectedSeries = group.id }
+    }
+
     private func revealGroup(_ group: SeriesGroup) {
         let targets = group.allItems.map { item in
             item.kind == .hlsFolder ? item.url.deletingLastPathComponent() : item.url
@@ -632,33 +673,49 @@ struct MacDownloadsView: View {
             let bySeries = Dictionary(grouping: scanned.compactMap { item -> (String, SDLibraryItem)? in
                 item.seriesName.map { ($0, item) }
             }, by: { $0.0 })
-            let groups = bySeries.keys.sorted().map { name -> SeriesGroup in
-                let episodes = bySeries[name, default: []].map { $0.1 }
-                let bySeason = Dictionary(grouping: episodes.compactMap { item -> (Int, SDLibraryItem)? in
-                    item.seasonNumber.map { ($0, item) }
-                }, by: { $0.0 })
-                let seasons = bySeason.keys.sorted().map { number in
-                    SeasonGroup(number: number, items: bySeason[number, default: []].map { $0.1 })
+            let groups = bySeries.keys.sorted().flatMap { name -> [SeriesGroup] in
+                let all = bySeries[name, default: []].map { $0.1 }
+                let buckets = Dictionary(grouping: all, by: \.seasonNumber)
+                return buckets.keys.sorted { ($0 ?? 0) < ($1 ?? 0) }.map { season in
+                    let episodes = buckets[season] ?? []
+                    // Season-aware identity, not the physical stem alone; legacy flat files are valid.
+                    let target = SDDramaCache.downloadedDramaTarget(seriesName: name,
+                        episodeSorts: episodes.map(\.episodeSort), macSeason: season, requireCompleteMapping: false)
+                    let identity = target.flatMap { SDDramaCache.seriesIdentity(site: $0.site, dramaID: $0.dramaID) }
+                        ?? (season == nil ? SDDramaCache.seriesIdentity(forSeriesName: name) : nil)
+                    let metadataTarget = identity.map { SDDramaTarget(site: $0.site, dramaID: $0.dramaID, episodeNumber: 1) }
+                    let displayName = identity.flatMap { SDDramaCache.load(site: $0.site, dramaID: $0.dramaID)?.name }
+                        ?? (season.map { "\(name) · S\($0)" } ?? name)
+                    let coverURL = identity.flatMap { MacDramaPoster.cached(site: $0.site, dramaID: $0.dramaID) }
+                    let folderCover = episodes.first.map { $0.url.deletingLastPathComponent().appendingPathComponent("cover.jpg") }
+                    let image = (coverURL ?? folderCover).flatMap { Self.cachedImage($0) }
+                    let seasons = season.map { [SeasonGroup(number: $0, items: episodes)] } ?? []
+                    return SeriesGroup(name: name, loose: season == nil ? episodes : [],
+                                       seasons: seasons, count: episodes.count, displayName: displayName,
+                                       dramaTarget: target, metadata: SDDramaCardMetadata(), metadataTarget: metadataTarget, season: season,
+                                       cover: image, bytes: episodes.reduce(0) { $0 + ($1.sizeBytes ?? 0) },
+                                       newest: episodes.compactMap(\.createdAt).max() ?? .distantPast)
                 }
-                // Only canonical MP4s from a single season are represented by the native Mac detail.
-                // Historical HLS, mixed seasons and duplicates retain the complete local-file view.
-                let target: SDDramaTarget?
-                if seasons.count == 1, let season = seasons.first, season.items.count == episodes.count,
-                   episodes.allSatisfy({ $0.kind == .singleFile && $0.url.pathExtension.lowercased() == "mp4"
-                       && SDLibrary.seasonNumber(fromDirName: $0.url.deletingLastPathComponent().lastPathComponent) == season.number }) {
-                    target = SDDramaCache.downloadedDramaTarget(seriesName: name,
-                        episodeSorts: episodes.map(\.episodeSort), macSeason: season.number)
-                } else { target = nil }
-                let identity = target.flatMap { SDDramaCache.seriesIdentity(site: $0.site, dramaID: $0.dramaID) }
-                    ?? SDDramaCache.seriesIdentity(forSeriesName: name)
-                let displayName = identity.flatMap { SDDramaCache.load(site: $0.site, dramaID: $0.dramaID)?.name } ?? name
-                let coverURL = identity.flatMap { MacDramaPoster.cached(site: $0.site, dramaID: $0.dramaID) }
-                let folderCover = episodes.first.map { $0.url.deletingLastPathComponent().appendingPathComponent("cover.jpg") }
-                let image = (coverURL ?? folderCover).flatMap { Self.cachedImage($0) }
-                return SeriesGroup(name: name, loose: episodes.filter { $0.seasonNumber == nil },
-                                   seasons: seasons, count: episodes.count, displayName: displayName,
-                                   dramaTarget: target, cover: image, bytes: episodes.reduce(0) { $0 + ($1.sizeBytes ?? 0) },
-                                   newest: episodes.compactMap(\.createdAt).max() ?? .distantPast)
+            }
+            let partition = Dictionary(grouping: groups) { group in
+                group.dramaTarget.map { "drama:\($0.site)#\($0.dramaID)" } ?? "local:\(group.id)"
+            }
+            let merged = partition.values.compactMap { parts -> SeriesGroup? in
+                guard let base = parts.sorted(by: { ($0.season != nil ? 0 : 1, $0.id) < ($1.season != nil ? 0 : 1, $1.id) }).first else { return nil }
+                guard parts.count > 1 else { return base }
+                let bySeason = Dictionary(grouping: parts.flatMap(\.seasons), by: \.number)
+                return SeriesGroup(name: base.name, loose: parts.flatMap(\.loose),
+                    seasons: bySeason.keys.sorted().map { SeasonGroup(number: $0, items: bySeason[$0, default: []].flatMap(\.items)) },
+                    count: parts.reduce(0) { $0 + $1.count }, displayName: base.displayName,
+                    dramaTarget: base.dramaTarget, metadata: base.metadata, metadataTarget: base.metadataTarget,
+                    season: base.season, cover: base.cover ?? parts.compactMap(\.cover).first,
+                    bytes: parts.reduce(0) { $0 + $1.bytes }, newest: parts.map(\.newest).max() ?? base.newest)
+            }
+            let metadata = SDDramaCache.cardMetadata(for: merged.compactMap { $0.metadataTarget.map { ($0.site, $0.dramaID) } })
+            let enriched = merged.map { group -> SeriesGroup in
+                var copy = group
+                if let target = group.metadataTarget { copy.metadata = metadata["\(target.site)#\(target.dramaID)"] ?? SDDramaCardMetadata() }
+                return copy
             }
             let loose = scanned.filter { $0.seriesName == nil }
             DispatchQueue.main.async {
@@ -666,8 +723,17 @@ struct MacDownloadsView: View {
                 scanRunning = false
                 libraryLoaded = true
                 items = scanned
-                seriesGroups = groups
+                seriesGroups = enriched
                 standalone = loose
+                #if DEBUG
+                let args = ProcessInfo.processInfo.arguments
+                if args.contains("-downloadLibraryPreview"), !previewOpened,
+                   let index = args.firstIndex(of: "-downloadLibraryPreviewSeries"), index+1 < args.count,
+                   let group = enriched.first(where: { $0.displayName == args[index+1] }) {
+                    previewOpened = true
+                    openGroup(group)
+                }
+                #endif
                 if scanPending { scanPending = false; refresh() }
             }
         }
@@ -682,7 +748,11 @@ struct MacDownloadsView: View {
             loadingCoverKeys.insert(series)
             DispatchQueue.global(qos: .utility).async {
                 let image = MacDramaPoster.cached(site: site, dramaID: dramaID).flatMap { NSImage(contentsOf: $0) }
-                DispatchQueue.main.async { if let image { taskCovers[series] = image } }
+                let metadata = SDDramaCache.cardMetadata(for: [(site,dramaID)])["\(site)#\(dramaID)"]
+                DispatchQueue.main.async {
+                    if let image { taskCovers[series] = image }
+                    if let metadata { taskMetadata[series] = metadata }
+                }
             }
         }
     }

@@ -195,10 +195,12 @@ public enum SDDramaCache {
     /// Mac's on-disk group name has its season suffix stripped; match both the physical stem and season.
     /// A missing identity, unknown episode, duplicate sort or mixed-season group stays in the file list.
     public static func downloadedDramaTarget(seriesName: String, episodeSorts: [Int?],
-                                             macSeason: Int? = nil, dbURL: URL? = nil) -> SDDramaTarget? {
+                                             macSeason: Int? = nil, requireCompleteMapping: Bool = true, dbURL: URL? = nil) -> SDDramaTarget? {
         let sorts = episodeSorts.compactMap { $0 }
-        guard !sorts.isEmpty, sorts.count == episodeSorts.count,
-              Set(sorts).count == sorts.count, sorts.allSatisfy({ $0 > 0 }) else { return nil }
+        if requireCompleteMapping {
+            guard !sorts.isEmpty, sorts.count == episodeSorts.count,
+                  Set(sorts).count == sorts.count, sorts.allSatisfy({ $0 > 0 }) else { return nil }
+        }
         let identity: SDSeriesIdentity?
         if let season = macSeason {
             guard let db = openDB(dbURL) else { return nil }
@@ -229,7 +231,7 @@ public enum SDDramaCache {
         } else {
             identity = seriesIdentity(forSeriesName: seriesName, dbURL: dbURL)
         }
-        guard let identity, sorts.allSatisfy({ identity.episodeIDsBySort[$0] != nil }),
+        guard let identity, (!requireCompleteMapping || sorts.allSatisfy({ identity.episodeIDsBySort[$0] != nil })),
               let cached = load(site: identity.site, dramaID: identity.dramaID, dbURL: dbURL),
               cached.name != nil else { return nil }
         return SDDramaTarget(site: identity.site, dramaID: identity.dramaID, episodeNumber: 1)
@@ -497,8 +499,9 @@ public enum SDDramaCache {
         int("serialize_status")
         text("serialize_status_text")
         int("episode_count")
-        int("play_count")
-        text("play_count_text")
+        let card = SDDramaCardMetadata(playCount: fields["play_count"] as? Int, playCountText: fields["play_count_text"] as? String)
+        add("play_count", card.playCount)
+        add("play_count_text", card.playCountText)
         int("like_count")
         int("chase_count")
         int("comment_count")
@@ -530,7 +533,11 @@ public enum SDDramaCache {
         let placeholders = Array(repeating: "?", count: names.count).joined(separator: ",")
         // 只排除主键两列；api_detail / detail_fetched_at 必须参与 UPDATE，
         // 否则行先被 saveInfo 建过时，详情整包永远写不进去（2026-12-12 datatest 抓到）。
-        let updates = names.dropFirst(2).map { "\($0)=excluded.\($0)" }.joined(separator: ",")
+        let updates = names.dropFirst(2).map { name in
+            if name == "play_count" { return "play_count=COALESCE(excluded.play_count,drama_cache.play_count)" }
+            if name == "play_count_text" { return "play_count_text=CASE WHEN excluded.play_count IS NOT NULL OR excluded.play_count_text IS NOT NULL THEN excluded.play_count_text ELSE drama_cache.play_count_text END" }
+            return "\(name)=excluded.\(name)"
+        }.joined(separator: ",")
         _ = SDDramaDatabase.writeTransaction(db) {
             guard SDDramaDatabase.execWrite(db, """
             INSERT INTO drama_cache (\(names.joined(separator: ","))) VALUES (\(placeholders))
@@ -819,18 +826,21 @@ public enum SDDramaCache {
         guard let db = openDB(dbURL) else { return }
         defer { sqlite3_close(db) }
         let now = ISO8601DateFormatter().string(from: Date())
+        let card = SDDramaCardMetadata.fromJSON(apiDetail)
         _ = SDDramaDatabase.writeTransaction(db) {
             guard SDDramaDatabase.execWrite(db, """
             INSERT INTO drama_cache (
               site, drama_id, name, update_status, cover, intro, tags, episode_count,
-              api_detail, detail_fetched_at, fetched_at, page_meta
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+              api_detail, detail_fetched_at, fetched_at, page_meta, play_count, play_count_text
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
             ON CONFLICT(site, drama_id) DO UPDATE SET
               name=excluded.name, update_status=excluded.update_status,
-              cover=excluded.cover, intro=excluded.intro, tags=excluded.tags,
+              cover=excluded.cover, intro=excluded.intro, tags=COALESCE(NULLIF(excluded.tags,''),drama_cache.tags),
               episode_count=excluded.episode_count, api_detail=excluded.api_detail,
               detail_fetched_at=excluded.detail_fetched_at, fetched_at=excluded.fetched_at,
-              page_meta=excluded.page_meta
+              page_meta=excluded.page_meta,
+              play_count=COALESCE(excluded.play_count,drama_cache.play_count),
+              play_count_text=CASE WHEN excluded.play_count IS NOT NULL THEN excluded.play_count_text ELSE drama_cache.play_count_text END
             """, what: "cache saveInfo \(site)#\(dramaID)", bindValues: { stmt in
                 SDBind.text(stmt, 1, site)
                 SDBind.text(stmt, 2, dramaID)
@@ -844,6 +854,8 @@ public enum SDDramaCache {
                 SDBind.text(stmt, 10, now)
                 SDBind.text(stmt, 11, now)
                 SDBind.text(stmt, 12, pageMeta)
+                SDBind.int(stmt, 13, card.playCount)
+                SDBind.text(stmt, 14, card.playCountText)
             }) else { return false }
             for episode in episodes {
                 guard SDDramaDatabase.execWrite(db, """

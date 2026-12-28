@@ -205,7 +205,7 @@ struct SmartDownloaderApp: App {
             .onAppear {
                 #if DEBUG && targetEnvironment(simulator)
                 if ProcessInfo.processInfo.arguments.contains("-downloadManagementPreview") {
-                    selectedTab = .downloads
+                    selectedTab = ProcessInfo.processInfo.arguments.contains("-profilePreview") ? .settings : .downloads
                     showSplash = false
                     return
                 }

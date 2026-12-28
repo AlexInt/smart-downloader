@@ -193,6 +193,15 @@ final class DramaDetailViewModel: ObservableObject {
         }
         var changed = false
         var current = cached
+        // Disk-only historical episodes have no server ID. Keep them accessible without
+        // inventing a playable online episode or writing the synthetic identity to SQLite.
+        let cachedSorts = Set(current.episodes.map(\.sort))
+        for sort in onDisk.subtracting(cachedSorts).sorted() where sort > 0 {
+            current.episodes.append(SDCachedEpisode(id: -sort, sort: sort, playable: false,
+                downloaded: true, folder: files[sort]?.path))
+            changed = true
+        }
+        if changed { current.episodes.sort { $0.sort < $1.sort } }
         for index in current.episodes.indices {
             let shouldBeDownloaded = onDisk.contains(current.episodes[index].sort)
             let actualPath = files[current.episodes[index].sort]?.path
@@ -227,6 +236,19 @@ final class DramaDetailViewModel: ObservableObject {
         let generation = loadGeneration
         isLoading = true
         errorMessage = nil
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-downloadLibraryPreview") {
+            reloadSyncedFavorite()
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard let self else { return }
+                let cached = SDDramaCache.load(site: self.target.site, dramaID: self.target.dramaID)
+                self.publish(cached, generation: generation, finish: true)
+                self.reconcileWithDisk(cached, generation: generation)
+                print("MAC_DBG [Library] native detail cached=\(cached?.episodes.count ?? 0)")
+            }
+            return
+        }
+        #endif
         // 封面与收藏不依赖接口，进页就并行拉（封面走收割，可能几秒后才有图）
         loadCover()
         reloadSyncedFavorite()
@@ -403,8 +425,10 @@ final class DramaDetailViewModel: ObservableObject {
             var isDir: ObjCBool = false
             if fm.fileExists(atPath: url.path, isDirectory: &isDir) {
                 // MP4-only 布局回写的是文件；旧 HLS 布局是集目录（可能还带 .m3u8/ts）
-                let target = isDir.boolValue ? url : (url.pathExtension.lowercased() == "mp4"
-                                                     ? url : url.deletingLastPathComponent())
+                let target = url
+                guard isDir.boolValue || SDEpisodeIndex.isPlayableVideoFile(url) else {
+                    showToast("文件类型无法确认，未删除"); return
+                }
                 do {
                     try fm.removeItem(at: target)
                     removedPath = target.path
@@ -429,7 +453,7 @@ final class DramaDetailViewModel: ObservableObject {
             print("MAC_DBG [Drama] delete ep=\(episode.sort) folder=nil，只清镜像")
         }
 
-        SDDramaCache.markNotDownloaded(site: site, dramaID: dramaID, episodeID: episode.id)
+        if episode.id > 0 { SDDramaCache.markNotDownloaded(site: site, dramaID: dramaID, episodeID: episode.id) }
 
         episodeSnapshots.removeValue(forKey: episode.sort)
         if var current = drama,
@@ -451,7 +475,7 @@ final class DramaDetailViewModel: ObservableObject {
         // folder 现在可能是 MP4 文件（MP4-only 布局回写）或目录（旧 HLS）。
         // 「在 Finder 中显示」= 定位不打开：open() 会用默认播放器播 MP4
         //（2026-12-11 用户实报「直接拉起播放器了」），selectFile 才是在 Finder 里选中。
-        if url.isFileURL && url.pathExtension.lowercased() == "mp4" {
+        if SDEpisodeIndex.isPlayableVideoFile(url) {
             NSWorkspace.shared.activateFileViewerSelecting([url])
         } else {
             var isDir: ObjCBool = false

@@ -11,6 +11,7 @@ struct ProfileView: View {
     ///（与浏览页推剧集详情同一口径，保持「二级页沉浸式全屏」一致）
     @Binding var detailActive: Bool
     @StateObject private var viewModel = ProfileViewModel()
+    @AppStorage("ProfileView.playCountOrder") private var cardOrder: ProfileViewModel.CardOrder = .original
     /// 外观（顶栏月亮/太阳一键切换；三档完整选择在设置页）
     @ObservedObject private var appearance = AppearanceStore.shared
     /// 当前生效的深浅（跟随系统时也能取到真实值）
@@ -65,6 +66,7 @@ struct ProfileView: View {
                 }
             }
             .onAppear {
+                viewModel.cardOrder = cardOrder
                 viewModel.reload()
                 #if DEBUG
                 // 分类定帧（`-profilePreview 收藏`）：模拟器既点不了 tab 也滑不了分页
@@ -240,6 +242,21 @@ struct ProfileView: View {
                 filterChip(filter)
             }
             Spacer(minLength: 0)             // 19:197 弹性占位
+            Menu {
+                ForEach(ProfileViewModel.CardOrder.allCases, id: \.self) { order in
+                    Button {
+                        cardOrder = order
+                        viewModel.cardOrder = order
+                    } label: {
+                        if viewModel.cardOrder == order { Label(order.rawValue, systemImage: "checkmark") }
+                        else { Text(order.rawValue) }
+                    }
+                }
+            } label: {
+                PaperSortShape().stroke(viewModel.cardOrder == .original ? DWColor.paperInkSub : DWColor.paperCinnabar, lineWidth: 1.2)
+                    .frame(width: 18, height: 18)
+            }
+            .buttonStyle(.plain)
             if viewModel.category == .favorites {
                 Button {
                     let ids = viewModel.favoriteIDsCSV()
@@ -321,13 +338,17 @@ struct ProfileView: View {
     /// 封面墙一张卡：剧名 + 该分类进度 + 分类状态（推荐卡同一套三行文字块）
     private func cardModel(_ item: ProfileViewModel.Item,
                            category: ProfileViewModel.Category) -> PosterCardModel {
-        PosterCardModel(
+        let metadata = viewModel.metadata[item.id]
+        return PosterCardModel(
             id: item.id,
             title: item.name,
             subtitle: item.progress,
-            stat: viewModel.statusText(for: category),
+            stat: metadata?.displayPlayCount ?? "—",
+            statIcon: .play,
+            statTrailing: viewModel.statusText(for: category),
             cover: coverSource(item.coverURL),
-            showsUpdateBorder: item.hasUpdate
+            showsUpdateBorder: item.hasUpdate,
+            tags: metadata?.tags ?? ""
         )
     }
 

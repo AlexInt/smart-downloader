@@ -66,18 +66,35 @@ public struct SDEpisodeIndex: Sendable {
             .filter { SDDownloadEngine.isInside($0, root: root) }
         let seasonDirs = folders.flatMap { (try? fileManager.contentsOfDirectory(
             at: $0, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? [] }
-        var candidates: [Int: [URL]] = [:]
-        for dir in seasonDirs where Self.seasonNumber(ofDirectory: dir.lastPathComponent) == season {
-            let files = (try? fileManager.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
-            for file in files where file.pathExtension.lowercased() == "mp4" && isPlayableVideoFile(file) && SDDownloadEngine.isInside(file, root: root) {
-                if let sort = SDDownloadEngine.episodeSort(fromFolderName: file.lastPathComponent) {
-                    candidates[sort, default: []].append(file)
+            .filter { Self.seasonNumber(ofDirectory: $0.lastPathComponent) == season }
+        var result: [Int: URL] = [:]
+        // Native season directories win; old flat directories are still real downloaded files.
+        // Never use the unqualified stem's flat files for season 2 or later.
+        let fullNames = Set([seriesName, SDDownloadEngine.sanitizeTitle(seriesName) ?? seriesName])
+        let flatDirs = (season == 1 ? folders : fullNames.map { root.appendingPathComponent($0, isDirectory: true) }
+            .filter { $0.lastPathComponent != stem && SDDownloadEngine.isInside($0, root: root) })
+        for dir in seasonDirs.sorted(by: { $0.path < $1.path }) + flatDirs.sorted(by: { $0.path < $1.path }) {
+            guard SDDownloadEngine.isInside(dir, root: root) else { continue }
+            let index = scan(seriesDirectory: dir)
+            for (sort, entry) in index.bySort where result[sort] == nil {
+                guard SDDownloadEngine.isInside(entry.folderURL, root: root) else { continue }
+                let url = entry.folderURL
+                if isPlayableVideoFile(url) {
+                    result[sort] = url
+                } else if let mp4 = playableSingleFile(url, fileManager: fileManager),
+                          SDDownloadEngine.isInside(mp4, root: root) {
+                    result[sort] = mp4
+                } else {
+                    let playlist = url.appendingPathComponent("playlist.m3u8")
+                    if SDDownloadEngine.isInside(playlist, root: root),
+                       let text = try? String(contentsOf: playlist, encoding: .utf8),
+                       text.contains("#EXT-X-ENDLIST") {
+                        result[sort] = url
+                    }
                 }
             }
         }
-        return Dictionary(uniqueKeysWithValues: candidates.compactMap { sort, files in
-            preferredEpisodeFolder(files.sorted { $0.path < $1.path }, sort: sort).map { (sort, $0) }
-        })
+        return result
     }
 
     /// 季目录名（S1 / S01 / s02）→ 季号；不是季目录返回 nil

@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import SwiftDownloadCore
 
 /// 下载页 ViewModel（架构评估 P10 拆分）：
 /// 编辑模式/勾选/批量删除编排与「下载中/已下载」两个区域的派生列表都在这里，
@@ -32,6 +33,7 @@ final class DownloadsViewModel: ObservableObject {
     /// 与磁盘占用同一趟后台扫描里解析：身份查询是 SQLite 读，**不能**放到行渲染里做
     ///（2026-11-14 主线程卡顿修复的口径）；没命中就留空，行内退化成纸本占位块。
     @Published private(set) var seriesCovers: [String: URL] = [:]
+    @Published private(set) var seriesMetadata: [String: SDDramaCardMetadata] = [:]
     /// 上次已计算的全局输入指纹：done 任务 id 集 + 总数没变 → 连 work item 都不排（进度 tick 零成本）
     private var lastSizeSignature = ""
     /// 后台扫描专用串行队列：身份解析（SQLite）+ 目录枚举都在这里，主线程只做快照与发布
@@ -122,6 +124,7 @@ final class DownloadsViewModel: ObservableObject {
             let groups = Dictionary(grouping: snaps, by: { $0.seriesName })
             /// 剧名 → 本地封面：身份解析已在下面按剧做过，封面只是顺手取一次文件路径
             var covers: [String: URL] = [:]
+            var identities: [String: (site: String, dramaID: String)] = [:]
             struct SeriesPlan {
                 let cacheKey: String
                 let name: String
@@ -131,6 +134,7 @@ final class DownloadsViewModel: ObservableObject {
             var plans: [SeriesPlan] = []
             for (name, eps) in groups {
                 let identity = DramaCache.seriesIdentity(forSeriesName: name)
+                if let identity { identities[name] = (identity.site, identity.dramaID) }
                 let cacheKey = identity.map { "\($0.site)#\($0.dramaID)" } ?? "name:\(name)"
                 if let identity,
                    let local = DramaCoverCache.validLocalURL(site: identity.site, dramaID: identity.dramaID) {
@@ -157,11 +161,13 @@ final class DownloadsViewModel: ObservableObject {
                 }
             }
             // 只在「下载中」出现的剧（还没落盘、没有 group）：单独解析身份取封面
-            for name in activeSeries where covers[name] == nil {
-                guard let identity = DramaCache.seriesIdentity(forSeriesName: name),
-                      let local = DramaCoverCache.validLocalURL(site: identity.site, dramaID: identity.dramaID) else { continue }
-                covers[name] = local
+            for name in activeSeries where identities[name] == nil {
+                guard let identity = DramaCache.seriesIdentity(forSeriesName: name) else { continue }
+                identities[name] = (identity.site, identity.dramaID)
+                if let local = DramaCoverCache.validLocalURL(site: identity.site, dramaID: identity.dramaID) { covers[name] = local }
             }
+            let byID = DramaCache.cardMetadata(for: Array(identities.values))
+            let metadata = identities.compactMapValues { byID["\($0.site)#\($0.dramaID)"] }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
                 // 被删空的剧：缓存条目一并清除（本轮分组之外的全部剔除）
@@ -185,8 +191,24 @@ final class DownloadsViewModel: ObservableObject {
                 self.seriesSizes = sizesBySeries
                 self.seriesTotalBytes = total
                 self.seriesCovers = covers
+                self.seriesMetadata = metadata
                 print("PLAYER_DBG [Service] diskUsage series=\(sizesBySeries.count) total=\(DiskUsageService.formatted(total)) episodesReused=\(reusedCount) episodesScanned=\(scannedCount) covers=\(covers.count) ms=\(PERF.ms() - t0)")
             }
+        }
+    }
+
+    func refreshCardMetadata() {
+        let names = Set(manager.tasks.compactMap(\.seriesName))
+        Self.sizeQueue.async { [weak self] in
+            var identities: [String: (site: String, dramaID: String)] = [:]
+            for name in names {
+                if let identity = DramaCache.seriesIdentity(forSeriesName: name) {
+                    identities[name] = (identity.site, identity.dramaID)
+                }
+            }
+            let byID = DramaCache.cardMetadata(for: Array(identities.values))
+            let metadata = identities.compactMapValues { byID["\($0.site)#\($0.dramaID)"] }
+            DispatchQueue.main.async { self?.seriesMetadata = metadata }
         }
     }
 
@@ -215,6 +237,10 @@ final class DownloadsViewModel: ObservableObject {
         let grouped = Dictionary(grouping: manager.tasks.filter { $0.state == .done && $0.seriesName != nil },
                                  by: { $0.seriesName! })
         let groups = grouped.map { (name: $0.key, episodes: sortOrder.order($0.value)) }
+        if sortOrder == .playCountDesc || sortOrder == .playCountAsc {
+            let stable = groups.sorted { $0.name < $1.name }
+            return SDDramaCardMetadata.ordered(stable, ascending: sortOrder == .playCountAsc) { seriesMetadata[$0.name]?.playCount }
+        }
         if sortOrder == .sizeDesc || sortOrder == .sizeAsc {
             let ascending = sortOrder == .sizeAsc
             return groups.sorted { a, b in

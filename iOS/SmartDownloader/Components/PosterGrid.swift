@@ -36,6 +36,8 @@ struct PosterCardModel: Identifiable {
     var cover: PosterCoverSource = .none
     /// 收藏更新提示：整卡朱砂描边（「我的 · 收藏」专用，其它调用方默认不显示）
     var showsUpdateBorder: Bool = false
+    /// Optional extra compact tag row for library cards; nil preserves recommendation layout.
+    var tags: String? = nil
 }
 
 /// 卡片度量（画布 22:163 / 30:104 / 19:200）
@@ -193,6 +195,14 @@ struct PosterCardView: View {
                 .frame(height: 14, alignment: .leading)
                 .padding(.top, 2)
 
+            if let tags = model.tags {
+                Text(tags.isEmpty ? "—" : tags)
+                    .font(captionFont)
+                    .foregroundStyle(DWColor.paperInkSub)
+                    .lineLimit(1)
+                    .frame(height: 14, alignment: .leading)
+                    .padding(.top, 2)
+            }
             HStack(spacing: 3) {
                 if let icon = model.statIcon {
                     switch icon {
@@ -203,10 +213,12 @@ struct PosterCardView: View {
                     }
                 }
                 Text(model.stat)
+                    .lineLimit(1)
                     .font(statFont)
                     .foregroundStyle(DWColor.paperCinnabar)
                 if let trailing = model.statTrailing, !trailing.isEmpty {
                     Text("· \(trailing)")
+                        .lineLimit(1)
                         .font(captionFont)
                         .foregroundStyle(DWColor.paperFaint)
                 }
@@ -215,7 +227,7 @@ struct PosterCardView: View {
             .padding(.top, 3)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .frame(height: PosterCardMetrics.textHeight, alignment: .topLeading)
+        .frame(height: PosterCardMetrics.textHeight + (model.tags == nil ? 0 : 16), alignment: .topLeading)
         .padding(.horizontal, PosterCardMetrics.textInset)
     }
 }

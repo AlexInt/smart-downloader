@@ -25,7 +25,9 @@ enum MacDebugLogMirror {
         let args = ProcessInfo.processInfo.arguments
         guard !args.contains("-noDbgLog") else { return }
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("SmartDownloader", isDirectory: true)
+        let dir = args.contains("-downloadLibraryPreview") && ProcessInfo.processInfo.environment["SMARTDOWNLOADER_DIR"] != nil
+            ? URL(fileURLWithPath: ProcessInfo.processInfo.environment["SMARTDOWNLOADER_DIR"]!, isDirectory: true)
+            : base.appendingPathComponent("SmartDownloader", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let url = dir.appendingPathComponent(fileName)
         if let size = try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? Int,

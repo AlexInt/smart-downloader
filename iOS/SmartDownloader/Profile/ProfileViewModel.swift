@@ -49,6 +49,13 @@ final class ProfileViewModel: ObservableObject {
     /// 分类页是 4 个同层页面，切页不能先白一下再查库——数据必须提前在手上。
     @Published private(set) var rawItems: [Category: [Item]] = [:]
     @Published var category: Category = .history
+    enum CardOrder: String, CaseIterable {
+        case original = "默认排序"
+        case high = "播放数从高到低"
+        case low = "播放数从低到高"
+    }
+    @Published var cardOrder: CardOrder = .original
+    @Published private(set) var metadata: [String: SDDramaCardMetadata] = [:]
     @Published var watchFilter: WatchFilter = .all {
         didSet {
             print("PROFILE_DBG filter \(oldValue.rawValue) → \(watchFilter.rawValue)")
@@ -97,6 +104,7 @@ final class ProfileViewModel: ObservableObject {
                 (.chasing, self.chasingItems(favorites)),
                 (.liked, self.likedItems()),
             ]
+            let metadata = DramaCache.cardMetadata(for: loaded.flatMap { $0.1.items.map { ($0.target.site, $0.target.dramaID) } })
             let elapsed = Int((CFAbsoluteTimeGetCurrent() - started) * 1000)
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
@@ -110,8 +118,9 @@ final class ProfileViewModel: ObservableObject {
                     raw[category] = result.items
                     index[category] = result.finished
                 }
-                self.rawItems = raw
                 self.finishedIndex = index
+                self.metadata = metadata
+                self.rawItems = raw
                 print("PROFILE_DBG reload gen=\(generation) ms=\(elapsed) " + Category.allCases
                     .map { "\($0.rawValue)=\(raw[$0]?.count ?? 0)" }
                     .joined(separator: " ")
@@ -122,11 +131,12 @@ final class ProfileViewModel: ObservableObject {
 
     /// 某个分类（按当前观看状态筛选后）的列表：分页的每一页各取自己那份
     func items(for category: Category) -> [Item] {
-        let raw = rawItems[category] ?? []
-        guard watchFilter != .all else { return raw }
-        let wantFinished = watchFilter == .finished
         let index = finishedIndex[category] ?? [:]
-        return raw.filter { (index[$0.id] ?? false) == wantFinished }
+        let raw = (rawItems[category] ?? []).filter {
+            watchFilter == .all || (index[$0.id] ?? false) == (watchFilter == .finished)
+        }
+        guard cardOrder != .original else { return raw }
+        return SDDramaCardMetadata.ordered(raw, ascending: cardOrder == .low) { metadata[$0.id]?.playCount }
     }
 
     // MARK: - 各分类的数据口径

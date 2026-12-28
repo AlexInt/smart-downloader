@@ -474,8 +474,11 @@ struct DramaDetailView: View {
                     .font(.system(size: 12))
                     .foregroundStyle(DramaDark.ink)
                     .lineLimit(1)
+                let card = SDDramaCardMetadata(playCount: item.playCount, playCountText: item.playCountText, tags: item.tags)
+                Text(card.tags ?? "—").font(.system(size: 10)).foregroundStyle(DramaDark.inkFaint).lineLimit(1)
                 HStack(spacing: 5) {
-                    if let play = item.playCountText, !play.isEmpty {
+                    if card.playCount != nil {
+                        let play = card.displayPlayCount
                         Image(systemName: "play.fill")
                             .font(.system(size: 8))
                             .foregroundStyle(DramaDark.inkFaint)

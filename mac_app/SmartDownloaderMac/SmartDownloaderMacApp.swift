@@ -21,7 +21,12 @@ struct SmartDownloaderMacApp: App {
     @State private var dramaHistory: [DramaTargetBox] = []
     /// 侧边栏当前页（2026-12-11 用户拍板「像 magpie 一样增加侧边栏」）
     /// 初值 = 设置页「启动时打开」（MacLaunchTab，Service 存 UserDefaults）
-    @State private var sidebarSelection: MacSidebarItem.Kind = MacLaunchTab.current.sidebarKind
+    @State private var sidebarSelection: MacSidebarItem.Kind = {
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-downloadLibraryPreview") { return .downloads }
+        #endif
+        return MacLaunchTab.current.sidebarKind
+    }()
     /// 侧边栏收起态（只留图标）
     @State private var sidebarCollapsed = false
     /// 数据版本号：剧集页里收藏/删除后关闭时 +1，让常驻的「我的」页重读（收藏分类要当场可见）
@@ -79,6 +84,9 @@ struct SmartDownloaderMacApp: App {
             // 切侧边栏 = 离开剧集页
             // 回到前台：磁盘可能刚插上/拔掉，清掉 2 秒缓存重新探
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("-downloadLibraryPreview") { return }
+                #endif
                 favoriteSync.sync(.foreground)
                 if !ProcessInfo.processInfo.arguments.contains("-dramaPreview") {
                     SDDramaUpdateChecker.shared.checkIfNeeded()
@@ -97,6 +105,9 @@ struct SmartDownloaderMacApp: App {
                 }
             }
             .onAppear {
+                #if DEBUG
+                if ProcessInfo.processInfo.arguments.contains("-downloadLibraryPreview") { return }
+                #endif
                 // 启动探一次下载根目录（外接盘没接上时设置页/下载页要立刻显示真实状态）
                 let status = SDDownloadEngine.downloadsDirStatus()
                 print("MAC_DBG [DownloadDir] 启动 configured=\(status.configured?.path ?? "默认") "

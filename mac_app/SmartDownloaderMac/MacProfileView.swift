@@ -35,11 +35,12 @@ struct MacProfileView: View {
         let finished: Bool
         let canHarvestCover: Bool
         let update: SDUpdateState?
+        var metadata = SDDramaCardMetadata()
 
         /// 后补封面时换掉 URL（列表页拿到收割结果后原地刷新，不重读库）
         func replacingCover(_ url: URL?) -> Item {
             Item(id: id, target: target, name: name, coverURL: url,
-                 progress: progress, finished: finished, canHarvestCover: canHarvestCover, update: update)
+                 progress: progress, finished: finished, canHarvestCover: canHarvestCover, update: update, metadata: metadata)
         }
     }
 
@@ -53,6 +54,10 @@ struct MacProfileView: View {
     // Mac has no in-app player. Keep any imported behavior records in storage, do not present dead tabs.
     private var visibleCategories: [Category] { [.favorites, .chasing] }
     @State private var filter: WatchFilter = .all
+    private enum CardOrder: String, CaseIterable {
+        case original = "默认排序", high = "播放数从高到低", low = "播放数从低到高"
+    }
+    @AppStorage("MacProfile.playCountOrder") private var cardOrder: CardOrder = .original
     @State private var raw: [Category: [Item]] = [:]
     @State private var loading = false
     @State private var loadGeneration = 0
@@ -146,6 +151,11 @@ struct MacProfileView: View {
                     .buttonStyle(.plain)
                 }
                 Spacer()
+                Menu(cardOrder.rawValue) {
+                    ForEach(CardOrder.allCases, id: \.self) { order in
+                        Button(order.rawValue) { cardOrder = order }
+                    }
+                }.font(PaperFont.cn(11))
             }
         }
         .padding(.horizontal, 22)
@@ -265,11 +275,14 @@ struct MacProfileView: View {
                 .font(PaperFont.cn(12))
                 .foregroundStyle(PaperColor.paperInk)
                 .lineLimit(1)
-            if !item.progress.isEmpty {
-                Text(item.progress)
-                    .font(PaperFont.cn(10))
-                    .foregroundStyle(PaperColor.paperFaint)
-            }
+            Text(item.progress.isEmpty ? "—" : item.progress)
+                .font(PaperFont.cn(10)).foregroundStyle(PaperColor.paperFaint).lineLimit(1)
+            Text(item.metadata.tags ?? "—")
+                .font(PaperFont.cn(10)).foregroundStyle(PaperColor.paperFaint).lineLimit(1)
+            HStack(spacing: 4) {
+                Image(systemName: "play.fill").font(.system(size: 8))
+                Text(item.metadata.displayPlayCount).font(PaperFont.cn(10, .medium)).lineLimit(1)
+            }.foregroundStyle(PaperColor.paperFaint)
         }
         .frame(width: 150, alignment: .leading)
         .contentShape(Rectangle())
@@ -298,12 +311,11 @@ struct MacProfileView: View {
     }
 
     private var filteredItems: [Item] {
-        let items = raw[category] ?? []
-        switch filter {
-        case .all: return items
-        case .finished: return items.filter(\.finished)
-        case .unfinished: return items.filter { !$0.finished }
+        let items = (raw[category] ?? []).filter {
+            filter == .all || $0.finished == (filter == .finished)
         }
+        guard cardOrder != .original else { return items }
+        return SDDramaCardMetadata.ordered(items, ascending: cardOrder == .low) { $0.metadata.playCount }
     }
 
     private var emptyTitle: String {
@@ -444,7 +456,14 @@ struct MacProfileView: View {
                             progress: total > 0 ? "\(total)集" : "",
                             finished: lastFinished(entry, site: like.site, dramaID: like.dramaID))
         }
-        return result
+        let metadata = SDDramaCache.cardMetadata(for: result.values.flatMap { $0.map { ($0.target.site, $0.target.dramaID) } })
+        return result.mapValues { items in
+            items.map { item in
+                var copy = item
+                copy.metadata = metadata[item.id] ?? SDDramaCardMetadata()
+                return copy
+            }
+        }
     }
 
     /// 「已下完」= 该剧最后一集在磁盘上已下载（与下载页同源：SDEpisodeIndex 磁盘索引）。

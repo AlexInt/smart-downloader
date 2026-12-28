@@ -17,6 +17,8 @@ enum DownloadSortOrder: String, CaseIterable, Identifiable {
     /// 字节来自磁盘占用缓存（DownloadsViewModel.seriesSizes，未算出当 0）
     case sizeDesc
     case sizeAsc
+    case playCountDesc
+    case playCountAsc
 
     var id: String { rawValue }
     var label: String {
@@ -25,6 +27,8 @@ enum DownloadSortOrder: String, CaseIterable, Identifiable {
         case .oldestFirst: return "最早创建优先"
         case .sizeDesc: return "容量从大到小"
         case .sizeAsc: return "容量从小到大"
+        case .playCountDesc: return "播放数从高到低"
+        case .playCountAsc: return "播放数从低到高"
         }
     }
     var icon: String {
@@ -33,6 +37,8 @@ enum DownloadSortOrder: String, CaseIterable, Identifiable {
         case .oldestFirst: return "arrow.up"
         case .sizeDesc: return "arrow.down.circle"
         case .sizeAsc: return "arrow.up.circle"
+        case .playCountDesc: return "arrow.down"
+        case .playCountAsc: return "arrow.up"
         }
     }
 
@@ -41,7 +47,7 @@ enum DownloadSortOrder: String, CaseIterable, Identifiable {
     private var effectiveTimeOrder: DownloadSortOrder {
         switch self {
         case .oldestFirst, .sizeAsc: return .oldestFirst
-        case .newestFirst, .sizeDesc: return .newestFirst
+        case .newestFirst, .sizeDesc, .playCountDesc, .playCountAsc: return .newestFirst
         }
     }
 
@@ -169,6 +175,7 @@ struct DownloadsView: View {
             }
             .onChange(of: pushedSeries) { _, route in
                 detailActive = (route != nil)
+                if route == nil { vm.refreshCardMetadata() }
                 print("PERF_DBG downloads detailActive=\(detailActive) series=\(route?.name ?? "nil")")
             }
             .confirmationDialog(
@@ -218,6 +225,7 @@ struct DownloadsView: View {
         }
         .onAppear {
             progressVM.refresh(manager.tasks)
+            vm.refreshCardMetadata()
             pushDebugSeriesIfNeeded()
         }
         .onChange(of: manager.tasks.count) { _, _ in progressVM.refresh(manager.tasks) }
@@ -383,6 +391,13 @@ struct DownloadsView: View {
                             Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 9))
                         }.foregroundStyle(DWColor.paperInk)
                     }.buttonStyle(.plain)
+                    if let stats = group.series.flatMap({ vm.seriesMetadata[$0] }), stats.playCount != nil || stats.tags != nil {
+                        HStack(spacing: 4) {
+                            Image(systemName: "play.fill").font(.system(size: 8))
+                            Text(stats.displayPlayCount)
+                            if let tags = stats.tags { Text("· " + tags).lineLimit(1) }
+                        }.font(DWFont.cn(10)).foregroundStyle(DWColor.paperIcon)
+                    }
                     Text(group.series == nil ? progressDetail(group.tasks[0]) : "已完成 \(counts)/\(total) · 下载中 \(active) · 失败 \(failures)")
                         .font(DWFont.cn(10)).foregroundStyle(failed ? DWColor.paperCinnabar : DWColor.paperIcon).lineLimit(2)
                     PaperProgressBar(fraction: fractions.isEmpty ? 0 : fractions.reduce(0, +) / Double(fractions.count))
@@ -587,6 +602,10 @@ struct DownloadsView: View {
             .buttonStyle(.plain)
             .contextMenu {
                 if !vm.selectionMode {
+                    Button("查看本地文件") {
+                        routeRequest = UUID()
+                        pushedSeries = SeriesRoute(name: name, target: nil)
+                    }
                     Button(role: .destructive) {
                         vm.pendingDeleteSeries = name
                     } label: {
@@ -618,8 +637,10 @@ struct DownloadsView: View {
             id: "series:\(name)",
             title: name,
             subtitle: seriesSubtitle((name: name, episodes: episodes)),
-            stat: "可离线播放",
-            cover: coverSource(vm.seriesCovers[name])
+            stat: vm.seriesMetadata[name]?.displayPlayCount ?? "—",
+            statIcon: .play,
+            cover: coverSource(vm.seriesCovers[name]),
+            tags: vm.seriesMetadata[name]?.tags ?? ""
         )
     }
 
@@ -629,7 +650,9 @@ struct DownloadsView: View {
             id: "task:\(task.id.uuidString)",
             title: task.title,
             subtitle: "本地文件 · \(task.createdAt.downloadsListText)",
-            stat: "可离线播放"
+            stat: "—",
+            statIcon: .play,
+            tags: ""
         )
     }
 

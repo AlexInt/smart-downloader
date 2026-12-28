@@ -309,4 +309,72 @@ final class DramaCacheServiceTests: XCTestCase {
         XCTAssertNil(SDDramaCache.downloadedDramaTarget(seriesName: "合成剧", episodeSorts: [1], macSeason: 1, dbURL: dbURL))
         XCTAssertNil(SDDramaCache.downloadedDramaTarget(seriesName: "合成剧", episodeSorts: [1], dbURL: dbURL))
     }
+
+    func testCardMetadataReadsRawCountAndRelatedFallback() throws {
+        let site = "https://smoke.test"
+        SDDramaCache.saveInfo(site: site, dramaID: "11", name: "本剧", updateStatus: nil,
+            cover: nil, intro: nil, tags: "悬疑 都市", episodeCount: 1,
+            apiDetail: #"{"play_count":128000}"#, pageMeta: nil,
+            episodes: [SDCachedEpisode(id: 1, sort: 1, playable: true)], dbURL: dbURL)
+        // Subsequent payload missing these fields should not erase known metadata.
+        SDDramaCache.saveInfo(site: site, dramaID: "11", name: "本剧", updateStatus: nil,
+            cover: nil, intro: nil, tags: nil, episodeCount: 1, apiDetail: "{}", pageMeta: nil,
+            episodes: [SDCachedEpisode(id: 1, sort: 1, playable: true)], dbURL: dbURL)
+        SDDramaCache.saveDetail(site: site, dramaID: "11", rawJSON: "{}",
+            fields: [:], episodes: [], related: [SDRecommendation(videoID: 12, title: "推荐", cover: nil,
+                tags: "甜宠 古装", playCount: nil, playCountText: "8.6万", serializeStatusText: nil, contentAccessType: nil)],
+            dbURL: dbURL)
+        let values = SDDramaCache.cardMetadata(for: [(site,"11"),(site,"12"),(site,"13")], dbURL: dbURL)
+        XCTAssertEqual(values["\(site)#11"]?.playCount, 128000)
+        XCTAssertEqual(values["\(site)#11"]?.tags, "悬疑 / 都市")
+        XCTAssertEqual(values["\(site)#12"]?.playCount, 86000)
+        XCTAssertEqual(values["\(site)#12"]?.displayPlayCount, "8.6万")
+        XCTAssertEqual(values["\(site)#12"]?.tags, "甜宠 / 古装")
+        XCTAssertNil(values["\(site)#13"]?.playCount)
+        XCTAssertEqual(values["\(site)#13"]?.displayPlayCount, "—")
+    }
+
+    func testPlayCountParsingAndUnknownLast() {
+        XCTAssertEqual(SDDramaCardMetadata.parseCount("2.3亿"), 230_000_000)
+        XCTAssertEqual(SDDramaCardMetadata.parseCount("1.2K+"), 1200)
+        XCTAssertEqual(SDDramaCardMetadata.parseCount("12,345"), 12345)
+        XCTAssertNil(SDDramaCardMetadata.parseCount("未知"))
+        XCTAssertNil(SDDramaCardMetadata.parseCount("-5"))
+        let counts: [Int?] = [nil, 120, 0, 120, nil, 300]
+        XCTAssertEqual(SDDramaCardMetadata.ordered(Array(counts.indices), ascending: true) { counts[$0] }, [2,1,3,5,0,4])
+        XCTAssertEqual(SDDramaCardMetadata.ordered(Array(counts.indices), ascending: false) { counts[$0] }, [5,1,3,2,0,4])
+    }
+
+    func testLibraryRoutesOldFlatAndEachSeasonUsingDiskScan() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("sd-card-route-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let site = "https://smoke.test"
+        for (name,id,dir) in [("旧版样张","11","旧版样张"),
+                               ("分季样张","12","分季样张/S01"),
+                               ("分季样张第二季","13","分季样张/S02")] {
+            let folder = root.appendingPathComponent(dir)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try Data([1,2,3]).write(to: folder.appendingPathComponent("第01集.mp4"))
+            SDDramaCache.saveInfo(site: site, dramaID: id, name: name, updateStatus: nil,
+                cover: nil, intro: nil, tags: "都市", episodeCount: 2,
+                apiDetail: #"{"play_count":12000}"#, pageMeta: nil,
+                episodes: [SDCachedEpisode(id: 1, sort: 1, playable: true), SDCachedEpisode(id: 2, sort: 2, playable: true)], dbURL: dbURL)
+        }
+        let scanned = SDLibrary.scanAll(roots: [root])
+        XCTAssertEqual(scanned.count, 3)
+        var ids = Set<String>()
+        for item in scanned {
+            let target = try XCTUnwrap(SDDramaCache.downloadedDramaTarget(seriesName: try XCTUnwrap(item.seriesName),
+                episodeSorts: [item.episodeSort], macSeason: item.seasonNumber, requireCompleteMapping: false, dbURL: dbURL))
+            ids.insert(target.dramaID)
+            let drama = try XCTUnwrap(SDDramaCache.load(site: target.site, dramaID: target.dramaID, dbURL: dbURL))
+            let files = SDEpisodeIndex.downloadedFiles(seriesName: try XCTUnwrap(drama.name), roots: [root])
+            XCTAssertEqual(files[1]?.resolvingSymlinksInPath(), item.url.resolvingSymlinksInPath())
+        }
+        XCTAssertEqual(ids, ["11","12","13"])
+        // A real identity still routes even if a local-only or duplicate episode is present.
+        XCTAssertEqual(SDDramaCache.downloadedDramaTarget(seriesName: "旧版样张", episodeSorts: [1,1,3,nil],
+            requireCompleteMapping: false, dbURL: dbURL)?.dramaID, "11")
+        XCTAssertNil(SDDramaCache.downloadedDramaTarget(seriesName: "未知", episodeSorts: [1], requireCompleteMapping: false, dbURL: dbURL))
+    }
 }

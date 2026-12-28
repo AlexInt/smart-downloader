@@ -189,4 +189,21 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(files[2]?.resolvingSymlinksInPath(), fallbackOnly.resolvingSymlinksInPath())
         XCTAssertEqual(SDLibrary.scanAll(roots: [configured, fallback]).count, 3)
     }
+
+    func testMacLegacyFlatEpisodeAndSeasonSeparation() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("sd-legacy-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let first = root.appendingPathComponent("Demo")
+        let season2 = first.appendingPathComponent("S02")
+        let legacy2 = root.appendingPathComponent("Demo第二季")
+        for dir in [first,season2,legacy2] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        let flat = first.appendingPathComponent("第01集.mp4")
+        let second = season2.appendingPathComponent("ep02.mp4")
+        let oldSecond = legacy2.appendingPathComponent("第03集.mp4")
+        for file in [flat,second,oldSecond] { try Data([1,2,3]).write(to: file) }
+        XCTAssertEqual(Set(SDEpisodeIndex.downloadedFiles(seriesName: "Demo", roots: [root]).keys), [1])
+        XCTAssertEqual(Set(SDEpisodeIndex.downloadedFiles(seriesName: "Demo第二季", roots: [root]).keys), [2,3])
+    }
 }

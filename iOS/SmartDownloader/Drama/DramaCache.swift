@@ -117,9 +117,13 @@ enum DramaCache {
 
     static func downloadedDramaTarget(seriesName: String, episodeSorts: [Int?]) -> DramaTarget? {
         SDDramaCache.downloadedDramaTarget(seriesName: seriesName, episodeSorts: episodeSorts,
-                                           dbURL: coreDBURL).map {
+                                           requireCompleteMapping: false, dbURL: coreDBURL).map {
             DramaTarget(site: $0.site, dramaID: $0.dramaID)
         }
+    }
+
+    static func cardMetadata(for keys: [(site: String, dramaID: String)]) -> [String: SDDramaCardMetadata] {
+        SDDramaCache.cardMetadata(for: keys, dbURL: coreDBURL)
     }
 
     static func load(site: String, dramaID: String) -> Entry? {

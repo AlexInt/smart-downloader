@@ -1020,6 +1020,9 @@ final class DramaPageViewModel: ObservableObject {
             let fresh = Set(folders.keys)
             let newlyDone = fresh.subtracting(self.downloadedSorts)
             self.downloadedSorts = fresh
+            if self.fromDownloadedLibrary, let info = self.info {
+                self.info = self.addingLocalOnlyEpisodes(to: info, folders: folders)
+            }
             if self.initialLibraryApplied, let sort = newlyDone.min() {
                 self.showToast("第 \(sort) 集下载完成")
             }
@@ -1135,10 +1138,23 @@ final class DramaPageViewModel: ObservableObject {
                   self.resolvedStorageName == name else { return }
             self.applyingLibraryState = false
             self.downloadedSorts = Set(folders.keys)
-            self.ensureSelection(for: info)
+            let visible = self.addingLocalOnlyEpisodes(to: info, folders: folders)
+            if self.fromDownloadedLibrary { self.info = visible }
+            self.ensureSelection(for: visible)
             self.initialLibraryApplied = true
             DramaCache.reconcileDownloaded(site: self.target.site, dramaID: self.target.dramaID, folders: folders)
         }
+    }
+
+    private func addingLocalOnlyEpisodes(to info: DramaInfo, folders: [Int: String]) -> DramaInfo {
+        guard fromDownloadedLibrary else { return info }
+        let online = info.episodes.filter { $0.id > 0 }
+        let known = Set(online.map(\.sort))
+        let local = folders.compactMap { sort, folder -> ApiDramaEpisode? in
+            guard sort > 0, !known.contains(sort) else { return nil }
+            return ApiDramaEpisode(id: -sort, sort: sort, playable: false, downloaded: true, folder: folder)
+        }
+        return DramaInfo(name: info.name, updateStatus: info.updateStatus, episodes: (online + local).sorted { $0.sort < $1.sort })
     }
 
     /// 详情页默认选中集：优先第一个已下载（可直接播），否则第一集。刷新换集后若旧选中集
