@@ -30,8 +30,7 @@ public final class SDURLSessionFetcher: SDFetching, @unchecked Sendable {
     private var ipDirectHosts: Set<String> = []
     private var dnsCache: [String: [String]] = [:]
 
-    public init() {
-        let config = URLSessionConfiguration.default
+    public init(configuration config: URLSessionConfiguration = .default) {
         config.timeoutIntervalForRequest = 30
         config.timeoutIntervalForResource = 600
         self.session = URLSession(configuration: config, delegate: TrustAllDelegate(), delegateQueue: nil)
@@ -60,7 +59,7 @@ public final class SDURLSessionFetcher: SDFetching, @unchecked Sendable {
         }
     }
 
-    private func httpData(for request: URLRequest) throws -> (Data, URLResponse) {
+    private func httpData(for request: URLRequest, cancelled: () -> Bool) throws -> (Data, URLResponse) {
         let semaphore = DispatchSemaphore(value: 0)
         var outcome: Result<(Data, URLResponse), Error>?
         let task = session.dataTask(with: request) { data, response, error in
@@ -79,10 +78,13 @@ public final class SDURLSessionFetcher: SDFetching, @unchecked Sendable {
             semaphore.signal()
         }
         task.resume()
-        guard semaphore.wait(timeout: .now() + 35) == .success, let result = outcome else {
-            task.cancel()
-            throw URLError(.timedOut)
+        let deadline = Date().addingTimeInterval(35)
+        while semaphore.wait(timeout: .now() + 0.1) != .success {
+            if cancelled() { task.cancel(); throw SDDownloadError.cancelled }
+            if Date() >= deadline { task.cancel(); throw URLError(.timedOut) }
         }
+        if cancelled() { throw SDDownloadError.cancelled }
+        guard let result = outcome else { throw SDDownloadError.network("空响应") }
         return try result.get()
     }
 
@@ -118,24 +120,29 @@ public final class SDURLSessionFetcher: SDFetching, @unchecked Sendable {
     }
 
     public func fetchData(_ url: URL, byteRange: SDByteRange?, retries: Int) throws -> Data {
-        if isCancelled?() == true { throw SDDownloadError.cancelled }
+        try fetchData(url, byteRange: byteRange, retries: retries, cancelled: { self.isCancelled?() == true })
+    }
+
+    public func fetchData(_ url: URL, byteRange: SDByteRange?, retries: Int, cancelled taskCancelled: () -> Bool) throws -> Data {
+        func cancelled() -> Bool { taskCancelled() || isCancelled?() == true }
+        if cancelled() { throw SDDownloadError.cancelled }
         if let host = url.host, hostIsIPDirect(host),
-           let data = try? fetchIPDirect(url, byteRange: byteRange, host: host) {
+           let data = try? fetchIPDirect(url, byteRange: byteRange, host: host, cancelled: cancelled) {
             return data
         }
         var lastError: Error = SDDownloadError.network("未知")
         for attempt in 0...retries {
-            if isCancelled?() == true { throw SDDownloadError.cancelled }
+            if cancelled() { throw SDDownloadError.cancelled }
             do {
                 let request = try makeRequest(url, byteRange: byteRange)
-                let (payload, response) = try httpData(for: request)
+                let (payload, response) = try httpData(for: request, cancelled: cancelled)
                 return try Self.normalizeRange(payload, response: response, range: byteRange)
             } catch {
                 lastError = error
-                if isCancelled?() == true { throw SDDownloadError.cancelled }
+                if cancelled() { throw SDDownloadError.cancelled }
                 if isConnectionLevelError(error) {
                     if let host = url.host,
-                       let data = try? fetchIPDirect(url, byteRange: byteRange, host: host) {
+                       let data = try? fetchIPDirect(url, byteRange: byteRange, host: host, cancelled: cancelled) {
                         lock.lock(); ipDirectHosts.insert(host); lock.unlock()
                         return data
                     }
@@ -143,16 +150,13 @@ public final class SDURLSessionFetcher: SDFetching, @unchecked Sendable {
                         return data
                     }
                 }
-                if isCancelled?() == true { throw SDDownloadError.cancelled }
+                if cancelled() { throw SDDownloadError.cancelled }
                 if attempt == retries { throw lastError }
                 let delay = min(20.0, pow(2.0, Double(attempt + 1)))
-                if isCancelled == nil { Thread.sleep(forTimeInterval: delay) }
-                else {
-                    let deadline = Date().addingTimeInterval(delay)
-                    while Date() < deadline {
-                        if isCancelled?() == true { throw SDDownloadError.cancelled }
-                        Thread.sleep(forTimeInterval: max(0, min(0.25, deadline.timeIntervalSinceNow)))
-                    }
+                let deadline = Date().addingTimeInterval(delay)
+                while Date() < deadline {
+                    if cancelled() { throw SDDownloadError.cancelled }
+                    Thread.sleep(forTimeInterval: max(0, min(0.25, deadline.timeIntervalSinceNow)))
                 }
             }
         }
@@ -210,19 +214,20 @@ public final class SDURLSessionFetcher: SDFetching, @unchecked Sendable {
         return ips
     }
 
-    private func fetchIPDirect(_ url: URL, byteRange: SDByteRange?, host: String) throws -> Data {
+    private func fetchIPDirect(_ url: URL, byteRange: SDByteRange?, host: String, cancelled: () -> Bool) throws -> Data {
         guard !isLiteralIP(host) else { throw SDDownloadError.badStatus(-3) }
         let ips = resolveHost(host)
         guard !ips.isEmpty else { throw SDDownloadError.badStatus(-3) }
         var lastError: Error = SDDownloadError.badStatus(-3)
         for ip in ips.prefix(3) {
+            if cancelled() { throw SDDownloadError.cancelled }
             guard var comps = URLComponents(url: url, resolvingAgainstBaseURL: false) else { continue }
             comps.host = ip.contains(":") ? "[\(ip)]" : ip
             guard let ipURL = comps.url else { continue }
             do {
                 var request = try makeRequest(ipURL, byteRange: byteRange)
                 request.setValue(host, forHTTPHeaderField: "Host")
-                let (payload, response) = try httpData(for: request)
+                let (payload, response) = try httpData(for: request, cancelled: cancelled)
                 return try Self.normalizeRange(payload, response: response, range: byteRange)
             } catch { lastError = error; continue }
         }

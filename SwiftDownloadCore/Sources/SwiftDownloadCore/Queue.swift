@@ -23,12 +23,14 @@ public final class SDDownloadQueue: @unchecked Sendable {
     private var pending: [QueuedItem] = []
     private var runningCount = 0
     private var snapshots: [String: SDTaskSnapshot] = [:]
+    private var recent: [String] = []
+    public static let terminalHistoryLimit = 512
     private var activeURLs: Set<String> = []   // 排队 + 飞行中的 url，用于去重；终态移除
     private var runningURLs: [String: String] = [:]   // id -> url（飞行中，终态从 activeURLs 移除）
     private var statusHandler: ((String, SDTaskSnapshot) -> Void)?
 
-    public init(fetcher: any SDFetching) {
-        self.engine = SDDownloadEngine(fetcher: fetcher)
+    public init(fetcher: any SDFetching, layout: SDDownloadLayout = .macFlat) {
+        self.engine = SDDownloadEngine(fetcher: fetcher, layout: layout)
     }
 
     /// 注册状态回调（id = 任务 id）。任意线程回调，宿主切主线程。
@@ -72,14 +74,21 @@ public final class SDDownloadQueue: @unchecked Sendable {
             activeURLs.remove(item.task.url)
             let snapshot = SDTaskSnapshot(state: .failed(message: "已手动取消"))
             snapshots[id] = snapshot
+            retainFinishedLocked(id)
+            engine.forgetTask(id)
             let handler = statusHandler
             lock.unlock()
             handler?(id, snapshot)
-        } else {
+        } else if runningURLs[id] != nil {
             // pump 取出任务后不再重置取消标记，防止刚取消的任务继续下载。
             engine.setCancelled(id, true)
             lock.unlock()
-        }
+        } else { lock.unlock() }
+    }
+
+    private func retainFinishedLocked(_ id: String) {
+        recent.append(id)
+        if recent.count > Self.terminalHistoryLimit { snapshots.removeValue(forKey: recent.removeFirst()) }
     }
 
     public func runningTotal() -> Int {
@@ -94,12 +103,12 @@ public final class SDDownloadQueue: @unchecked Sendable {
         while runningCount < Self.maxConcurrentTasks, !pending.isEmpty {
             let item = pending.removeFirst()
             toStart.append(item)
+            runningURLs[item.id] = item.task.url
             runningCount += 1
         }
         lock.unlock()
 
         for item in toStart {
-            lock.lock(); runningURLs[item.id] = item.task.url; lock.unlock()
             engine.run(task: item.task, taskID: item.id,
                        onStatus: { [weak self] snap in self?.handle(item.id, snap) },
                        completion: { [weak self] in self?.finishOne(item.id) })
@@ -111,6 +120,7 @@ public final class SDDownloadQueue: @unchecked Sendable {
         lock.lock()
         snapshots[id] = snap
         if snap.state.isFinished {
+            retainFinishedLocked(id)
             // 终态：从去重表移除（与 iOS「已结束任务可重试」同口径）
             if let url = runningURLs.removeValue(forKey: id) {
                 activeURLs.remove(url)
@@ -122,6 +132,7 @@ public final class SDDownloadQueue: @unchecked Sendable {
     }
 
     private func finishOne(_ id: String) {
+        engine.forgetTask(id)
         lock.lock()
         runningCount = max(0, runningCount - 1)
         let hasPending = !pending.isEmpty

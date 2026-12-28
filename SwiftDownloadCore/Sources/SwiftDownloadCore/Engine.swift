@@ -23,6 +23,13 @@ public struct SDDownloadLayout: Sendable {
     /// Mac 平铺布局（2026-12-11 用户两次拍板）：
     /// ① 每集不再套「第NN集」子目录，集内容直接躺剧目录下；
     /// ② 目录与 MP4 文件名带剧名 + SXX 季号；剧名里的「第N季」折算成 SNN，无季号默认 S01。
+    // 仅 Mac 应用使用：导出前隐藏本次工作目录，不让已下载库展示正在写入的文件。
+    public static var macExportStaging: SDDownloadLayout {
+        SDDownloadLayout(parentDirectory: macFlat.parentDirectory,
+                         folderBase: { _ in ".sd-export-" + UUID().uuidString },
+                         replaceExistingHLS: false)
+    }
+
     public static let macFlat = SDDownloadLayout(
         parentDirectory: { task, root in
             guard let seriesName = task.seriesName, task.episodeSort != nil else { return root }
@@ -68,6 +75,9 @@ public final class SDDownloadEngine: @unchecked Sendable {
     /// 取消标记（线程安全，按任务 id 键控）
     public func setCancelled(_ id: String, _ value: Bool) {
         cancelLock.lock(); activeCancelled[id] = value; cancelLock.unlock()
+    }
+    public func forgetTask(_ id: String) {
+        cancelLock.lock(); activeCancelled.removeValue(forKey: id); activeSnapshots.removeValue(forKey: id); cancelLock.unlock()
     }
     private func isCancelled(_ id: String) -> Bool {
         cancelLock.lock(); defer { cancelLock.unlock() }
@@ -314,18 +324,29 @@ public final class SDDownloadEngine: @unchecked Sendable {
                          isCancelled external: (@Sendable () -> Bool)?,
                          onStatus: @escaping (SDTaskSnapshot) -> Void) {
         func cancelled() -> Bool { external?() ?? isCancelled(taskID) }
+        func fetch(_ url: URL, range: SDByteRange? = nil) throws -> Data {
+            if cancelled() { throw SDDownloadError.cancelled }
+            if let session = fetcher as? SDURLSessionFetcher {
+                return try session.fetchData(url, byteRange: range, retries: 3, cancelled: cancelled)
+            }
+            return try fetcher.fetchData(url, byteRange: range, retries: 3)
+        }
+        func playlistTextAt(_ url: URL) throws -> String {
+            let data = try fetch(url)
+            return String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) ?? ""
+        }
         emit(.parsing, onStatus: onStatus)
         do {
             guard let startURL = URL(string: task.url), startURL.scheme != nil else {
                 throw SDDownloadError.invalidURL
             }
             var playlistURL = startURL
-            var text = try fetchText(playlistURL)
+            var text = try playlistTextAt(playlistURL)
             for _ in 0..<3 {
                 if let best = SDPlaylistParser.bestVariantURI(in: text),
                    let resolved = URL(string: best, relativeTo: playlistURL)?.absoluteURL {
                     playlistURL = resolved
-                    text = try fetchText(playlistURL)
+                    text = try playlistTextAt(playlistURL)
                 } else { break }
             }
             let playlist = SDPlaylistParser.parse(text: text, base: playlistURL)
@@ -335,11 +356,11 @@ public final class SDDownloadEngine: @unchecked Sendable {
             var keys: [String: Data] = [:]
             for keyString in playlist.keyURLs {
                 guard let keyURL = URL(string: keyString) else { continue }
-                keys[keyString] = try fetcher.fetchData(keyURL, byteRange: nil, retries: 3)
+                keys[keyString] = try fetch(keyURL)
             }
             var initData: Data?
             if let mapURL = playlist.initURL {
-                initData = try fetcher.fetchData(mapURL, byteRange: nil, retries: 3)
+                initData = try fetch(mapURL)
             }
 
             let tempDir = FileManager.default.temporaryDirectory
@@ -365,8 +386,7 @@ public final class SDDownloadEngine: @unchecked Sendable {
                         if cancelled() { break }
                         let segment = playlist.segments[index]
                         do {
-                            var data = try self.fetcher.fetchData(segment.url,
-                                                                  byteRange: segment.byteRange, retries: 3)
+                            var data = try fetch(segment.url, range: segment.byteRange)
                             if let keyURL = segment.keyURL {
                                 guard let key = keys[keyURL.absoluteString] else {
                                     throw SDDownloadError.missingKey
@@ -456,7 +476,8 @@ public final class SDDownloadEngine: @unchecked Sendable {
     }
 
     private static func isSafeComponent(_ name: String) -> Bool {
-        !name.isEmpty && name != "." && name != ".." && !name.hasPrefix(".")
+        if name.hasPrefix(".sd-export-"), UUID(uuidString: String(name.dropFirst(".sd-export-".count))) != nil { return true }
+        return !name.isEmpty && name != "." && name != ".." && !name.hasPrefix(".")
             && !name.contains("/") && !name.contains("\u{0000}")
     }
 

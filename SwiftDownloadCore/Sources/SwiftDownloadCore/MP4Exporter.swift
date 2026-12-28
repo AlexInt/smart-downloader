@@ -1,5 +1,6 @@
 #if os(macOS)
 import Foundation
+import Darwin
 
 // MARK: - macOS MP4 适配器（B2）
 //
@@ -56,7 +57,8 @@ public enum SDMP4Exporter {
     /// 输入切片已在核心内解密，所以这里不需要 key 参数。
     public static func export(playlist: URL, preferredName: String,
                               ffmpeg: URL? = nil,
-                              fileManager: FileManager = .default) throws -> URL {
+                              fileManager: FileManager = .default,
+                              isCancelled: @escaping @Sendable () -> Bool = { false }) throws -> URL {
         guard fileManager.fileExists(atPath: playlist.path) else {
             throw SDMP4ExporterError.playlistMissing(playlist.path)
         }
@@ -77,21 +79,40 @@ public enum SDMP4Exporter {
         if isTS { args += ["-bsf:a", "aac_adtstoasc"] }
         args.append(temp.path)
 
+        if isCancelled() { throw SDDownloadError.cancelled }
         let process = Process()
         process.executableURL = binary
         process.arguments = args
-        let stderr = Pipe()
-        process.standardError = stderr
+        let ended = DispatchSemaphore(value: 0)
+        process.terminationHandler = { _ in ended.signal() }
+        // ffmpeg stderr 落临时文件，避免管道阻塞及取消时等待 read-to-end。
+        let log = dir.appendingPathComponent(".sd-remux-log-" + UUID().uuidString)
+        guard fileManager.createFile(atPath: log.path, contents: nil) else { throw SDMP4ExporterError.failed("无法创建日志") }
+        defer { try? fileManager.removeItem(at: log) }
+        let logHandle = try FileHandle(forWritingTo: log)
+        defer { try? logHandle.close() }
+        process.standardError = logHandle
         do {
             try process.run()
         } catch {
             throw SDMP4ExporterError.failed(error.localizedDescription)
         }
-        // 先持续读完 stderr，再等待退出；大量错误输出填满 pipe 时先 wait 会死锁，
-        // 串行导出队列中的后续任务也会被卡住。
-        let errorText = String(data: stderr.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)?
-            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        process.waitUntilExit()
+        while ended.wait(timeout: .now() + 0.1) != .success {
+            if isCancelled() {
+                if process.isRunning { process.terminate() }
+                if ended.wait(timeout: .now() + 1) != .success {
+                    if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+                    process.waitUntilExit()
+                }
+                try? fileManager.removeItem(at: temp)
+                throw SDDownloadError.cancelled
+            }
+        }
+        if isCancelled() {
+            try? fileManager.removeItem(at: temp)
+            throw SDDownloadError.cancelled
+        }
+        let errorText = (try? String(contentsOf: log, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         guard process.terminationStatus == 0,
               fileManager.fileExists(atPath: temp.path),
               (try? temp.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0) ?? 0 > 0 else {

@@ -180,4 +180,48 @@ final class QueueTests: XCTestCase {
         XCTAssertEqual(queue.status(id: last)?.state, .failed(message: "已手动取消"))
     }
 
+
+    func testTerminalHistoryBounded() {
+        struct FailingFetcher: SDFetching {
+            func fetchData(_ url: URL, byteRange: SDByteRange?, retries: Int) throws -> Data {
+                throw SDDownloadError.invalidURL
+            }
+        }
+        let queue = SDDownloadQueue(fetcher: FailingFetcher())
+        let count = SDDownloadQueue.terminalHistoryLimit + 40
+        let finished = expectation(description: "all quick failures")
+        finished.expectedFulfillmentCount = count
+        queue.onStatus { _, snapshot in if snapshot.state.isFinished { finished.fulfill() } }
+        let ids = queue.enqueue((0..<count).map { SDDownloadTask(url: "https://mock.invalid/\($0)", title: "failure") })
+        wait(for: [finished], timeout: 10)
+        XCTAssertEqual(ids.compactMap { queue.status(id: $0) }.count, SDDownloadQueue.terminalHistoryLimit)
+    }
+
+    private final class HangingProtocol: URLProtocol {
+        override class func canInit(with request: URLRequest) -> Bool { true }
+        override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+        override func startLoading() {}
+        override func stopLoading() {}
+    }
+
+    func testCancelInFlightHTTPReleasesQueueSlot() {
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [HangingProtocol.self]
+        let queue = SDDownloadQueue(fetcher: SDURLSessionFetcher(configuration: config))
+        let parsing = expectation(description: "started parsing")
+        let finished = expectation(description: "cancelled")
+        var result: SDTaskSnapshot?
+        queue.onStatus { _, snapshot in
+            if snapshot.state == .parsing { parsing.fulfill() }
+            if snapshot.state.isFinished { result = snapshot; finished.fulfill() }
+        }
+        let id = queue.enqueue([SDDownloadTask(url: "https://mock.invalid/hang.m3u8", title: "hang")])[0]
+        wait(for: [parsing], timeout: 2)
+        Thread.sleep(forTimeInterval: 0.2)
+        let start = Date()
+        queue.cancel(id: id)
+        wait(for: [finished], timeout: 2)
+        XCTAssertEqual(result?.state, .failed(message: "已取消"))
+        XCTAssertLessThan(Date().timeIntervalSince(start), 2)
+    }
 }

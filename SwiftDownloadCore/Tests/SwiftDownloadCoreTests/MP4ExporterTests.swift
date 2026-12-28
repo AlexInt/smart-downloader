@@ -29,5 +29,21 @@ final class MP4ExporterTests: XCTestCase {
         }
         wait(for: [finished], timeout: 5)
     }
+    func testRunningExporterCancelsPromptly() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let playlist = root.appendingPathComponent("playlist.m3u8")
+        try "#EXTM3U\n".write(to: playlist, atomically: true, encoding: .utf8)
+        let fake = root.appendingPathComponent("fake-ffmpeg")
+        try "#!/bin/sh\nexec /bin/sleep 30\n".write(to: fake, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: fake.path)
+        let start = Date()
+        XCTAssertThrowsError(try SDMP4Exporter.export(playlist: playlist, preferredName: "test", ffmpeg: fake,
+            isCancelled: { Date().timeIntervalSince(start) > 0.3 })) { error in
+            XCTAssertEqual(error as? SDDownloadError, .cancelled)
+        }
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3)
+    }
 }
 #endif
