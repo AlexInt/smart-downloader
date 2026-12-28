@@ -32,6 +32,6 @@ struct DramaNativePage: View {
                 vm.load()
             }
             .onChange(of: vm.reloadID) { vm.load() }
-            .onReceive(manager.objectWillChange) { _ in vm.refreshDownloadedSorts() }
+            .onReceive(manager.$libraryRevision.dropFirst().debounce(for: .milliseconds(200), scheduler: DispatchQueue.main)) { _ in vm.refreshDownloadedSorts() }
     }
 }

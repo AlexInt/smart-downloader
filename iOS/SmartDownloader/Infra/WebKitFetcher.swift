@@ -1,5 +1,6 @@
 import Foundation
 import WebKit
+import SwiftDownloadCore
 
 // MARK: - WebKit 网络栈兜底通道
 //
@@ -28,11 +29,12 @@ final class WebKitFetcher: NSObject {
     /// 备用隐藏 webview（无 host 时的兜底，如 Mac 冒烟测试）
     private var webView: WKWebView?
     /// WKDownload -> 落盘路径（decideDestination 写入）
-    private var paths: [ObjectIdentifier: URL] = [:]
+    private var paths: [ObjectIdentifier: (URL, URLResponse)] = [:]
+    private typealias DownloadResult = Result<(Data, URLResponse), Error>
     /// 回调先于 fetch 注册时暂存的结果
-    private var results: [ObjectIdentifier: Result<Data, Error>] = [:]
+    private var results: [ObjectIdentifier: DownloadResult] = [:]
     /// fetch 注册的等待者：落地时写入结果箱并 signal 工作线程的信号量
-    private var waiters: [ObjectIdentifier: (Result<Data, Error>) -> Void] = [:]
+    private var waiters: [ObjectIdentifier: (DownloadResult) -> Void] = [:]
 
     /// 浏览页创建 WKWebView 时注册，下载请求优先复用它发起（主线程调用）
     func setHostWebView(_ view: WKWebView) {
@@ -45,7 +47,7 @@ final class WebKitFetcher: NSObject {
         let semaphore = DispatchSemaphore(value: 0)
         // 结果箱：主线程写、工作线程读，先后序由信号量建立；
         // 超时后迟到回调再写箱已无人读取，无害（极端挂死需手动重试）
-        var outcome: Result<Data, Error>?
+        var outcome: DownloadResult?
         DispatchQueue.main.async {
             self.start(url: url, byteRange: byteRange) { result in
                 outcome = result
@@ -55,21 +57,14 @@ final class WebKitFetcher: NSObject {
         guard semaphore.wait(timeout: .now() + 120) == .success, let result = outcome else {
             throw URLError(.timedOut)
         }
-        var data = try result.get()
-        if let range = byteRange, range.offset != nil {
-            guard data.count >= range.length else {
-                throw DownloadError.shortSegment(range.length, data.count)
-            }
-            if data.count > range.length {
-                data = data.prefix(range.length)
-            }
-        }
-        return data
+        let (data, response) = try result.get()
+        let range = byteRange.map { SDByteRange(length: $0.length, offset: $0.offset) }
+        return try SDURLSessionFetcher.normalizeRange(data, response: response, range: range)
     }
 
     /// 主线程：发起下载并登记完成回调
     private func start(url: URL, byteRange: DownloadEngine.ByteRange?,
-                       completion: @escaping (Result<Data, Error>) -> Void) {
+                       completion: @escaping (DownloadResult) -> Void) {
         // 优先复用浏览页的 webview：隐藏 webview 在 iOS 真机上下载会直接 DownloadFailed
         let view: WKWebView
         if let host = hostWebView {
@@ -115,7 +110,7 @@ final class WebKitFetcher: NSObject {
         return view
     }
 
-    private func finish(_ key: ObjectIdentifier, _ result: Result<Data, Error>) {
+    private func finish(_ key: ObjectIdentifier, _ result: DownloadResult) {
         if let waiter = waiters.removeValue(forKey: key) {
             waiter(result)
         } else {
@@ -132,27 +127,29 @@ extension WebKitFetcher: WKDownloadDelegate {
                   completionHandler: @escaping @MainActor @Sendable (URL?) -> Void) {
         let path = FileManager.default.temporaryDirectory
             .appendingPathComponent("wkdl_\(UUID().uuidString)_\(filename)")
-        paths[ObjectIdentifier(download)] = path
+        paths[ObjectIdentifier(download)] = (path, response)
         completionHandler(path)
     }
 
     func downloadDidFinish(_ download: WKDownload) {
         let key = ObjectIdentifier(download)
-        guard let path = paths.removeValue(forKey: key) else { return }
-        do {
-            let data = try Data(contentsOf: path)
-            guard !data.isEmpty else { throw DownloadError.badStatus(-1) }
-            finish(key, .success(data))
-        } catch {
-            finish(key, .failure(error))
+        guard let (path, response) = paths.removeValue(forKey: key) else { return }
+        DispatchQueue.global(qos: .utility).async {
+            let result: DownloadResult
+            do {
+                let data = try Data(contentsOf: path)
+                guard !data.isEmpty else { throw DownloadError.badStatus(-1) }
+                result = .success((data, response))
+            } catch { result = .failure(error) }
+            try? FileManager.default.removeItem(at: path)
+            DispatchQueue.main.async { self.finish(key, result) }
         }
-        try? FileManager.default.removeItem(at: path)
     }
 
     func download(_ download: WKDownload,
                   didFailWithError error: Error, resumeData: Data?) {
         let key = ObjectIdentifier(download)
-        if let path = paths.removeValue(forKey: key) {
+        if let (path, _) = paths.removeValue(forKey: key) {
             try? FileManager.default.removeItem(at: path)
         }
         finish(key, .failure(error))

@@ -69,7 +69,13 @@ final class DownloadManager: ObservableObject {
     @Published private(set) var tasks: [DownloadTask] = []
     @Published private(set) var foundURLs: [String] = []
     /// 转发每个任务的状态变化，驱动下载页分区实时重算（否则完成任务要重启才换区）
-    private var stateCancellables: Set<AnyCancellable> = []
+    private var stateCancellables: [UUID: Set<AnyCancellable>] = [:]
+    private var uiUpdateScheduled = false
+    @Published private(set) var libraryRevision = 0
+    @Published private(set) var deletionError: String?
+    private var pendingRuns: [(task: DownloadTask, finish: (() -> Void)?)] = []
+    private var runningIDs: Set<UUID> = []
+    private var pendingCancelIDs: Set<UUID> = []
     /// 同集去重的待处理队列（审查 P1-⑧：旧布尔合批标记在同 runloop 两个 done 时
     /// 会把第二个的去重请求整个丢弃——AGENTS 24 的「并列两条同名」窄窗口就此复现）。
     /// 队列与排水标志只在主线程访问（observeTaskState 的 sink 已 receive(on: main)）。
@@ -112,26 +118,51 @@ final class DownloadManager: ObservableObject {
     /// 分区归属依赖任务 state，不转发则完成后要重启 App 才换区。
     /// receive(on: main) 保证回调在主线程
     private func observeTaskState(_ task: DownloadTask) {
+        guard stateCancellables[task.id] == nil else { return }
+        let id = task.id
+        var subscriptions = Set<AnyCancellable>()
         task.objectWillChange
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                guard let self else { return }
+            .sink { [weak self] _ in self?.scheduleUIUpdate() }
+            .store(in: &subscriptions)
+        task.$state.removeDuplicates().dropFirst()
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self, weak task] state in
+                guard let self, let task, self.containsTask(id: id), task.state == state else { return }
                 self.objectWillChange.send()
-                // 落盘成功 → 同一集的旧记录（失败尝试 / 重下前扫进来的历史条目）摘掉。
-                // 放在下一个 runloop：在 objectWillChange 里改 tasks 会嵌套发布。
-                guard case .done = task.state, let series = task.seriesName,
-                      let sort = task.episodeSort else { return }
-                // 入队 + 排水（审查 P1-⑧）：同 runloop 后到的 done 也在队列里，
-                // 排水循环会把它一并处理，不再像布尔标记那样直接丢弃
-                self.pendingPrunes.append((series, sort, task))
-                guard !self.pruneDraining else { return }
-                self.pruneDraining = true
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    self.drainPrunes()
+                if state.isFinished {
+                    self.stateCancellables.removeValue(forKey: id)
+                    if self.pendingCancelIDs.remove(id) != nil, state != .done {
+                        self.tasks.removeAll { $0.id == id }
+                        return
+                    }
+                }
+                if case .done = state {
+                    self.libraryRevision += 1
+                    if let series = task.seriesName, let sort = task.episodeSort {
+                        self.pendingPrunes.append((series, sort, task))
+                        guard !self.pruneDraining else { return }
+                        self.pruneDraining = true
+                        DispatchQueue.main.async { [weak self] in self?.drainPrunes() }
+                    }
                 }
             }
-            .store(in: &stateCancellables)
+            .store(in: &subscriptions)
+        stateCancellables[id] = subscriptions
+    }
+
+    private func scheduleUIUpdate() {
+        guard !uiUpdateScheduled else { return }
+        uiUpdateScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self else { return }
+            self.uiUpdateScheduled = false
+            self.objectWillChange.send()
+        }
+    }
+
+    private func forgetSubscriptions(_ ids: Set<UUID>) {
+        for id in ids { stateCancellables.removeValue(forKey: id) }
     }
 
     /// 排水：把挂起的 prune 逐条执行完（排水途中入队的新 done 也会被同轮清空），
@@ -172,14 +203,34 @@ final class DownloadManager: ObservableObject {
         guard !doomed.isEmpty else { return }
         let ids = Set(doomed.map(\.id))
         tasks.removeAll { ids.contains($0.id) }
+        forgetSubscriptions(ids)
         print("LIBRARY: 同集去重 series=\(series) sort=\(sort) "
               + "keep=\(keeper.title)(\(keeper.state)) drop=\(doomed.map(\.title))")
     }
 
     /// 启动已登记任务；onFinish 在任务结束（成功/失败）后于主线程回调（多集调度依赖它接力）
     func run(_ task: DownloadTask, onFinish: (() -> Void)? = nil) {
-        DownloadEngine().run(task: task) {
-            DispatchQueue.main.async { onFinish?() }
+        guard !runningIDs.contains(task.id), !pendingRuns.contains(where: { $0.task.id == task.id }) else {
+            onFinish?(); return
+        }
+        task.isCancelled = false
+        observeTaskState(task)
+        task.state = .waiting
+        pendingRuns.append((task, onFinish))
+        pumpRuns()
+    }
+
+    private func pumpRuns() {
+        while runningIDs.count < SDDownloadQueue.maxConcurrentTasks, !pendingRuns.isEmpty {
+            let next = pendingRuns.removeFirst()
+            let task = next.task
+            guard containsTask(id: task.id), !task.isCancelled else { next.finish?(); continue }
+            runningIDs.insert(task.id)
+            DownloadEngine().run(task: task) { [weak self] in
+                self?.runningIDs.remove(task.id)
+                next.finish?()
+                self?.pumpRuns()
+            }
         }
     }
 
@@ -227,21 +278,8 @@ final class DownloadManager: ObservableObject {
     }
 
     func delete(at offsets: IndexSet) {
-        let doomed = offsets.map { tasks[$0] }
-        for task in doomed {
-            if task.state != .done { task.isCancelled = true }
-            if let url = task.outputURL {
-                // HLS 条目删除整个文件夹，文件条目删除文件
-                let target = task.isHLSFolder ? url.deletingLastPathComponent() : url
-                try? FileManager.default.removeItem(at: target)
-            }
-        }
-        removeActions(for: doomed)
-        let affectedSeries = Set(doomed.compactMap(\.seriesName))
-        for index in offsets.sorted(by: >) where index < tasks.count {
-            tasks.remove(at: index)
-        }
-        affectedSeries.forEach { reconcileDownloadedMirror(forSeries: $0) }
+        let ids = Set(offsets.compactMap { tasks.indices.contains($0) ? tasks[$0].id : nil })
+        deleteTasks(ids: ids)
     }
 
     /// 删除单个任务及其沙盒文件/文件夹（按任务对象，剧详情页左滑删除用）
@@ -252,33 +290,55 @@ final class DownloadManager: ObservableObject {
 
     /// 删除整部剧：移除其全部任务条目与剧目录（剧详情页用户主动触发）
     func deleteSeries(_ seriesName: String) {
-        let members = tasks.filter { $0.seriesName == seriesName }
-        for task in members where task.state != .done { task.isCancelled = true }
-        let dirs = Set(members.compactMap { task -> URL? in
-            guard let playlist = task.outputURL else { return nil }
-            // playlist 位于 .../<剧名>/<集>/playlist.m3u8
-            return playlist.deletingLastPathComponent().deletingLastPathComponent()
-        })
-        for dir in dirs { try? FileManager.default.removeItem(at: dir) }
-        removeActions(for: members)
-        tasks.removeAll { $0.seriesName == seriesName }
-        reconcileDownloadedMirror(forSeries: seriesName)
+        deleteTasks(ids: Set(tasks.filter { $0.seriesName == seriesName }.map(\.id)))
     }
 
     /// 编辑模式批量删除：按 id 删任务与文件；进行中任务置 isCancelled 通知引擎中止；
     /// 随后清掉已无内容的剧目录壳（只剩空目录/残缺临时物）
-    func deleteTasks(ids: Set<UUID>) {
+    @discardableResult
+    func deleteTasks(ids: Set<UUID>) -> Set<UUID> {
         let targets = tasks.filter { ids.contains($0.id) }
+        var removed: [DownloadTask] = []
+        var failures: [String] = []
         for task in targets {
-            if task.state != .done { task.isCancelled = true }
+            // 若核心刚完成而 UI 尚未收到终态，取消下载不应误删刚完成的成品。
+            if task.state != .done, let result = DownloadEngine.finishedSnapshot(for: task.id),
+               result.outputURL != nil {
+                DownloadEngine.apply(result, to: task)
+                continue
+            }
+            if !task.state.isFinished {
+                task.isCancelled = true
+                if runningIDs.contains(task.id) {
+                    // 直到核心确认取消才摘任务，若提交已完成则如实显示成品。
+                    pendingCancelIDs.insert(task.id)
+                    continue
+                }
+            }
             if let url = task.outputURL {
                 let target = task.isHLSFolder ? url.deletingLastPathComponent() : url
-                try? FileManager.default.removeItem(at: target)
+                do {
+                    guard SDDownloadEngine.isInside(target, root: DownloadEngine.downloadsDir) else {
+                        throw SDDownloadError.invalidOutputPath
+                    }
+                    try FileManager.default.removeItem(at: target)
+                } catch let error as NSError where error.domain == NSCocoaErrorDomain && error.code == NSFileNoSuchFileError {
+                    // 文件确实已不存在，可以清理对应记录。
+                } catch {
+                    failures.append(task.title + "：" + error.localizedDescription)
+                    continue
+                }
             }
+            removed.append(task)
         }
-        removeActions(for: targets)
-        let affectedSeries = Set(targets.compactMap(\.seriesName))
-        tasks.removeAll { ids.contains($0.id) }
+        if !failures.isEmpty { deletionError = failures.joined(separator: "\n") }
+        removeActions(for: removed)
+        let affectedSeries = Set(removed.compactMap(\.seriesName))
+        let removedIDs = Set(removed.map(\.id))
+        tasks.removeAll { removedIDs.contains($0.id) }
+        forgetSubscriptions(removedIDs)
+        if !removedIDs.isEmpty { libraryRevision += 1 }
+        pumpRuns()
         let fm = FileManager.default
         for series in affectedSeries {
             let dir = DownloadEngine.seriesDirectory(for: series)
@@ -295,7 +355,10 @@ final class DownloadManager: ObservableObject {
             if !hasContent, !hasActive { try? fm.removeItem(at: dir) }
             reconcileDownloadedMirror(forSeries: series)
         }
+        return removedIDs
     }
+
+    func clearDeletionError() { deletionError = nil }
 
     /// 剧名可能在「接口原名」与「落盘安全化名」之间转换（`seriesName` 有 sanitize 版本），
     /// 比较同一部剧时统一走安全化结果。
@@ -331,7 +394,7 @@ final class DownloadManager: ObservableObject {
         }
         let taskSorts = Set(targets.compactMap { $0.episodeSort })
         let ids = Set(targets.map(\.id))
-        if !ids.isEmpty { deleteTasks(ids: ids) }
+        let removedIDs = deleteTasks(ids: ids)
 
         let folders = downloadedEpisodeFolders(forSeries: seriesName)
         let root = DownloadEngine.seriesDirectory(for: seriesName)
@@ -355,7 +418,8 @@ final class DownloadManager: ObservableObject {
         reconcileDownloadedMirror(forSeries: seriesName)
         print("LIBRARY: 删除已下载 series=\(seriesName) taskSorts=\(taskSorts.sorted()) "
               + "fallback=\(fallbackRemoved)")
-        return taskSorts.count + fallbackRemoved
+        if fallbackRemoved > 0 { libraryRevision += 1 }
+        return Set(targets.filter { removedIDs.contains($0.id) }.compactMap(\.episodeSort)).count + fallbackRemoved
     }
 
     /// 删除/收编后刷新 SQLite 的下载镜像（Profile「已下完」读它）。
@@ -385,8 +449,8 @@ final class DownloadManager: ObservableObject {
             freed += candidate.bytes
         }
         guard !ids.isEmpty else { return }
-        deleteTasks(ids: ids)
-        print("LIBRARY: 启动清理从未播放旧集 removed=\(ids.count) freed=\(DiskUsageService.formatted(freed)) "
+        let removed = deleteTasks(ids: ids)
+        print("LIBRARY: 启动清理从未播放旧集 removed=\(removed.count) freed=\(DiskUsageService.formatted(freed)) "
               + "series=\(Set(candidates.map(\.seriesName)).prefix(3))")
     }
 
@@ -452,8 +516,10 @@ final class DownloadManager: ObservableObject {
 
     /// 重扫沙盒库（收编后调用，让下载页的剧集/散装分组立即反映磁盘现状）
     func refreshLibrary() {
+        forgetSubscriptions(Set(tasks.filter { $0.isFromLibrary }.map(\.id)))
         tasks.removeAll { $0.isFromLibrary }
         loadLibrary()
+        libraryRevision += 1
     }
 
     /// 目录名 -> 集号：第01集 / 第01集(1)（重下防覆盖后缀）；不匹配返回 nil
@@ -578,7 +644,7 @@ final class DownloadEngine {
     /// 【player 模块隐性契约】PlaybackQueueService.buildSlots 靠它定位剧目录扫描已下载集；
     /// 改命名规则或签名前必须同步评估 player/PlaybackQueueService。
     static func seriesDirectory(for rawSeriesName: String) -> URL {
-        downloadsDir.appendingPathComponent(sanitizeTitle(rawSeriesName) ?? rawSeriesName, isDirectory: true)
+        downloadsDir.appendingPathComponent(sanitizeTitle(rawSeriesName) ?? "download", isDirectory: true)
     }
 
     // MARK: 主流程
@@ -599,7 +665,9 @@ final class DownloadEngine {
             taskID: task.id.uuidString,
             isCancelled: { task.isCancelled },
             onStatus: { snapshot in
-                DispatchQueue.main.async { Self.apply(snapshot, to: task) }
+                Self.progressRelay.submit(snapshot, key: task.id, progress: snapshot.state == .downloading && snapshot.current > 0) {
+                    Self.apply($0, to: task)
+                }
             },
             completion: {
                 DispatchQueue.main.async { completion() }
@@ -613,12 +681,18 @@ final class DownloadEngine {
     static let iosLayout = SDDownloadLayout(
         parentDirectory: { task, root in
             guard let series = task.seriesName else { return root }
-            return root.appendingPathComponent(SDDownloadEngine.sanitizeTitle(series) ?? series,
+            return root.appendingPathComponent(SDDownloadEngine.sanitizeTitle(series) ?? "download",
                                                isDirectory: true)
         },
-        folderBase: { task in task.title })
+        folderBase: { task in SDDownloadEngine.sanitizeTitle(task.title) ?? "download" })
 
     /// 共享核心引擎：URLSession 取数 + WebKit 兜底（真机蜂窝网络下 WAF 按 TLS 指纹掐连接）。
+    private static let progressRelay = SDProgressRelay<UUID, SDTaskSnapshot>()
+    static func finishedSnapshot(for id: UUID) -> SDTaskSnapshot? {
+        guard let snapshot = coreEngine.downloadStatus(taskID: id.uuidString), snapshot.state.isFinished else { return nil }
+        return snapshot
+    }
+
     private static let coreEngine: SDDownloadEngine = {
         let fetcher = SDURLSessionFetcher()
         fetcher.fallback = WebKitFetchAdapter()
@@ -626,22 +700,24 @@ final class DownloadEngine {
     }()
 
     /// 核心状态快照 → iOS 任务状态（回主线程后调用）
-    private static func apply(_ snapshot: SDTaskSnapshot, to task: DownloadTask) {
+    static func apply(_ snapshot: SDTaskSnapshot, to task: DownloadTask) {
+        // 被移除的任务不再重新进入 UI；已落位的结果由核心取消检查负责。
+        if task.isCancelled && !snapshot.state.isFinished { return }
         switch snapshot.state {
         case .waiting:
             task.state = .waiting
         case .parsing:
             task.state = .parsing
         case .downloading:
-            task.state = .downloading
-            task.current = snapshot.current
-            task.total = snapshot.total
+            if task.state != .downloading { task.state = .downloading }
+            if task.current != snapshot.current { task.current = snapshot.current }
+            if task.total != snapshot.total { task.total = snapshot.total }
         case .saving:
             task.state = .saving
         case .done:
-            task.state = .done
             task.outputURL = snapshot.outputURL
             task.isHLSFolder = snapshot.isHLSFolder
+            task.state = .done
         case .failed(let message):
             task.state = .failed(Self.friendlyFailure(message))
         }

@@ -156,6 +156,12 @@ struct SmartDownloaderApp: App {
             // preferredColorScheme，并把内容环境的 colorScheme 钉回 App 的取值。
             .preferredColorScheme(appearance.mode.colorScheme)
             .environmentObject(favoriteSync)
+            .alert("删除失败", isPresented: Binding(get: { manager.deletionError != nil },
+                                                  set: { if !$0 { manager.clearDeletionError() } })) {
+                Button("好") { manager.clearDeletionError() }
+            } message: {
+                Text(manager.deletionError ?? "")
+            }
             .onChange(of: selectedTab) { old, new in
                 print("PERF_DBG tabSwitch \(old)->\(new) t=\(Self.uptimeMs())")
                 // 「我的」页离开时它会被 ZStack 销毁（if selectedTab == .settings），
