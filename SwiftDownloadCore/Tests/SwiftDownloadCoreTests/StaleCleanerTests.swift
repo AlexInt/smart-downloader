@@ -52,4 +52,25 @@ final class StaleCleanerTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(
             atPath: root.appendingPathComponent("剧B/第01集").path))
     }
+    func testFlatMP4RequiresOptInAndRechecksChangedFile() throws {
+        let season = root.appendingPathComponent("剧C/S01", isDirectory: true)
+        try FileManager.default.createDirectory(at: season, withIntermediateDirectories: true)
+        let file = season.appendingPathComponent("剧C_s01ep01.mp4")
+        let other = season.appendingPathComponent("unrelated.mp4")
+        let old = Date().addingTimeInterval(-30 * 86400)
+        for url in [file, other] {
+            try Data("synthetic".utf8).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: url.path)
+        }
+        XCTAssertTrue(SDStaleCleaner.candidates(olderThanDays: 15, root: root).isEmpty)
+        let candidates = SDStaleCleaner.candidates(olderThanDays: 15, root: root, includeMP4: true)
+        XCTAssertEqual(candidates.map { $0.folderURL.resolvingSymlinksInPath().path }, [file.resolvingSymlinksInPath().path])
+        XCTAssertEqual(SDStaleCleaner.clean(candidates: candidates) { _ in true }, 0)
+        try FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: file.path)
+        XCTAssertEqual(SDStaleCleaner.clean(candidates: candidates) { _ in false }, 0)
+        try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: file.path)
+        let refreshed = SDStaleCleaner.candidates(olderThanDays: 15, root: root, includeMP4: true)
+        XCTAssertEqual(SDStaleCleaner.clean(candidates: refreshed) { _ in false }, 1)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: other.path))
+    }
 }

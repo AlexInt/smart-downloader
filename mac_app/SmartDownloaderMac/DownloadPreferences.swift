@@ -14,14 +14,20 @@ enum DownloadPreferences {
     }
 
 /// 启动清理：超期未播集自动删除（播放守卫走 SwiftDownloadCore 的 C1 行为数据表）。
+    static var cleanMP4: Bool {
+        get { UserDefaults.standard.bool(forKey: "sd.retentionIncludesMP4") }
+        set { UserDefaults.standard.set(newValue, forKey: "sd.retentionIncludesMP4") }
+    }
+
     static func cleanOnLaunch() {
         let days = retentionDays
         guard days > 0 else { return }
+        let includeMP4 = cleanMP4
         DispatchQueue.global(qos: .utility).async {
-            let candidates = SDStaleCleaner.candidates(olderThanDays: days)
+            let candidates = SDStaleCleaner.candidates(olderThanDays: days, includeMP4: includeMP4)
             guard !candidates.isEmpty else { return }
             let removed = SDStaleCleaner.clean(candidates: candidates) { candidate in
-                let playlist = candidate.folderURL.appendingPathComponent("playlist.m3u8")
+                let playlist = candidate.playbackURL
                 let identity = SDEpisodeActions.identity(seriesName: candidate.seriesName,
                                                          sort: candidate.sort,
                                                          playlistURL: playlist)

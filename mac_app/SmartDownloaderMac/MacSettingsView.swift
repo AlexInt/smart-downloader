@@ -17,6 +17,8 @@ struct MacSettingsView: View {
     @EnvironmentObject private var favoriteSync: FavoriteSyncAccountViewModel
     @State private var retentionDays: Int = DownloadPreferences.retentionDays
     @State private var showsRetentionPicker = false
+    @State private var cleanMP4 = DownloadPreferences.cleanMP4
+    @State private var confirmsMP4Cleanup = false
     /// 下载根目录（设置页点击行可改，2026-12-12 用户要求「默认下载资源地址可点击选择」）
     /// 现状快照：用户选的目录 / 实际生效目录 / 是否正在回落 / 原因（外接盘拔了就是回落态）
     @State private var downloadsDirStatus = SDDownloadEngine.downloadsDirStatus()
@@ -142,6 +144,13 @@ struct MacSettingsView: View {
                             showsRetentionPicker = true
                         }
                         footnote("启动时自动清理超期且从未播放的已下载集；选「关闭」则保留全部。")
+                        row("按保留期清理 MP4", value: cleanMP4 ? "开启" : "关闭") {
+                            if cleanMP4 {
+                                cleanMP4 = false
+                                DownloadPreferences.cleanMP4 = false
+                            } else { confirmsMP4Cleanup = true }
+                        }
+                        footnote("默认关闭。Mac 无法判断其他播放器里的观看记录。")
                     }
 
                     group("缓存") {
@@ -193,6 +202,15 @@ struct MacSettingsView: View {
         } message: {
             Text("外观、启动进入、剧集页开关、视频保留期限与快捷站点都会回到默认状态。")
         }
+        .confirmationDialog("开启 MP4 自动清理？", isPresented: $confirmsMP4Cleanup, titleVisibility: .visible) {
+            Button("开启", role: .destructive) {
+                cleanMP4 = true
+                DownloadPreferences.cleanMP4 = true
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("下次启动时，超期且没有本应用播放记录的剧集 MP4 会被删除。其他播放器的观看记录无法判断。")
+        }
         .paperModal(isPresented: $showsRetentionPicker) {
             retentionPicker
                 .frame(width: 300, height: 320)
@@ -215,6 +233,7 @@ struct MacSettingsView: View {
     /// 进页时从各 Service 现读一遍（侧边栏切走再切回会重建视图，@State 初值可能来自旧存储）
     private func refreshFromStores() {
         retentionDays = DownloadPreferences.retentionDays
+        cleanMP4 = DownloadPreferences.cleanMP4
         appearanceMode = MacAppearanceStore().mode
         launchTab = MacLaunchTab.current
         useWebDramaPage = MacDramaRoutePreferences.useWebDramaPage
@@ -766,6 +785,8 @@ struct MacSettingsView: View {
         refreshEffectiveDefault()
 
         DownloadPreferences.retentionDays = 15
+        DownloadPreferences.cleanMP4 = false
+        cleanMP4 = false
         retentionDays = 15
 
         print("MAC_DBG [Settings] restoreDefaults → appearance=跟随系统 launch=浏览 webDrama=false retention=15 links=\(quickLinks.count)")
