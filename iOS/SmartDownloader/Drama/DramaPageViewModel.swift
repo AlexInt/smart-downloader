@@ -8,6 +8,7 @@ import Combine
 final class DramaPageViewModel: ObservableObject {
     let target: DramaTarget
     private let manager: DownloadManager
+    private let fromDownloadedLibrary: Bool
     /// 收藏持久化交给 Service（AGENTS.md 第 5 条：VM 不直接写 UserDefaults）
     private let favorites = DramaFavorites()
     /// 缓存路径打开的页面没有 session：下载/刷新时现建（每集下载前仍会重调接口取新鲜直链）
@@ -136,9 +137,10 @@ final class DramaPageViewModel: ObservableObject {
     /// 点击推荐卡片要推入的新剧集页；View 只置位，导航由组装根挂 destination
     @Published var recommendedTarget: DramaTarget?
 
-    init(target: DramaTarget, manager: DownloadManager) {
+    init(target: DramaTarget, manager: DownloadManager, fromDownloadedLibrary: Bool = false) {
         self.target = target
         self.manager = manager
+        self.fromDownloadedLibrary = fromDownloadedLibrary
         isFavorite = favorites.isFavorite(site: target.site, dramaID: target.dramaID)
         refreshUpdateState()
         // 每次进剧集页都重抓一次详情（整包落库）：清掉进程内去重标记，
@@ -886,11 +888,18 @@ final class DramaPageViewModel: ObservableObject {
             // 首屏观感（2026-11-21 用户实报「骨架屏消失太早」）：缓存有封面和简介就
             // 立即放行（SWR 秒出）；缺任一项说明头部还没齐，保持骨架屏等采集补上
             let headerMissing = coverURL == nil || intro == nil
-            if headerMissing {
+            if headerMissing && !fromDownloadedLibrary {
                 holdLoadingForFirstPaint()
             } else {
                 loading = false
             }
+            #if DEBUG && targetEnvironment(simulator)
+            if fromDownloadedLibrary && ProcessInfo.processInfo.arguments.contains("-downloadManagementPreview") {
+                // Synthetic download-library acceptance must not contact a site.
+                finishFirstPaint()
+                return
+            }
+            #endif
             harvestIfNeeded { [weak self] in self?.finishFirstPaint() }
             revalidateIfNeeded()
             return

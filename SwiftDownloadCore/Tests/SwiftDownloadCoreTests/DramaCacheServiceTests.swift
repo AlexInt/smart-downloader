@@ -287,4 +287,26 @@ final class DramaCacheServiceTests: XCTestCase {
             .episodeIDsBySort[1], 81)
         XCTAssertNil(SDDramaCache.seriesIdentity(site: "https://smoke.test", dramaID: "missing", dbURL: dbURL))
     }
+
+    func testDownloadedDramaRoutesOnlyWhenAllEpisodesMap() throws {
+        let site = "https://smoke.test"
+        func seed(_ id: String, _ name: String) {
+            SDDramaCache.saveInfo(site: site, dramaID: id, name: name, updateStatus: "连载中",
+                                  cover: nil, intro: nil, tags: nil, episodeCount: 2,
+                                  apiDetail: nil, pageMeta: nil,
+                                  episodes: [SDCachedEpisode(id: 1, sort: 1, playable: true),
+                                             SDCachedEpisode(id: 2, sort: 2, playable: true)], dbURL: dbURL)
+        }
+        seed("1", "合成剧")
+        seed("2", "合成剧第二季")
+        XCTAssertEqual(SDDramaCache.downloadedDramaTarget(seriesName: "合成剧", episodeSorts: [1,2], dbURL: dbURL)?.dramaID, "1")
+        XCTAssertEqual(SDDramaCache.downloadedDramaTarget(seriesName: "合成剧", episodeSorts: [2], macSeason: 2, dbURL: dbURL)?.dramaID, "2")
+        XCTAssertNil(SDDramaCache.downloadedDramaTarget(seriesName: "合成剧", episodeSorts: [3], dbURL: dbURL))
+        XCTAssertNil(SDDramaCache.downloadedDramaTarget(seriesName: "合成剧", episodeSorts: [1,1], macSeason: 1, dbURL: dbURL))
+        XCTAssertNil(SDDramaCache.downloadedDramaTarget(seriesName: "合成剧", episodeSorts: [1,nil], macSeason: 1, dbURL: dbURL))
+        XCTAssertNil(SDDramaCache.downloadedDramaTarget(seriesName: "无身份的本地文件", episodeSorts: [1], dbURL: dbURL))
+        seed("3", "合成剧")
+        XCTAssertNil(SDDramaCache.downloadedDramaTarget(seriesName: "合成剧", episodeSorts: [1], macSeason: 1, dbURL: dbURL))
+        XCTAssertNil(SDDramaCache.downloadedDramaTarget(seriesName: "合成剧", episodeSorts: [1], dbURL: dbURL))
+    }
 }

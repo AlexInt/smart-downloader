@@ -133,7 +133,10 @@ struct SmartDownloaderMacApp: App {
                 onRouteDrama: { target in dramaTarget = DramaTargetBox(target: target) }
             )
         case .downloads:
-            MacDownloadsView(service: downloads)
+            MacDownloadsView(service: downloads, onOpenDrama: { target in
+                dramaHistory.removeAll()
+                dramaTarget = DramaTargetBox(target: target)
+            }, dataRevision: dataRevision)
         case .profile:
             MacProfileView(onOpenSettings: { sidebarSelection = .settings },
                            onOpenDrama: { target in

@@ -75,6 +75,7 @@ enum DownloadPage: Int, Hashable {
 /// 已下载 → 剧集的推入路由（String 不是 Identifiable，包一层给 navigationDestination(item:)）
 private struct SeriesRoute: Identifiable, Hashable {
     let name: String
+    let target: DramaTarget?
     var id: String { name }
 }
 
@@ -99,6 +100,7 @@ struct DownloadsView: View {
     @State private var pendingLibraryDelete = false
     /// 已下载 → 剧集二级页
     @State private var pushedSeries: SeriesRoute?
+    @State private var routeRequest = UUID()
     /// `-downloadsSeries` 只消费一次
     @State private var debugSeriesPushed = false
     /// 排序 popup（2026-11-21 与播放器「更多」共用 AnchoredMenu 组件）
@@ -143,11 +145,12 @@ struct DownloadsView: View {
             }
             .onChange(of: vm.page) { _, page in
                 showSortMenu = false
+                routeRequest = UUID()
                 if page == .inProgress, vm.selectionMode { vm.toggleEditMode() }
             }
             .onChange(of: librarySearch) { _, _ in vm.clearSelection() }
             .onChange(of: vm.selectionMode) { _, editing in
-                if editing { showSortMenu = false }
+                if editing { showSortMenu = false; routeRequest = UUID() }
             }
             #if DEBUG
             .onAppear {
@@ -158,7 +161,11 @@ struct DownloadsView: View {
             // 设计稿没有系统导航栏：分段头就是页头
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(item: $pushedSeries) { route in
-                SeriesDetailView(manager: manager, seriesName: route.name)
+                if let target = route.target {
+                    DramaNativePage(target: target, manager: manager, fromDownloadedLibrary: true)
+                } else {
+                    SeriesDetailView(manager: manager, seriesName: route.name)
+                }
             }
             .onChange(of: pushedSeries) { _, route in
                 detailActive = (route != nil)
@@ -229,9 +236,19 @@ struct DownloadsView: View {
             let episodes = manager.tasks.filter { $0.seriesName == name }
             print("DOWNLOAD_DBG [CHECK] debug push series=\(name) exists=\(!episodes.isEmpty) "
                   + "episodes=\(episodes.map { "\($0.title):\($0.state)" })")
-            pushedSeries = SeriesRoute(name: name)
+            openDownloadedSeries(name: name, episodes: episodes.filter { $0.state == .done })
         }
         #endif
+    }
+
+    private func openDownloadedSeries(name: String, episodes: [DownloadTask]) {
+        let request = UUID()
+        routeRequest = request
+        vm.resolveDownloadedDrama(name: name, episodes: episodes) { target in
+            guard routeRequest == request, pushedSeries == nil, !vm.selectionMode else { return }
+            print("DOWNLOAD_DBG route series=\(name) destination=\(target == nil ? "local-files" : "native-drama")")
+            pushedSeries = SeriesRoute(name: name, target: target)
+        }
     }
 
     // MARK: - 分段头（画布 2:29 分段与细线）
@@ -558,7 +575,7 @@ struct DownloadsView: View {
                 if vm.selectionMode {
                     vm.toggleSeriesSelection(group)
                 } else {
-                    pushedSeries = SeriesRoute(name: name)
+                    openDownloadedSeries(name: name, episodes: episodes)
                 }
             } label: {
                 PosterCardView(

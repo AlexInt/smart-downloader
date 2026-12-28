@@ -15,6 +15,8 @@ struct MacDownloadsView: View {
     }
 
     let service: DownloadService
+    var onOpenDrama: (SDDramaTarget) -> Void = { _ in }
+    var dataRevision: Int = 0
     @State private var page: Page = .active
     private struct SeasonGroup: Identifiable {
         let number: Int
@@ -27,6 +29,7 @@ struct MacDownloadsView: View {
         let seasons: [SeasonGroup]
         let count: Int
         let displayName: String
+        let dramaTarget: SDDramaTarget?
         let cover: NSImage?
         let bytes: Int64
         let newest: Date
@@ -85,6 +88,7 @@ struct MacDownloadsView: View {
             if service.libraryRevision() != lastLibraryRevision { refresh() }
         }
         .onChange(of: search) { _ in selectedCards = [] }
+        .onChange(of: dataRevision) { _ in refresh() }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
             SDDownloadEngine.invalidateDownloadsDirCache(); refreshDirStatus(); refresh()
         }
@@ -442,12 +446,21 @@ struct MacDownloadsView: View {
                             ForEach(filteredGroups) { group in
                                 libraryCard(id: "series:" + group.name, title: group.displayName,
                                             detail: "\(group.count) 集 · " + ByteCountFormatter.string(fromByteCount: group.bytes, countStyle: .file), image: group.cover) {
-                                    selectedSeries = group.name
+                                    if let target = group.dramaTarget { onOpenDrama(target) }
+                                    else { selectedSeries = group.name }
+                                }
+                                .contextMenu {
+                                    if !editing {
+                                        Button("在 Finder 中显示") { revealGroup(group) }
+                                    }
                                 }
                             }
                             ForEach(filteredLoose) { item in
                                 libraryCard(id: "item:" + item.id, title: item.title,
                                             detail: ByteCountFormatter.string(fromByteCount: item.sizeBytes ?? 0, countStyle: .file), image: nil) { reveal(item) }
+                                .contextMenu {
+                                    if !editing { Button("在 Finder 中显示") { reveal(item) } }
+                                }
                             }
                         }.padding(22)
                     }
@@ -566,6 +579,13 @@ struct MacDownloadsView: View {
         .frame(height: 30)
     }
 
+    private func revealGroup(_ group: SeriesGroup) {
+        let targets = group.allItems.map { item in
+            item.kind == .hlsFolder ? item.url.deletingLastPathComponent() : item.url
+        }
+        NSWorkspace.shared.activateFileViewerSelecting(targets)
+    }
+
     private func reveal(_ item: SDLibraryItem) {
         let target = item.kind == .hlsFolder ? item.url.deletingLastPathComponent() : item.url
         NSWorkspace.shared.activateFileViewerSelecting([target])
@@ -620,14 +640,24 @@ struct MacDownloadsView: View {
                 let seasons = bySeason.keys.sorted().map { number in
                     SeasonGroup(number: number, items: bySeason[number, default: []].map { $0.1 })
                 }
-                let identity = SDDramaCache.seriesIdentity(forSeriesName: name)
+                // Only canonical MP4s from a single season are represented by the native Mac detail.
+                // Historical HLS, mixed seasons and duplicates retain the complete local-file view.
+                let target: SDDramaTarget?
+                if seasons.count == 1, let season = seasons.first, season.items.count == episodes.count,
+                   episodes.allSatisfy({ $0.kind == .singleFile && $0.url.pathExtension.lowercased() == "mp4"
+                       && SDLibrary.seasonNumber(fromDirName: $0.url.deletingLastPathComponent().lastPathComponent) == season.number }) {
+                    target = SDDramaCache.downloadedDramaTarget(seriesName: name,
+                        episodeSorts: episodes.map(\.episodeSort), macSeason: season.number)
+                } else { target = nil }
+                let identity = target.flatMap { SDDramaCache.seriesIdentity(site: $0.site, dramaID: $0.dramaID) }
+                    ?? SDDramaCache.seriesIdentity(forSeriesName: name)
                 let displayName = identity.flatMap { SDDramaCache.load(site: $0.site, dramaID: $0.dramaID)?.name } ?? name
                 let coverURL = identity.flatMap { MacDramaPoster.cached(site: $0.site, dramaID: $0.dramaID) }
                 let folderCover = episodes.first.map { $0.url.deletingLastPathComponent().appendingPathComponent("cover.jpg") }
                 let image = (coverURL ?? folderCover).flatMap { Self.cachedImage($0) }
                 return SeriesGroup(name: name, loose: episodes.filter { $0.seasonNumber == nil },
                                    seasons: seasons, count: episodes.count, displayName: displayName,
-                                   cover: image, bytes: episodes.reduce(0) { $0 + ($1.sizeBytes ?? 0) },
+                                   dramaTarget: target, cover: image, bytes: episodes.reduce(0) { $0 + ($1.sizeBytes ?? 0) },
                                    newest: episodes.compactMap(\.createdAt).max() ?? .distantPast)
             }
             let loose = scanned.filter { $0.seriesName == nil }

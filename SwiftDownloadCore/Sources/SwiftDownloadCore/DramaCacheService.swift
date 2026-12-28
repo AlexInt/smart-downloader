@@ -191,6 +191,50 @@ public enum SDDramaCache {
         return seriesIdentity(site: resolved.0, dramaID: resolved.1, dbURL: dbURL)
     }
 
+    /// Native detail is safe only when every downloaded entry has one unambiguous cached episode.
+    /// Mac's on-disk group name has its season suffix stripped; match both the physical stem and season.
+    /// A missing identity, unknown episode, duplicate sort or mixed-season group stays in the file list.
+    public static func downloadedDramaTarget(seriesName: String, episodeSorts: [Int?],
+                                             macSeason: Int? = nil, dbURL: URL? = nil) -> SDDramaTarget? {
+        let sorts = episodeSorts.compactMap { $0 }
+        guard !sorts.isEmpty, sorts.count == episodeSorts.count,
+              Set(sorts).count == sorts.count, sorts.allSatisfy({ $0 > 0 }) else { return nil }
+        let identity: SDSeriesIdentity?
+        if let season = macSeason {
+            guard let db = openDB(dbURL) else { return nil }
+            defer { sqlite3_close(db) }
+            // Explicit storage ownership wins; otherwise consult only unassigned cache rows.
+            func matches(_ query: String) -> [(String, String)] {
+                var stmt: OpaquePointer?
+                guard sqlite3_prepare_v2(db, query, -1, &stmt, nil) == SQLITE_OK else { return [] }
+                defer { sqlite3_finalize(stmt) }
+                var result: [(String, String)] = []
+                while sqlite3_step(stmt) == SQLITE_ROW {
+                    guard let site = SDBind.columnText(stmt, 0), let id = SDBind.columnText(stmt, 1),
+                          let name = SDBind.columnText(stmt, 2),
+                          SDDownloadEngine.macSeriesStem(name) == seriesName,
+                          SDDownloadEngine.seasonNumber(fromSeriesName: name) == season else { continue }
+                    result.append((site, id))
+                }
+                return result
+            }
+            let assigned = matches("SELECT site,drama_id,name FROM series_storage;")
+            let rows = assigned.isEmpty ? matches("""
+                SELECT c.site,c.drama_id,c.name FROM drama_cache c
+                WHERE c.name IS NOT NULL AND NOT EXISTS (
+                    SELECT 1 FROM series_storage s WHERE s.site=c.site AND s.drama_id=c.drama_id);
+                """) : assigned
+            guard rows.count == 1, let row = rows.first else { return nil }
+            identity = seriesIdentity(site: row.0, dramaID: row.1, dbURL: dbURL)
+        } else {
+            identity = seriesIdentity(forSeriesName: seriesName, dbURL: dbURL)
+        }
+        guard let identity, sorts.allSatisfy({ identity.episodeIDsBySort[$0] != nil }),
+              let cached = load(site: identity.site, dramaID: identity.dramaID, dbURL: dbURL),
+              cached.name != nil else { return nil }
+        return SDDramaTarget(site: identity.site, dramaID: identity.dramaID, episodeNumber: 1)
+    }
+
     /// 缓存剧摘要列表（「我的」页的追更/历史等分类要用：按 site+dramaID 列出所有抓过的剧）。
     /// 只读摘要列（封面/剧名/连载状态/抓取时间），不拉 episodes（逐剧集太重）。
     public struct CachedSummary: Sendable {

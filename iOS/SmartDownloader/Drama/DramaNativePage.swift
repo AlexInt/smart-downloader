@@ -8,9 +8,9 @@ struct DramaNativePage: View {
     @ObservedObject var manager: DownloadManager
     @StateObject private var vm: DramaPageViewModel
 
-    init(target: DramaTarget, manager: DownloadManager) {
+    init(target: DramaTarget, manager: DownloadManager, fromDownloadedLibrary: Bool = false) {
         self.manager = manager
-        _vm = StateObject(wrappedValue: DramaPageViewModel(target: target, manager: manager))
+        _vm = StateObject(wrappedValue: DramaPageViewModel(target: target, manager: manager, fromDownloadedLibrary: fromDownloadedLibrary))
     }
 
     var body: some View {

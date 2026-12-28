@@ -115,6 +115,13 @@ enum DramaCache {
                               episodeIDsBySort: identity.episodeIDsBySort)
     }
 
+    static func downloadedDramaTarget(seriesName: String, episodeSorts: [Int?]) -> DramaTarget? {
+        SDDramaCache.downloadedDramaTarget(seriesName: seriesName, episodeSorts: episodeSorts,
+                                           dbURL: coreDBURL).map {
+            DramaTarget(site: $0.site, dramaID: $0.dramaID)
+        }
+    }
+
     static func load(site: String, dramaID: String) -> Entry? {
         SDDramaCache.load(site: site, dramaID: dramaID, dbURL: coreDBURL).map(entry(from:))
     }

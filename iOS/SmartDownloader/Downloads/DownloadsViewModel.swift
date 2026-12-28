@@ -236,6 +236,20 @@ final class DownloadsViewModel: ObservableObject {
         }
     }
 
+    /// Resolve on a utility queue; the native iOS drama player handles HLS episodes only.
+    /// Plain local videos, unknown IDs and duplicate/unmapped episodes keep the file-list route.
+    func resolveDownloadedDrama(name: String, episodes: [DownloadTask], completion: @escaping (DramaTarget?) -> Void) {
+        let sorts = episodes.map(\.episodeSort)
+        guard episodes.allSatisfy({ $0.isHLSFolder && $0.outputURL != nil && $0.state == .done }) else {
+            completion(nil)
+            return
+        }
+        DispatchQueue.global(qos: .utility).async {
+            let target = DramaCache.downloadedDramaTarget(seriesName: name, episodeSorts: sorts)
+            DispatchQueue.main.async { completion(target) }
+        }
+    }
+
     // MARK: - 编辑与删除编排
 
     func clearSelection() { selected.removeAll() }
