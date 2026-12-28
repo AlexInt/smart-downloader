@@ -8,6 +8,7 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-12-28 | [unified-poster-hover-recommendations](sessions/2026-12-28-unified-poster-hover-recommendations.md) | 统一海报卡与推荐播放量修复 | done |
 | 2026-12-28 | [download-poster-badge-hover](sessions/2026-12-28-download-poster-badge-hover.md) | 已下载角标与海报悬停 | done |
 | 2026-12-28 | [card-metadata-and-legacy-route](sessions/2026-12-28-card-metadata-and-legacy-route.md) | 双端卡片统计标签与历史库导航修补 | done |
 | 2026-12-28 | [download-library-route](sessions/2026-12-28-download-library-route.md) | 已下载双端统一原生剧集入口 | done |
