@@ -8,6 +8,7 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-12-28 | [functional-bugfix-round2](sessions/2026-12-28-functional-bugfix-round2.md) | 后台扫描、目录归属、网络超时与播放交互修复 | done |
 | 2026-12-28 | [functional-bugfix](sessions/2026-12-28-functional-bugfix.md) | 下载核心、Mac/iOS、播放器与 Python 功能 Bug 修复 | done |
 | 2026-12-28 | [mac-download-performance](sessions/2026-12-28-mac-download-performance.md) | Mac 多任务下载卡顿排查与修复 | done |
 | 2026-12-17 | [mac-download-cover](sessions/2026-12-17-mac-download-cover.md) | Mac 下载目录封面 cover.jpg（新下载写入 + 存量补图） | done |
