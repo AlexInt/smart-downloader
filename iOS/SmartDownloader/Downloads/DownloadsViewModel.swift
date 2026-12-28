@@ -238,6 +238,12 @@ final class DownloadsViewModel: ObservableObject {
 
     // MARK: - 编辑与删除编排
 
+    func clearSelection() { selected.removeAll() }
+    func toggleVisibleSelection(_ ids: Set<UUID>) {
+        if ids.isSubset(of: selected) { selected.subtract(ids) }
+        else { selected.formUnion(ids) }
+    }
+
     func toggleEditMode() {
         if selectionMode { selected.removeAll() }
         selectionMode.toggle()
@@ -264,7 +270,9 @@ final class DownloadsViewModel: ObservableObject {
     func cancelDeleteSeries() { pendingDeleteSeries = nil }
 
     func confirmDeleteSeries() {
-        if let name = pendingDeleteSeries { manager.deleteSeries(name) }
+        if let name = pendingDeleteSeries {
+            _ = manager.deleteTasks(ids: Set(manager.tasks.filter { $0.seriesName == name && $0.state == .done }.map(\.id)))
+        }
         pendingDeleteSeries = nil
     }
 

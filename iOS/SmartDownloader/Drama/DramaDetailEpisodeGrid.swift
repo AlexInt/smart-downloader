@@ -262,6 +262,7 @@ struct DramaDetailEpisodeGrid {
         .accessibilityLabel("第 \(ep.sort) 集")
         .accessibilityValue(vm.episodeStatusText(for: ep.sort)
                             + (vm.hasEpisodeUpdate(sort: ep.sort) ? "，有更新" : ""))
+        .accessibilityHint(phase == .done ? "点击播放本集" : "点击下载或重试本集")
         .accessibilityAddTraits(isSelected ? [.isSelected] : [])
     }
 }

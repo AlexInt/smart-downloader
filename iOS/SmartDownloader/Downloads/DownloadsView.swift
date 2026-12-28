@@ -93,6 +93,10 @@ struct DownloadsView: View {
 
     /// 取消下载的确认目标（下载中的圆形按钮是破坏性操作，先弹一次确认）
     @State private var pendingCancel: DownloadTask?
+    @State private var pendingCancelGroup: Set<UUID> = []
+    @State private var expandedGroups: Set<String> = []
+    @State private var librarySearch = ""
+    @State private var pendingLibraryDelete = false
     /// 已下载 → 剧集二级页
     @State private var pushedSeries: SeriesRoute?
     /// `-downloadsSeries` 只消费一次
@@ -137,7 +141,11 @@ struct DownloadsView: View {
             .overlay {
                 if showSortMenu { sortMenuOverlay }
             }
-            .onChange(of: vm.page) { _, _ in showSortMenu = false }
+            .onChange(of: vm.page) { _, page in
+                showSortMenu = false
+                if page == .inProgress, vm.selectionMode { vm.toggleEditMode() }
+            }
+            .onChange(of: librarySearch) { _, _ in vm.clearSelection() }
             .onChange(of: vm.selectionMode) { _, editing in
                 if editing { showSortMenu = false }
             }
@@ -167,6 +175,19 @@ struct DownloadsView: View {
                 Button("删除全剧", role: .destructive) { vm.confirmDeleteSeries() }
                 Button("取消", role: .cancel) { vm.cancelDeleteSeries() }
             }
+            .confirmationDialog("删除所选 \(vm.selected.count) 个已下载视频？", isPresented: $pendingLibraryDelete, titleVisibility: .visible) {
+                Button("删除视频", role: .destructive) { vm.deleteSelected() }
+                Button("取消", role: .cancel) {}
+            }
+            .confirmationDialog("取消所选剧集下载？", isPresented: Binding(
+                get: { !pendingCancelGroup.isEmpty },
+                set: { if !$0 { pendingCancelGroup = [] } }), titleVisibility: .visible) {
+                Button("取消下载", role: .destructive) {
+                    let stillActive = Set(manager.tasks.filter { pendingCancelGroup.contains($0.id) && !$0.state.isFinished }.map(\.id))
+                    _ = manager.deleteTasks(ids: stillActive); pendingCancelGroup = []
+                }
+                Button("继续下载", role: .cancel) { pendingCancelGroup = [] }
+            } message: { Text("仅取消仍在进行中的任务，已完成视频保留。") }
             .confirmationDialog(
                 "取消这个下载？",
                 isPresented: Binding(
@@ -221,7 +242,7 @@ struct DownloadsView: View {
         VStack(spacing: 8) {
             HStack(spacing: 26) {
                 // 空任务时只写「下载中」，不拼 "0"（用户 2026-11-21）
-                segment(vm.activeTasks.isEmpty ? "下载中" : "下载中 \(vm.activeTasks.count)",
+                segment(vm.activeTasks.filter { !isFailed($0) }.isEmpty ? "下载中" : "下载中 \(vm.activeTasks.filter { !isFailed($0) }.count)",
                         selected: vm.page == .inProgress) {
                     vm.page = .inProgress
                 }
@@ -231,6 +252,10 @@ struct DownloadsView: View {
                 Spacer(minLength: 0)
             }
 
+            if let report = manager.cleanupSummary {
+                Text(report).font(DWFont.cn(10)).foregroundStyle(DWColor.paperInkSub)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
             Rectangle()
                 .fill(DWColor.paperTrack)
                 .frame(height: 1)
@@ -263,21 +288,131 @@ struct DownloadsView: View {
 
     // MARK: - 左页：下载中（画布 2:38 下载中分组）
 
+    private struct DownloadGroup: Identifiable {
+        let id: String
+        let name: String
+        let tasks: [DownloadTask]
+        let series: String?
+    }
+
+    private func groups(_ tasks: [DownloadTask]) -> [DownloadGroup] {
+        let grouped = Dictionary(grouping: tasks) { task in task.seriesName.map { "series:" + $0 } ?? "task:" + task.id.uuidString }
+        return grouped.map { key, values in
+            DownloadGroup(id: key, name: values.first?.seriesName ?? values.first?.title ?? "",
+                          tasks: values.sorted { ($0.episodeSort ?? 0) < ($1.episodeSort ?? 0) }, series: values.first?.seriesName)
+        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
     @ViewBuilder
     private var inProgressPage: some View {
-        if vm.activeTasks.isEmpty {
+        let ongoing = vm.activeTasks.filter { !isFailed($0) }
+        let failed = vm.activeTasks.filter(isFailed)
+        if ongoing.isEmpty && failed.isEmpty {
             paperEmpty(title: "暂无进行中的下载",
                        hint: "去「浏览」页打开视频网页，或在剧集页选集下载")
         } else {
             List {
-                ForEach(vm.activeTasks) { task in
-                    inProgressRow(task)
-                        .paperListRow()
+                if !ongoing.isEmpty {
+                    Section {
+                        ForEach(groups(ongoing)) { group in
+                            groupedDownloadRow(group, failed: false).paperListRow()
+                        }
+                    } header: { Text("下载中 · \(ongoing.count) 集").font(DWFont.cn(11)).foregroundStyle(DWColor.paperInkSub) }
                 }
-                // 左滑删除沿用系统语义（行内圆形按钮是「取消」，手势是快速通道）
-                .onDelete { manager.delete(at: vm.globalOffsets($0, in: vm.activeTasks)) }
+                if !failed.isEmpty {
+                    Section {
+                        ForEach(groups(failed)) { group in
+                            groupedDownloadRow(group, failed: true).paperListRow()
+                        }
+                    } header: {
+                        HStack {
+                            Text("失败 · \(failed.count) 集").font(DWFont.cn(11)).foregroundStyle(DWColor.paperCinnabar)
+                            Spacer()
+                            Button("全部重试") { retryTasks(failed) }.font(DWFont.cn(11)).buttonStyle(.plain)
+                        }
+                    }
+                }
+            }.paperList().contentMargins(.top, 4, for: .scrollContent).listSectionSpacing(10)
+        }
+    }
+
+    private func groupedDownloadRow(_ group: DownloadGroup, failed: Bool) -> some View {
+        let expanded = expandedGroups.contains(group.id)
+        let all = group.series.map { series in manager.tasks.filter { $0.seriesName == series } } ?? group.tasks
+        // A re-download can coexist with an older playable copy. Count each episode once, preferring the current task.
+        let byEpisode = Dictionary(grouping: all) { $0.episodeSort.map(String.init) ?? $0.id.uuidString }
+        let latest = byEpisode.values.compactMap { attempts -> DownloadTask? in
+            attempts.sorted {
+                if $0.state.isFinished != $1.state.isFinished { return !$0.state.isFinished }
+                if $0.state == .done && isFailed($1) { return false }
+                if isFailed($0) && $1.state == .done { return true }
+                return $0.createdAt > $1.createdAt
+            }.first
+        }
+        let counts = latest.filter { $0.state == .done }.count
+        let active = latest.filter { !$0.state.isFinished }.count
+        let failures = latest.filter(isFailed).count
+        let total = latest.count
+        let fractions = latest.map { $0.state == .done ? 1.0 : ($0.state.isFinished ? 0 : min(1, progressFraction($0))) }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                PaperCover(title: group.name, url: group.series.flatMap { vm.seriesCovers[$0] })
+                VStack(alignment: .leading, spacing: 6) {
+                    Button {
+                        if expanded { expandedGroups.remove(group.id) } else { expandedGroups.insert(group.id) }
+                    } label: {
+                        HStack(spacing: 4) {
+                            Text(group.name).font(DWFont.serif(15, .medium)).lineLimit(1)
+                            Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 9))
+                        }.foregroundStyle(DWColor.paperInk)
+                    }.buttonStyle(.plain)
+                    Text(group.series == nil ? progressDetail(group.tasks[0]) : "已完成 \(counts)/\(total) · 下载中 \(active) · 失败 \(failures)")
+                        .font(DWFont.cn(10)).foregroundStyle(failed ? DWColor.paperCinnabar : DWColor.paperIcon).lineLimit(2)
+                    PaperProgressBar(fraction: fractions.isEmpty ? 0 : fractions.reduce(0, +) / Double(fractions.count))
+                    HStack(spacing: 12) {
+                        if failed {
+                            Button("重试") { retryTasks(group.tasks) }
+                            Button("移除记录") { _ = manager.deleteTasks(ids: Set(group.tasks.map(\.id))) }
+                        } else {
+                            Button("取消下载") { pendingCancelGroup = Set(group.tasks.filter { !$0.state.isFinished }.map(\.id)) }
+                        }
+                    }.font(DWFont.cn(11)).foregroundStyle(DWColor.paperCinnabar).buttonStyle(.plain)
+                }
             }
-            .paperList()
+            if expanded {
+                ForEach(group.tasks) { task in
+                    HStack {
+                        Text(task.title).font(DWFont.cn(12)).foregroundStyle(DWColor.paperInk)
+                        Spacer()
+                        Text(progressDetail(task)).font(DWFont.cn(10)).foregroundStyle(isFailed(task) ? DWColor.paperCinnabar : DWColor.paperFaint)
+                            .lineLimit(2)
+                        if isFailed(task) {
+                            Button("重试") { retryTasks([task]) }
+                            Button("移除") { _ = manager.deleteTasks(ids: [task.id]) }
+                        } else {
+                            Button("取消") { pendingCancel = task }
+                        }
+                    }.font(DWFont.cn(11)).buttonStyle(.plain).padding(.vertical, 5)
+                }
+            }
+        }
+    }
+
+    private func retryTasks(_ tasks: [DownloadTask]) {
+        for group in groups(tasks.filter(isFailed)) {
+            if let series = group.series,
+               let identity = DramaCache.seriesIdentity(forSeriesName: series),
+               let cached = DramaCache.load(site: identity.site, dramaID: identity.dramaID) {
+                let target = DramaTarget(site: identity.site, dramaID: identity.dramaID)
+                let sorts = Set(group.tasks.compactMap(\.episodeSort))
+                let selected = cached.episodes.filter { sorts.contains($0.sort) && $0.playable }
+                if !selected.isEmpty {
+                    SeriesDownloadCoordinator.start(target: target, seriesName: cached.name ?? series,
+                        episodes: selected, manager: manager, session: DramaSession(target: target))
+                }
+            } else {
+                for task in group.tasks where !task.url.isEmpty { manager.run(task) }
+            }
         }
     }
 
@@ -376,8 +511,9 @@ struct DownloadsView: View {
     }
 
     private var completedCards: [CompletedCard] {
-        vm.seriesGroups.map { .series(name: $0.name, episodes: $0.episodes) }
-            + vm.standaloneItems.map(CompletedCard.standalone)
+        vm.seriesGroups.filter { librarySearch.isEmpty || $0.name.localizedCaseInsensitiveContains(librarySearch) }
+            .map { .series(name: $0.name, episodes: $0.episodes) }
+            + vm.standaloneItems.filter { librarySearch.isEmpty || $0.title.localizedCaseInsensitiveContains(librarySearch) }.map(CompletedCard.standalone)
     }
 
     @ViewBuilder
@@ -390,11 +526,17 @@ struct DownloadsView: View {
         } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
+                    TextField("搜索已下载", text: $librarySearch)
+                        .font(DWFont.cn(12)).padding(8)
+                        .background(DWColor.paperChipIdle, in: RoundedRectangle(cornerRadius: 8))
                     seriesHeaderRow
                     // 三列海报卡组件与剧集页推荐 / 「我的」封面墙共用（Components/PosterGrid.swift），
                     // 一行 3 张（2026-11-15 用户拍板），字号走 `compact` 档
-                    PosterGrid(items: completedCards, columns: 3) { card in
-                        completedCard(card)
+                    if completedCards.isEmpty {
+                        Text("没有匹配的下载内容").font(DWFont.cn(12)).foregroundStyle(DWColor.paperInkSub)
+                            .frame(maxWidth: .infinity).padding(.vertical, 30)
+                    } else {
+                        PosterGrid(items: completedCards, columns: 3) { card in completedCard(card) }
                     }
                 }
                 .padding(.horizontal, DWLayout.pageEdge)
@@ -571,20 +713,27 @@ struct DownloadsView: View {
 
     /// 剧行说明（画布 19:310「全 32 集 · 1.1 GB · 昨日 21:40」）：集数 + 占用 + 时间
     private func seriesSubtitle(_ group: (name: String, episodes: [DownloadTask])) -> String {
-        var parts = ["全 \(group.episodes.count) 集"]
+        var parts = ["已下载 \(group.episodes.count) 集"]
         if let sizeText = vm.seriesSizeText(group.name) { parts.append(sizeText) }
-        let times = group.episodes.map(\.createdAt)
-        if let key = vm.sortOrder == .newestFirst ? times.max() : times.min() {
-            parts.append(key.downloadsListText)
-        }
         return parts.joined(separator: " · ")
+    }
+
+    private var visibleCompletedIDs: Set<UUID> {
+        Set(completedCards.flatMap { card -> [UUID] in
+            switch card {
+            case .series(_, let episodes): return episodes.map(\.id)
+            case .standalone(let task): return [task.id]
+            }
+        })
     }
 
     // MARK: - 编辑工具条（画布 34:84）
 
     private var editBar: some View {
         HStack(spacing: 0) {
-            Button(vm.allSelected ? "全不选" : "全选") { vm.toggleSelectAll() }
+            Button(!visibleCompletedIDs.isEmpty && visibleCompletedIDs.isSubset(of: vm.selected) ? "全不选" : "全选") {
+                vm.toggleVisibleSelection(visibleCompletedIDs)
+            }
                 .font(DWFont.cn(13, .medium))
                 .foregroundStyle(DWColor.paperInkSub)
                 .buttonStyle(.plain)
@@ -592,7 +741,7 @@ struct DownloadsView: View {
             Spacer(minLength: 8)
 
             Button {
-                vm.deleteSelected()
+                pendingLibraryDelete = true
             } label: {
                 Text("删除所选 (\(vm.selected.count))")
                     .font(DWFont.cn(12, .medium))
@@ -808,7 +957,10 @@ struct SeriesDetailView: View {
     }
 
     private var episodes: [DownloadTask] {
-        sortOrder.order(manager.tasks.filter { $0.seriesName == seriesName })
+        manager.tasks.filter { $0.seriesName == seriesName && $0.state == .done }.sorted {
+            if ($0.episodeSort ?? Int.max) != ($1.episodeSort ?? Int.max) { return ($0.episodeSort ?? Int.max) < ($1.episodeSort ?? Int.max) }
+            return $0.title.localizedStandardCompare($1.title) == .orderedAscending
+        }
     }
 
     var body: some View {
@@ -848,7 +1000,7 @@ struct SeriesDetailView: View {
         .confirmationDialog(
             "删除《\(seriesName)》全部 \(episodes.count) 集及其文件？",
             isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("删除全剧", role: .destructive) { manager.deleteSeries(seriesName) }
+            Button("删除全剧", role: .destructive) { _ = manager.deleteTasks(ids: Set(episodes.map(\.id))) }
         }
         .sheet(item: $vm.playerItem, onDismiss: { refreshProgress() }) { item in
             PlayerView(item: item)

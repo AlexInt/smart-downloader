@@ -66,6 +66,8 @@ final class DownloadTask: ObservableObject, Identifiable {
 // 主线程约定：本类全部状态只在主线程访问（GCD 版，无线程标注）
 
 final class DownloadManager: ObservableObject {
+    @Published private(set) var cleanupSummary: String? = UserDefaults.standard.string(forKey: "sd.lastCleanupSummary")
+
     @Published private(set) var tasks: [DownloadTask] = []
     @Published private(set) var foundURLs: [String] = []
     /// 转发每个任务的状态变化，驱动下载页分区实时重算（否则完成任务要重启才换区）
@@ -447,7 +449,7 @@ final class DownloadManager: ObservableObject {
             return
         }
         var ids = Set<UUID>()
-        var freed: Int64 = 0
+        var sizeByID: [UUID: Int64] = [:]
         for candidate in candidates {
             guard candidate.stillMatchesFile(),
                   candidate.stillEligible(olderThanDays: DownloadRetentionPreferences().days) else { continue }
@@ -459,10 +461,15 @@ final class DownloadManager: ObservableObject {
                 continue
             }
             ids.insert(task.id)
-            freed += candidate.bytes
+            sizeByID[task.id] = candidate.bytes
         }
         guard !ids.isEmpty else { return }
         let removed = deleteTasks(ids: ids)
+        let freed = removed.reduce(Int64(0)) { $0 + (sizeByID[$1] ?? 0) }
+        if !removed.isEmpty {
+            cleanupSummary = "最近自动清理：\(removed.count) 集 · 释放 \(DiskUsageService.formatted(freed))"
+            UserDefaults.standard.set(cleanupSummary, forKey: "sd.lastCleanupSummary")
+        }
         print("LIBRARY: 启动清理从未播放旧集 removed=\(removed.count) freed=\(DiskUsageService.formatted(freed)) "
               + "series=\(Set(candidates.map(\.seriesName)).prefix(3))")
     }

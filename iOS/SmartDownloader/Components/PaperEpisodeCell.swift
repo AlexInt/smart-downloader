@@ -50,7 +50,7 @@ struct PaperEpisodeCell: View {
             .frame(width: size.width, height: size.height, alignment: .center)
 
             // 失败角标在选中态也要保留；fill 选择下其他角标让位给选中态。
-            if selection != .fill || isFailed {
+            if selection != .fill || isFailed || isDownloaded {
                 statusBadge
                     .frame(width: 18, height: 18)
                     .position(x: size.width - 14, y: size.height - 12)
@@ -123,11 +123,11 @@ struct PaperEpisodeCell: View {
             if playable {
                 VStack(spacing: 1) {
                     Image(systemName: "arrow.down")
-                        .font(.system(size: 8, weight: .medium))
+                        .font(.system(size: 10, weight: .semibold))
                     Rectangle()
                         .frame(width: 10, height: 1)
                 }
-                .foregroundStyle(DWColor.paperFaint)
+                .foregroundStyle(DWColor.paperInkSub)
             }
         case .done:
             Path { p in
@@ -136,8 +136,8 @@ struct PaperEpisodeCell: View {
                 p.addLine(to: CGPoint(x: 3, y: 10))
                 p.closeSubpath()
             }
-            .fill(DWColor.paperInk)
-            .frame(width: 12, height: 12)
+            .fill(isFilled ? DWColor.paper : DWColor.paperCinnabar)
+            .frame(width: 13, height: 13)
         case .failed:
             ZStack {
                 Circle()

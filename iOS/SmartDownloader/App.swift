@@ -62,6 +62,20 @@ struct SmartDownloaderApp: App {
         DebugLogMirror.startIfRequested()
         #endif
         let managerInstance = DownloadManager()
+        #if DEBUG && targetEnvironment(simulator)
+        if ProcessInfo.processInfo.arguments.contains("-downloadManagementPreview") {
+            for index in 2...6 {
+                let task = DownloadTask(url: "", title: String(format: "第%02d集", index), seriesName: "山海之间", sort: index)
+                task.state = index < 4 ? .downloading : .waiting
+                task.current = index < 4 ? (index - 1) * 25 : 0
+                task.total = 100
+                managerInstance.register(task)
+            }
+            let failed = DownloadTask(url: "", title: "第03集", seriesName: "城市日记", sort: 3)
+            failed.state = .failed("连接中断，请重试")
+            managerInstance.register(failed)
+        }
+        #endif
         _manager = StateObject(wrappedValue: managerInstance)
         _downloadsVM = StateObject(wrappedValue: DownloadsViewModel(manager: managerInstance))
         // 提前启动本地媒体服务（播放 HLS 文件夹时用）
@@ -179,6 +193,9 @@ struct SmartDownloaderApp: App {
             .onChange(of: scenePhase) { _, phase in
                 // 每次回前台都补查一次（与冷启动同一入口，在飞标志吸收冷启动双触发）
                 if phase == .active {
+                    #if DEBUG && targetEnvironment(simulator)
+                    if ProcessInfo.processInfo.arguments.contains("-downloadManagementPreview") { return }
+                    #endif
                     manager.refreshLibrary() // 文件 App 可能在后台期间移动或删除视频。
                     favoriteSync.sync(.foreground)
                     print("PLAYER_DBG [Update] trigger foreground")
@@ -186,6 +203,13 @@ struct SmartDownloaderApp: App {
                 }
             }
             .onAppear {
+                #if DEBUG && targetEnvironment(simulator)
+                if ProcessInfo.processInfo.arguments.contains("-downloadManagementPreview") {
+                    selectedTab = .downloads
+                    showSplash = false
+                    return
+                }
+                #endif
                 favoriteSync.sync(.launch)
                 Self.runDeviceAutoTest(manager: manager)
                 Self.startStallProbeIfNeeded()
