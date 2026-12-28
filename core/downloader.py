@@ -1,3 +1,5 @@
+import os
+import tempfile
 import concurrent.futures
 import ipaddress
 import shutil
@@ -213,7 +215,7 @@ class M3U8Downloader:
                 self._log(msg)
                 return None, msg
             if ts_files:
-                output_path = self._merge_files(ts_files)
+                output_path = self._merge_files(([init_file] if init_file else []) + ts_files)
                 self._log(f"✅ 合并完成: {output_path}")
                 return str(output_path), None
             else:
@@ -278,14 +280,28 @@ class M3U8Downloader:
         failed_segments = []
         total_segments = len(segments)
         success_count = 0
-        # BYTERANGE 缺省 offset 时，接续同一 URI 上一段的结束位置 (RFC 8216)；
-        # 切片线程共享只读常量 + 原子写，良性竞争
+        # 按播放列表顺序固定绝对偏移；worker 与重试不再修改共享字典。
         next_offsets = {}
+        resolved_ranges = []
+        for seg in segments:
+            uri = urljoin(base_uri, seg.uri)
+            parsed = self._parse_byterange(seg.byterange)
+            if seg.byterange and parsed is None:
+                raise ValueError("无效切片 BYTERANGE")
+            if parsed:
+                length, offset = parsed
+                offset = next_offsets.get(uri, 0) if offset is None else offset
+                if offset < 0:
+                    raise ValueError("无效切片偏移")
+                next_offsets[uri] = offset + length
+                resolved_ranges.append((length, offset))
+            else:
+                resolved_ranges.append(None)
 
         with concurrent.futures.ThreadPoolExecutor(max_workers=self.max_workers) as executor:
             futures = [
                 executor.submit(self._process_segment, seg, base_uri, temp_dir, idx,
-                                media_sequence + idx, next_offsets)
+                                media_sequence + idx, resolved_ranges[idx])
                 for idx, seg in enumerate(segments)
             ]
 
@@ -345,38 +361,30 @@ class M3U8Downloader:
         retry=retry_if_exception_type((requests.exceptions.RequestException, Exception)),
         reraise=True
     )
-    def _process_segment(self, segment, base_uri, temp_dir, seg_idx, seg_seq, next_offsets):
+    def _process_segment(self, segment, base_uri, temp_dir, seg_idx, seg_seq, byterange):
         """处理单个切片：下载（支持 BYTERANGE，iOS 同步） -> 解密 -> 保存"""
         try:
             seg_url = urljoin(base_uri, segment.uri)
 
             headers = None
-            byterange = self._parse_byterange(segment.byterange)
             if byterange:
                 length, offset = byterange
-                if offset is None:
-                    # 规范缺省：接续同一 URI 上一段的结束位置；首个该 URI 段从 0 起
-                    offset = next_offsets.get(seg_url, 0)
-                next_offsets[seg_url] = offset + length
                 headers = {"Range": f"bytes={offset}-{offset + length - 1}"}
 
             response = self._request(seg_url, headers=headers)
-            if response.status_code == 206:
+            response.raise_for_status()
+            if byterange and response.status_code == 206:
                 content = response.content
-                if len(content) < length:
-                    raise requests.exceptions.RequestException(
-                        f"BYTERANGE 响应不足: 期望 {length} 字节, 实得 {len(content)}")
-            elif response.status_code == 200 and byterange:
-                # 服务器忽略 Range 返回全量：按绝对偏移截取所需段（offset 已含
-                # 缺省接续；iOS 侧 trimToRange 只 prefix(length)，offset>0 时会截错，
-                # 此处按规范完整实现）
-                content = response.content[offset: offset + length]
-                if len(content) < length:
-                    raise requests.exceptions.RequestException(
-                        f"服务器未支持 Range 且文件不足: 期望 {length}@{offset}, "
-                        f"实得 {len(content)}")
+                expected = f"bytes {offset}-{offset + length - 1}/"
+                if not response.headers.get("Content-Range", "").lower().startswith(expected) or len(content) != length:
+                    raise requests.exceptions.RequestException("服务器返回错误的切片范围")
+            elif byterange and response.status_code == 200:
+                content = response.content[offset:offset + length]
+                if len(content) != length:
+                    raise requests.exceptions.RequestException("服务器未支持 Range 且文件不足")
+            elif byterange or response.status_code == 206:
+                raise requests.exceptions.RequestException("无法确认完整切片响应")
             else:
-                response.raise_for_status()
                 content = response.content
 
             if segment.key and segment.key.method != 'NONE':
@@ -410,7 +418,9 @@ class M3U8Downloader:
         try:
             offset = int(offset_s) if offset_s else None
         except ValueError:
-            offset = None
+            return None
+        if offset is not None and offset < 0:
+            return None
         return length, offset
 
     @retry(
@@ -439,20 +449,32 @@ class M3U8Downloader:
         return Decrypter.decrypt_aes_128(content, key, iv)
 
     def _merge_files(self, ts_files):
-        """合并文件"""
-        output_filename = generate_filename(
-            title=self.output_filename, ext=".mp4", output_dir=self.download_dir
-        )
-        output_path = self.download_dir / output_filename
-
-        with open(output_path, 'wb') as outfile:
-            for ts_path in ts_files:
-                with open(ts_path, 'rb') as infile:
-                    outfile.write(infile.read())
-
-        # TS 流重封装为标准 MP4（Preview/QuickTime 不支持裸 TS 流）
-        self._remux_if_ts(output_path)
-        return output_path
+        """在同一文件系统先生成完整成品，再独占目标文件名，不覆盖其他任务。"""
+        fd, staging = tempfile.mkstemp(prefix=".sd-merge-", suffix=".mp4", dir=self.download_dir)
+        path = Path(staging)
+        try:
+            with os.fdopen(fd, "wb") as outfile:
+                for ts_path in ts_files:
+                    with open(ts_path, "rb") as infile:
+                        shutil.copyfileobj(infile, outfile)
+            self._remux_if_ts(path)
+            while True:
+                output_filename = generate_filename(title=self.output_filename, ext=".mp4", output_dir=self.download_dir)
+                output_path = self.download_dir / output_filename
+                try:
+                    # 排他预留，即使多个进程也不能选中同名文件。
+                    with open(output_path, "xb"):
+                        pass
+                except FileExistsError:
+                    continue
+                try:
+                    os.replace(path, output_path)
+                except Exception:
+                    output_path.unlink(missing_ok=True)
+                    raise
+                return output_path
+        finally:
+            path.unlink(missing_ok=True)
 
     def _remux_if_ts(self, output_path):
         """若合并结果是 MPEG-TS 流，用 ffmpeg 无损重封装为 MP4"""
@@ -463,8 +485,7 @@ class M3U8Downloader:
 
         ffmpeg = shutil.which('ffmpeg')
         if not ffmpeg:
-            self._log("⚠️ 未检测到 ffmpeg，输出为 TS 流，Preview/QuickTime 可能无法播放 (brew install ffmpeg)")
-            return
+            raise RuntimeError("未检测到 ffmpeg，无法生成 MP4")
 
         self._log("检测到 TS 流，使用 ffmpeg 无损重封装为 MP4...")
         tmp_path = output_path.with_name(output_path.stem + "_remux.mp4")
@@ -477,4 +498,4 @@ class M3U8Downloader:
         else:
             if tmp_path.exists():
                 tmp_path.unlink()
-            self._log(f"⚠️ ffmpeg 重封装失败，保留原始拼接结果: {result.stderr[:200]}")
+            raise RuntimeError(f"ffmpeg 重封装失败: {result.stderr[:200]}")

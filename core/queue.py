@@ -6,7 +6,7 @@
 import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait as wait_futures
 
 from core.downloader import M3U8Downloader
 
@@ -90,14 +90,24 @@ class DownloadQueue:
             pending = [t for t in self._tasks if t.state == 'pending']
             self._executor = ThreadPoolExecutor(max_workers=self.max_parallel)
 
-        future = self._executor.map(self._run_task, pending)
-        self._executor.shutdown(wait=False)
+        executor = self._executor
+        futures = [executor.submit(self._run_task, task) for task in pending]
+
+        def finish():
+            try:
+                wait_futures(futures)
+            finally:
+                executor.shutdown(wait=True)
+                with self._lock:
+                    if self._executor is executor:
+                        self._executor = None
 
         if wait:
-            list(future)  # 消费 map 迭代器，阻塞至全部完成
-            with self._lock:
-                self._executor = None
-        return future
+            finish()
+        else:
+            threading.Thread(target=finish, daemon=True).start()
+        # 消费结果与调度清理彼此独立，GUI 不必遍历迭代器。
+        return (future.result() for future in futures)
 
     def is_running(self):
         with self._lock:
