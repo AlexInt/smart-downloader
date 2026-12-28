@@ -16,6 +16,7 @@ public protocol SDFetching: Sendable {
 /// WebKit 兜底由宿主通过 `fallback` 注入（iOS = WKDownload，Mac 可留 nil）。
 public final class SDURLSessionFetcher: SDFetching, @unchecked Sendable {
     public var fallback: (any SDFetching)?
+    public var isCancelled: (@Sendable () -> Bool)?
 
     public static let browserHeaders: [(String, String)] = [
         ("User-Agent", "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
@@ -117,18 +118,21 @@ public final class SDURLSessionFetcher: SDFetching, @unchecked Sendable {
     }
 
     public func fetchData(_ url: URL, byteRange: SDByteRange?, retries: Int) throws -> Data {
+        if isCancelled?() == true { throw SDDownloadError.cancelled }
         if let host = url.host, hostIsIPDirect(host),
            let data = try? fetchIPDirect(url, byteRange: byteRange, host: host) {
             return data
         }
         var lastError: Error = SDDownloadError.network("未知")
         for attempt in 0...retries {
+            if isCancelled?() == true { throw SDDownloadError.cancelled }
             do {
                 let request = try makeRequest(url, byteRange: byteRange)
                 let (payload, response) = try httpData(for: request)
                 return try Self.normalizeRange(payload, response: response, range: byteRange)
             } catch {
                 lastError = error
+                if isCancelled?() == true { throw SDDownloadError.cancelled }
                 if isConnectionLevelError(error) {
                     if let host = url.host,
                        let data = try? fetchIPDirect(url, byteRange: byteRange, host: host) {
@@ -139,8 +143,17 @@ public final class SDURLSessionFetcher: SDFetching, @unchecked Sendable {
                         return data
                     }
                 }
+                if isCancelled?() == true { throw SDDownloadError.cancelled }
                 if attempt == retries { throw lastError }
-                Thread.sleep(forTimeInterval: min(20.0, pow(2.0, Double(attempt + 1))))
+                let delay = min(20.0, pow(2.0, Double(attempt + 1)))
+                if isCancelled == nil { Thread.sleep(forTimeInterval: delay) }
+                else {
+                    let deadline = Date().addingTimeInterval(delay)
+                    while Date() < deadline {
+                        if isCancelled?() == true { throw SDDownloadError.cancelled }
+                        Thread.sleep(forTimeInterval: max(0, min(0.25, deadline.timeIntervalSinceNow)))
+                    }
+                }
             }
         }
         throw lastError
