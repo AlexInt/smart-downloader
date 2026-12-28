@@ -112,6 +112,9 @@ extension DWColor {
     static let paperFieldLine = dwDynamic(light: "#C2BFB8", dark: "#3A4041")
     /// 网页内容区兜底底色（22:321，比纸底深一档）
     static let paperCanvas = dwDynamic(light: "#EDEAE2", dark: "#1A1E20")
+    /// 海报悬停：比普通纸底更明确，不和朱砂、更新金色混用。
+    static let posterHover = dwDynamic(light: "#E3DFD5", dark: "#2B3034")
+    static let posterHoverLine = dwDynamic(light: "#B9B3A8", dark: "#626B70")
     /// 进度轨道 / 分段下的细线（2:37 / 2:45 / 19:303）
     static let paperTrack = dwDynamic(light: "#C4C7C3", dark: "#3A4041")
     /// 进度条已下载部分（2:46，比 shell 更沉的墨）

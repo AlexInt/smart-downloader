@@ -10,7 +10,7 @@ public struct SDDramaCardMetadata: Equatable, Sendable {
     public init(playCount: Int? = nil, playCountText: String? = nil, tags: String? = nil) {
         let validText = playCountText?.trimmingCharacters(in: .whitespacesAndNewlines)
         self.playCount = playCount.flatMap { $0 >= 0 ? $0 : nil } ?? Self.parseCount(validText)
-        self.playCountText = Self.parseCount(validText) != nil ? validText : nil
+        self.playCountText = Self.parseCount(validText) != nil ? Self.normalizedCountText(validText) : nil
         let parts = (tags ?? "").components(separatedBy: CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "/、,，|#")))
             .filter { !$0.isEmpty }
         var seen = Set<String>()
@@ -26,8 +26,19 @@ public struct SDDramaCardMetadata: Equatable, Sendable {
         return String(count)
     }
 
+    /// Mac 网页列表实测为「6.6W播放」，显示去掉重复的播放后缀并统一万单位。
+    private static func normalizedCountText(_ text: String?) -> String? {
+        guard var value = text?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else { return nil }
+        if value.hasSuffix("播放") { value.removeLast(2) }
+        value = value.trimmingCharacters(in: .whitespaces)
+        if let range = value.range(of: #"[Ww](?=\+?$)"#, options: .regularExpression) {
+            value.replaceSubrange(range, with: "万")
+        }
+        return value
+    }
+
     public static func parseCount(_ text: String?) -> Int? {
-        guard var value = text?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), !value.isEmpty else { return nil }
+        guard var value = normalizedCountText(text)?.lowercased(), !value.isEmpty else { return nil }
         value = value.replacingOccurrences(of: ",", with: "").replacingOccurrences(of: "，", with: "")
         if value.hasSuffix("+") { value.removeLast() }
         let units: [(String, Double)] = [("万", 10_000), ("萬", 10_000), ("亿", 100_000_000), ("億", 100_000_000),
@@ -63,7 +74,66 @@ public struct SDDramaCardMetadata: Equatable, Sendable {
     }
 }
 
+/// 同一套海报角标数据：最多两行，按真实场景决定内容，不虚构下载量或集数。
+public struct SDPosterBadge: Equatable, Sendable {
+    public let primary: String
+    public let secondary: String?
+
+    public init?(primary: String?, secondary: String? = nil) {
+        let clean: (String?) -> String? = { text in
+            guard let value = text?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !value.isEmpty, value != "—" else { return nil }
+            return value
+        }
+        let first = clean(primary), second = clean(secondary)
+        guard let value = first ?? second else { return nil }
+        self.primary = value
+        self.secondary = first != nil && second != value ? second : nil
+    }
+
+    /// 库里暂未统计容量时仍保留明确的占位；散装文件不能冒充某一集。
+    private init(validPrimary: String, secondary: String?) {
+        self.primary = validPrimary
+        self.secondary = secondary
+    }
+
+    public static func downloaded(countText: String, sizeText: String?) -> SDPosterBadge {
+        let primary = countText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let size = sizeText?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return SDPosterBadge(validPrimary: primary.isEmpty ? "本地文件" : primary,
+                             secondary: size?.isEmpty == false ? size : "—")
+    }
+
+    public static func profile(progress: String, status: String?, finished: Bool = false) -> SDPosterBadge? {
+        if finished { return SDPosterBadge(primary: progress, secondary: "已下完") }
+        // 观看进度本来有当前集与总集两个字段，两行显示避免三列卡窄宽截断。
+        let parts = progress.components(separatedBy: " / ")
+        if parts.count == 2 { return SDPosterBadge(primary: parts[0], secondary: "共 " + parts[1]) }
+        return SDPosterBadge(primary: progress, secondary: status)
+    }
+
+    public static func recommendation(status: String?, access: String?) -> SDPosterBadge? {
+        SDPosterBadge(primary: status, secondary: access?.lowercased() == "vip" ? "VIP" : nil)
+    }
+}
+
 extension SDDramaCache {
+    public static func enrichedRecommendations(site: String, items: [SDRecommendation], dbURL: URL? = nil) -> [SDRecommendation] {
+        let keys = items.compactMap { item -> (String, String)? in
+            item.videoID.map { (site, String($0)) }
+        }
+        let values = cardMetadata(for: keys, dbURL: dbURL)
+        return items.map { item in
+            let current = SDDramaCardMetadata(playCount: item.playCount, playCountText: item.playCountText, tags: item.tags)
+            let cached = item.videoID.flatMap { values["\(site)#\($0)"] }
+            return SDRecommendation(videoID: item.videoID, title: item.title, cover: item.cover,
+                tags: cached?.tags ?? current.tags,
+                playCount: current.playCount ?? cached?.playCount,
+                playCountText: current.playCount != nil ? current.playCountText : cached?.playCountText,
+                serializeStatusText: item.serializeStatusText, contentAccessType: item.contentAccessType)
+        }
+    }
+
     /// Read the existing detail columns, fallback to raw detail or the newest recommendation for the same site/id.
     /// One connection per batch, no network and no on-screen SQLite queries.
     public static func cardMetadata(for keys: [(site: String, dramaID: String)], dbURL: URL? = nil) -> [String: SDDramaCardMetadata] {

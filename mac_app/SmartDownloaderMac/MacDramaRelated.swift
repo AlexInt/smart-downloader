@@ -186,6 +186,10 @@ enum MacRelatedHarvester {
         /// 落封面 + 写 `drama_related`（主线程调用）
         private func persist(cards: [Binding]) {
             var saved: [SDRecommendation] = []
+            // 标签列表中的成员确实属于该标签；详情兜底或页面重定向不得推断标签。
+            let decodedTag = tag?.removingPercentEncoding
+            let verifiedTag = webView.url?.path.contains("/tag/") == true
+                && webView.url?.lastPathComponent == decodedTag ? decodedTag : nil
             for card in cards {
                 // 推荐卡海报落与主封面同一套哈希缓存（site#dramaID），点开那部剧也能直接复用
                 var coverPath: String?
@@ -197,8 +201,8 @@ enum MacRelatedHarvester {
                     videoID: Int(card.videoID),
                     title: card.title,
                     cover: coverPath,
-                    tags: nil,
-                    playCount: nil,
+                    tags: verifiedTag,
+                    playCount: SDDramaCardMetadata.parseCount(card.play),
                     playCountText: card.play,
                     serializeStatusText: card.badge,
                     contentAccessType: nil))

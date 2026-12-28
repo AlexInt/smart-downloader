@@ -1,4 +1,5 @@
 import Foundation
+import SwiftDownloadCore
 
 // MARK: - 为你推荐卡片（Drama 域 Model，纯数据无 IO）
 
@@ -10,7 +11,7 @@ struct RecommendedDrama: Identifiable, Equatable {
     let title: String?
     let cover: String?
     let tags: [String]
-    let playCount: Int
+    let playCount: Int?
     let playCountText: String?
     let serializeStatusText: String?
     /// free / vip … 站点原值；只做展示判定，不参与下载权限裁决
@@ -24,21 +25,8 @@ struct RecommendedDrama: Identifiable, Equatable {
         return "剧集 \(videoID)"
     }
 
-    /// 播放量文案优先用站点给的文本（如「16W」），没有才回落到原始数字
+    /// 统一使用共享播放数格式，未知不同于真实的 0。
     var displayPlayCount: String {
-        if let text = playCountText, !text.isEmpty { return text }
-        return playCount > 0 ? "\(playCount)" : "—"
-    }
-
-    /// 封面左上角角标：连载状态优先，VIP 内容补在后面（两者都来自接口，不猜）
-    var displayBadge: String? {
-        let status = serializeStatusText.flatMap { $0.isEmpty ? nil : $0 }
-        let isVIP = contentAccessType?.lowercased() == "vip"
-        switch (status, isVIP) {
-        case (let s?, true): return "\(s) · VIP"
-        case (let s?, false): return s
-        case (nil, true): return "VIP"
-        case (nil, false): return nil
-        }
+        SDDramaCardMetadata(playCount: playCount, playCountText: playCountText).displayPlayCount
     }
 }

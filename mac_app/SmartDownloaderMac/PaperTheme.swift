@@ -43,6 +43,9 @@ enum PaperColor {
     static let paperField = paperDynamic("#E7E4DE", "#1F2325")
     static let paperFieldLine = paperDynamic("#C2BFB8", "#3A4041")
     static let paperCanvas = paperDynamic("#EDEAE2", "#1A1E20")
+    // 海报悬停比普通纸底更明确，避开朱砂动作色和更新金色。
+    static let posterHover = paperDynamic("#E3DFD5", "#2B3034")
+    static let posterHoverLine = paperDynamic("#B9B3A8", "#626B70")
     static let paperTrack = paperDynamic("#C4C7C3", "#3A4041")
     static let paperTrackFill = paperDynamic("#35393B", "#E8E6DF")
     static let paperFaint = paperDynamic("#A2A6AD", "#6E7476")
@@ -71,27 +74,55 @@ struct PaperCloseShape: Shape {
     }
 }
 
-/// 海报墙专用：保持原网格占位与按钮行为，悬停只放大视觉，不改变布局。
+/// 海报墙专用：保持原网格占位与按钮行为，悬停仅改变渲染。
 struct PosterHoverButtonStyle: ButtonStyle {
     var enabled = true
+    var surface = PaperColor.posterHover
+    var outline = PaperColor.posterHoverLine
 
     func makeBody(configuration: Configuration) -> some View {
-        HoverLabel(content: configuration.label, enabled: enabled)
+        HoverLabel(content: configuration.label, enabled: enabled, surface: surface, outline: outline)
     }
 
     private struct HoverLabel<Content: View>: View {
         let content: Content
         let enabled: Bool
+        let surface: Color
+        let outline: Color
         @State private var hovered = false
 
         var body: some View {
-            let active = enabled && hovered
             content
-                .scaleEffect(active ? 1.02 : 1)
-                .shadow(color: .black.opacity(active ? 0.14 : 0), radius: 4, y: 2)
-                .animation(.easeOut(duration: 0.16), value: active)
+                .modifier(PosterHoverSurface(active: enabled && hovered, surface: surface, outline: outline))
                 .contentShape(Rectangle())
                 .onHover { hovered = $0 }
         }
+    }
+}
+
+/// 将悬停底色包住封面及文字，在原网格间距内提供 4pt 呼吸。
+/// 背景与描边均为装饰层，不扩大点击区域，不盖住封面金边或按钮。
+struct PosterHoverSurface: ViewModifier {
+    let active: Bool
+    var surface = PaperColor.posterHover
+    var outline = PaperColor.posterHoverLine
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                RoundedRectangle(cornerRadius: 12)
+                    .fill(surface).padding(-4)
+                    .shadow(color: .black.opacity(0.16), radius: 4, y: 2)
+                    .opacity(active ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 12)
+                    .strokeBorder(outline, lineWidth: 1).padding(-4)
+                    .opacity(active ? 1 : 0)
+                    .allowsHitTesting(false)
+            }
+            .scaleEffect(active ? 1.02 : 1)
+            .animation(.easeOut(duration: 0.16), value: active)
     }
 }

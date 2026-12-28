@@ -132,6 +132,8 @@ final class DramaPageViewModel: ObservableObject {
 
     /// 推荐剧快照，按接口 position 保序；详情整包抓取完成后刷新
     @Published private(set) var recommendations: [RecommendedDrama] = []
+    private var recommendationGeneration = 0
+    private static let recommendationQueue = DispatchQueue(label: "drama.recommendation-cache", qos: .userInitiated)
     /// 详情整包派生的分组展示行（View 只渲染，不碰原始 DTO）
     @Published private(set) var archiveSections: [DramaArchiveSection] = []
     /// 点击推荐卡片要推入的新剧集页；View 只置位，导航由组装根挂 destination
@@ -863,12 +865,21 @@ final class DramaPageViewModel: ObservableObject {
     /// 推荐与档案都读本地 SQLite：drama_related 快照 + api_detail 整包解码，离线可用。
     /// 进页先读一次（有缓存即可显示），详情收割完成后再读一次拿最新字段。
     func refreshRecommendations() {
-        recommendations = DramaCache.relatedDramas(site: target.site, dramaID: target.dramaID)
-        let fetchedAt = DramaCache.load(site: target.site, dramaID: target.dramaID)?.fetchedAt
-        archiveSections = DramaArchive.sections(
-            from: DramaCache.detailData(site: target.site, dramaID: target.dramaID),
-            fetchedAt: fetchedAt)
-        print("PLAYER_DBG [Entry] reco refresh count=\(recommendations.count) archiveSections=\(archiveSections.count)")
+        recommendationGeneration += 1
+        let generation = recommendationGeneration
+        let site = target.site, dramaID = target.dramaID
+        Self.recommendationQueue.async { [weak self] in
+            let cards = DramaCache.relatedDramas(site: site, dramaID: dramaID)
+            let fetchedAt = DramaCache.load(site: site, dramaID: dramaID)?.fetchedAt
+            let sections = DramaArchive.sections(from: DramaCache.detailData(site: site, dramaID: dramaID),
+                                                  fetchedAt: fetchedAt)
+            DispatchQueue.main.async {
+                guard let self, self.recommendationGeneration == generation else { return }
+                self.recommendations = cards
+                self.archiveSections = sections
+                print("PLAYER_DBG [Entry] reco refresh count=\(cards.count) archiveSections=\(sections.count)")
+            }
+        }
     }
 
     // MARK: - 加载编排

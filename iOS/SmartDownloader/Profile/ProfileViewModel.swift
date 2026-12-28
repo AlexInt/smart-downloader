@@ -274,6 +274,10 @@ final class ProfileViewModel: ObservableObject {
         }
     }
 
+    func isDownloaded(_ id: String, category: Category) -> Bool {
+        finishedIndex[category]?[id] == true
+    }
+
     /// 封面墙卡片统计行的状态文案（按分类给，只做如实展示，不猜）
     func statusText(for category: Category) -> String {
         switch category {

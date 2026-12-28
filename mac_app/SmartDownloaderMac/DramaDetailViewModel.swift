@@ -282,17 +282,24 @@ final class DramaDetailViewModel: ObservableObject {
         let dramaID = target.dramaID
         let generation = loadGeneration
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            let cached = SDDramaCache.relatedDramas(site: site, dramaID: dramaID)
+            let rows = SDDramaCache.relatedDramas(site: site, dramaID: dramaID)
+            let cached = SDDramaCache.enrichedRecommendations(site: site, items: rows)
             DispatchQueue.main.async {
                 guard let self, self.loadGeneration == generation else { return }
-                if !cached.isEmpty { self.related = cached }
+                if self.related.isEmpty, !cached.isEmpty { self.related = cached }
                 print("MAC_DBG [Related] cache \(site)#\(dramaID) count=\(cached.count)")
             }
         }
         MacRelatedHarvester.harvest(target: target) { [weak self] items in
-            guard let self else { return }
-            print("MAC_DBG [Related] harvest done count=\(items.count)")
-            if !items.isEmpty { self.related = items }
+            guard !items.isEmpty else { return }
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                let enriched = SDDramaCache.enrichedRecommendations(site: site, items: items)
+                DispatchQueue.main.async {
+                    guard let self, self.loadGeneration == generation else { return }
+                    print("MAC_DBG [Related] harvest done count=\(enriched.count)")
+                    self.related = enriched
+                }
+            }
         }
     }
 

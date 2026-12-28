@@ -334,6 +334,34 @@ final class DramaCacheServiceTests: XCTestCase {
         XCTAssertEqual(values["\(site)#13"]?.displayPlayCount, "—")
     }
 
+    func testPosterBadgeSceneDataAndRecommendationEnrichment() {
+        let site = "https://smoke.test"
+        XCTAssertEqual(SDDramaCardMetadata.parseCount("6.6W播放"), 66_000)
+        XCTAssertEqual(SDDramaCardMetadata(playCountText: "6.6W播放").displayPlayCount, "6.6万")
+        XCTAssertEqual(SDDramaCardMetadata.parseCount("12.5w+播放"), 125_000)
+        XCTAssertNil(SDDramaCardMetadata.parseCount("播放未知"))
+        XCTAssertEqual(SDPosterBadge.downloaded(countText: "5 集", sizeText: "251.5 MB").secondary, "251.5 MB")
+        XCTAssertEqual(SDPosterBadge.profile(progress: "第 7 集 / 20 集", status: "观看中")?.secondary, "共 20 集")
+        XCTAssertEqual(SDPosterBadge.profile(progress: "20集", status: "已收藏", finished: true)?.secondary, "已下完")
+        XCTAssertEqual(SDPosterBadge.recommendation(status: "连载中", access: "vip")?.secondary, "VIP")
+        XCTAssertNil(SDPosterBadge.recommendation(status: nil, access: nil))
+        SDDramaCache.saveInfo(site: site, dramaID: "12", name: "样张", updateStatus: nil,
+            cover: nil, intro: nil, tags: "甜宠 都市", episodeCount: 1,
+            apiDetail: #"{"play_count":128000}"#, pageMeta: nil, episodes: [], dbURL: dbURL)
+        let inputs = [
+            SDRecommendation(videoID: 12, title: "已知", cover: nil, tags: nil, playCount: nil,
+                playCountText: "6.6W播放", serializeStatusText: "连载", contentAccessType: nil),
+            SDRecommendation(videoID: 13, title: "缺失", cover: nil, tags: nil, playCount: nil,
+                playCountText: nil, serializeStatusText: nil, contentAccessType: nil)]
+        let items = SDDramaCache.enrichedRecommendations(site: site, items: inputs, dbURL: dbURL)
+        XCTAssertEqual(items.map(\.videoID), [12, 13])
+        XCTAssertEqual(items[0].tags, "甜宠 / 都市")
+        XCTAssertEqual(items[0].playCount, 66000)
+        XCTAssertEqual(items[0].playCountText, "6.6万")
+        XCTAssertNil(items[1].playCount)
+        XCTAssertNil(items[1].tags)
+    }
+
     func testPlayCountParsingAndUnknownLast() {
         XCTAssertEqual(SDDramaCardMetadata.parseCount("2.3亿"), 230_000_000)
         XCTAssertEqual(SDDramaCardMetadata.parseCount("1.2K+"), 1200)

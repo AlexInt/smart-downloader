@@ -276,7 +276,8 @@ enum DramaCache {
     /// 该剧的推荐剧快照（按接口给的顺序），「为你推荐」专区与本地推荐算法共用。
     /// 封面列存的是密文图床 URL，收割器已按推荐剧 id 落了本地缓存，命中则换成本地文件 URL。
     static func relatedDramas(site: String, dramaID: String) -> [RecommendedDrama] {
-        let rows = SDDramaCache.relatedDramas(site: site, dramaID: dramaID, dbURL: coreDBURL)
+        let cached = SDDramaCache.relatedDramas(site: site, dramaID: dramaID, dbURL: coreDBURL)
+        let rows = SDDramaCache.enrichedRecommendations(site: site, items: cached, dbURL: coreDBURL)
         var localCoverHits = 0
         let result = rows.compactMap { row -> RecommendedDrama? in
             guard let videoID = row.videoID else { return nil }
@@ -290,8 +291,8 @@ enum DramaCache {
                 videoID: videoID,
                 title: row.title,
                 cover: cover,
-                tags: (row.tags ?? "").split(separator: " ").map(String.init),
-                playCount: row.playCount ?? 0,
+                tags: (row.tags ?? "").components(separatedBy: " / ").filter { !$0.isEmpty },
+                playCount: row.playCount,
                 playCountText: row.playCountText,
                 serializeStatusText: row.serializeStatusText,
                 contentAccessType: row.contentAccessType)

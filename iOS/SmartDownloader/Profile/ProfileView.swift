@@ -342,13 +342,12 @@ struct ProfileView: View {
         return PosterCardModel(
             id: item.id,
             title: item.name,
-            subtitle: item.progress,
+            tags: metadata?.tags ?? "",
             stat: metadata?.displayPlayCount ?? "—",
-            statIcon: .play,
-            statTrailing: viewModel.statusText(for: category),
+            cornerBadge: .profile(progress: item.progress, status: viewModel.statusText(for: category),
+                                  finished: viewModel.isDownloaded(item.id, category: category)),
             cover: coverSource(item.coverURL),
-            showsUpdateBorder: item.hasUpdate,
-            tags: metadata?.tags ?? ""
+            showsUpdateBorder: item.hasUpdate
         )
     }
 

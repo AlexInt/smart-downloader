@@ -636,12 +636,11 @@ struct DownloadsView: View {
         PosterCardModel(
             id: "series:\(name)",
             title: name,
-            stat: vm.seriesMetadata[name]?.displayPlayCount ?? "—",
-            statIcon: .play,
-            cover: coverSource(vm.seriesCovers[name]),
             tags: vm.seriesMetadata[name]?.tags ?? "",
-            downloadBadge: PosterDownloadBadge(countText: "\(episodes.count) 集",
-                                               sizeText: vm.seriesSizeText(name) ?? "—")
+            stat: vm.seriesMetadata[name]?.displayPlayCount ?? "—",
+            cornerBadge: .downloaded(countText: "\(episodes.count) 集",
+                                     sizeText: vm.seriesSizeText(name)),
+            cover: coverSource(vm.seriesCovers[name])
         )
     }
 
@@ -650,11 +649,8 @@ struct DownloadsView: View {
         PosterCardModel(
             id: "task:\(task.id.uuidString)",
             title: task.title,
-            stat: "—",
-            statIcon: .play,
-            tags: "",
-            downloadBadge: PosterDownloadBadge(countText: "本地文件",
-                                               sizeText: vm.standaloneSizeText(task.id) ?? "—")
+            cornerBadge: .downloaded(countText: "本地文件",
+                                     sizeText: vm.standaloneSizeText(task.id))
         )
     }
 

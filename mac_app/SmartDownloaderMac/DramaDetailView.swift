@@ -462,72 +462,19 @@ struct DramaDetailView: View {
 
     /// 一张推荐卡：海报 3:4 + 剧名 + 播放量/连载状态。点进去换到那部剧的原生剧集页。
     private func relatedCard(_ item: SDRecommendation) -> some View {
-        Button {
+        let title = item.title?.isEmpty == false ? item.title! : "剧集 \(item.videoID ?? 0)"
+        let metadata = SDDramaCardMetadata(playCount: item.playCount, playCountText: item.playCountText, tags: item.tags)
+        return MacPosterCard(title: title, image: item.cover.flatMap { NSImage(contentsOfFile: $0) },
+                             metadata: metadata,
+                             badge: .recommendation(status: item.serializeStatusText, access: item.contentAccessType),
+                             dark: true) {
             if let target = viewModel.relatedTarget(for: item) {
                 print("MAC_DBG [Related] tap id=\(item.videoID ?? -1) title=\(item.title ?? "nil")")
                 onOpenDrama(target)
             }
-        } label: {
-            VStack(alignment: .leading, spacing: 7) {
-                relatedPoster(item)
-                Text(item.title?.isEmpty == false ? item.title! : "剧集 \(item.videoID ?? 0)")
-                    .font(.system(size: 12))
-                    .foregroundStyle(DramaDark.ink)
-                    .lineLimit(1)
-                let card = SDDramaCardMetadata(playCount: item.playCount, playCountText: item.playCountText, tags: item.tags)
-                Text(card.tags ?? "—").font(.system(size: 10)).foregroundStyle(DramaDark.inkFaint).lineLimit(1)
-                HStack(spacing: 5) {
-                    if card.playCount != nil {
-                        let play = card.displayPlayCount
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 8))
-                            .foregroundStyle(DramaDark.inkFaint)
-                        Text(play)
-                            .font(.system(size: 10))
-                            .foregroundStyle(DramaDark.inkFaint)
-                    }
-                    if let badge = item.serializeStatusText, !badge.isEmpty {
-                        Text(badge)
-                            .font(.system(size: 9))
-                            .foregroundStyle(DramaDark.inkSub)
-                            .padding(.horizontal, 5)
-                            .padding(.vertical, 1.5)
-                            .background(Capsule().fill(Color.white.opacity(0.10)))
-                    }
-                }
-                .frame(height: 13)
-            }
-            .frame(width: 116, alignment: .leading)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(PosterHoverButtonStyle())
-        .help(item.title ?? "")
-    }
-
-    /// 推荐卡海报：库里的本地文件路径（收割时按 site#dramaID 哈希存的 JPEG）。
-    /// 文件过期被清掉时退回占位块，不露破图。
-    private func relatedPoster(_ item: SDRecommendation) -> some View {
-        Group {
-            if let path = item.cover, let image = NSImage(contentsOfFile: path) {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                ZStack {
-                    LinearGradient(colors: [Color.white.opacity(0.14), Color.white.opacity(0.05)],
-                                   startPoint: .top, endPoint: .bottom)
-                    Image(systemName: "film")
-                        .font(.system(size: 17))
-                        .foregroundStyle(DramaDark.inkFaint)
-                }
-            }
-        }
-        .frame(width: 116, height: 155)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(DramaDark.border, lineWidth: 0.8)
-        )
+        .frame(width: 116)
+        .help(title)
     }
 
     /// 选集格（深色版）：已下载 = 品红描边 + 勾；下载中 = 品红进度环；失败 = 红描边

@@ -49,7 +49,6 @@ struct DramaDetailSections {
             ForEach(items) { item in
                 recoCard(item)
             }
-            Spacer(minLength: 0)
         }
         .frame(width: DetailLayout.recoColumnWidth, alignment: .topLeading)
     }
@@ -62,7 +61,8 @@ struct DramaDetailSections {
     private func recoCard(_ item: RecoCardItem) -> some View {
         Button { vm.openRecommendation(item.drama) } label: {
             PosterCardView(model: recoModel(item.drama))
-                .frame(width: DetailLayout.recoColumnWidth)
+                .frame(width: DetailLayout.recoColumnWidth,
+                       height: DetailLayout.recoCoverHeight + DetailLayout.recoTextHeight)
         }
         .buttonStyle(.plain)
         .accessibilityLabel("推荐：\(item.drama.displayTitle)")
@@ -73,11 +73,9 @@ struct DramaDetailSections {
         PosterCardModel(
             id: "reco:\(drama.id)",
             title: drama.displayTitle,
-            subtitle: drama.tags.isEmpty ? "—" : drama.tags.joined(separator: " / "),
+            tags: drama.tags.joined(separator: " / "),
             stat: drama.displayPlayCount,
-            statIcon: .play,
-            statTrailing: drama.serializeStatusText,
-            badge: drama.displayBadge,
+            cornerBadge: .recommendation(status: drama.serializeStatusText, access: drama.contentAccessType),
             cover: drama.cover.flatMap { URL(string: $0) }.map { PosterCoverSource.remote($0) } ?? .none
         )
     }

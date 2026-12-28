@@ -536,41 +536,15 @@ struct MacDownloadsView: View {
     }
 
     private func libraryCard(id: String, title: String, countText: String, sizeText: String, image: NSImage?, metadata: SDDramaCardMetadata = SDDramaCardMetadata(), action: @escaping () -> Void) -> some View {
-        Button {
+        MacPosterCard(title: title, image: image, metadata: metadata,
+                      badge: .downloaded(countText: countText, sizeText: sizeText),
+                      selection: editing ? selectedCards.contains(id) : nil) {
             if editing {
                 if selectedCards.contains(id) { selectedCards.remove(id) }
                 else { selectedCards.insert(id) }
             } else { action() }
-        } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                poster(image, title: title).aspectRatio(0.75, contentMode: .fit)
-                    .overlay(alignment: .topTrailing) {
-                        VStack(alignment: .trailing, spacing: 2) {
-                            Text(countText).font(PaperFont.cn(11, .semibold))
-                            Text(sizeText).font(PaperFont.cn(10))
-                        }
-                        .foregroundStyle(Color.white)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 4)
-                        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 5))
-                        .padding(6)
-                    }
-                    .overlay(alignment: .topLeading) {
-                        if editing {
-                            Image(systemName: selectedCards.contains(id) ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(PaperColor.paperCinnabar).padding(8)
-                        }
-                    }
-                Text(title).font(PaperFont.cn(12)).foregroundStyle(PaperColor.paperInk).lineLimit(1)
-                Text(metadata.tags ?? "—").font(PaperFont.cn(10)).foregroundStyle(PaperColor.paperFaint).lineLimit(1)
-                HStack(spacing: 4) {
-                    Image(systemName: "play.fill").font(.system(size: 8))
-                    Text(metadata.displayPlayCount).font(PaperFont.cn(10, .medium)).lineLimit(1)
-                }.foregroundStyle(PaperColor.paperFaint)
-            }.contentShape(Rectangle())
-        }.buttonStyle(PosterHoverButtonStyle(enabled: !editing)).help(title)
+        }
+        .help(title)
     }
 
     private func seasonHeader(_ season: SeasonGroup) -> some View {

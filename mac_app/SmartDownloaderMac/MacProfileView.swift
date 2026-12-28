@@ -234,13 +234,16 @@ struct MacProfileView: View {
     }
 
     private func card(_ item: Item) -> some View {
-        Button {
+        MacPosterCard(title: item.name, image: item.coverURL.flatMap { NSImage(contentsOf: $0) },
+                      metadata: item.metadata,
+                      badge: .profile(progress: item.progress,
+                                      status: category == .chasing ? "连载中" : "已收藏",
+                                      finished: item.finished),
+                      showsUpdateBorder: item.update?.hasUpdate == true) {
             print("MAC_DBG [Profile] tap id=\(item.target.dramaID) name=\(item.name)")
             onOpenDrama(item.target)
-        } label: {
-            cardBody(item)
         }
-        .buttonStyle(PosterHoverButtonStyle())
+        .frame(width: 150)
         .help(item.update?.hasUpdate == true ? "\(item.name) · 有新集" : item.name)
         .contextMenu {
             if let update = item.update, update.hasUpdate, let latest = update.latestSort {
@@ -250,64 +253,6 @@ struct MacProfileView: View {
                 }
             }
         }
-    }
-
-    private func cardBody(_ item: Item) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ZStack(alignment: .topTrailing) {
-                cover(item.coverURL)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 8)
-                            .strokeBorder(item.update?.hasUpdate == true ? PaperColor.paperGold : PaperColor.paperRule,
-                                          lineWidth: item.update?.hasUpdate == true ? 1.5 : 0.5)
-                    }
-                if item.finished {
-                    Text("已下完")
-                        .font(PaperFont.cn(9))
-                        .foregroundStyle(PaperColor.paper)
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(PaperColor.paperCinnabar))
-                        .padding(6)
-                }
-            }
-            Text(item.name)
-                .font(PaperFont.cn(12))
-                .foregroundStyle(PaperColor.paperInk)
-                .lineLimit(1)
-            Text(item.progress.isEmpty ? "—" : item.progress)
-                .font(PaperFont.cn(10)).foregroundStyle(PaperColor.paperFaint).lineLimit(1)
-            Text(item.metadata.tags ?? "—")
-                .font(PaperFont.cn(10)).foregroundStyle(PaperColor.paperFaint).lineLimit(1)
-            HStack(spacing: 4) {
-                Image(systemName: "play.fill").font(.system(size: 8))
-                Text(item.metadata.displayPlayCount).font(PaperFont.cn(10, .medium)).lineLimit(1)
-            }.foregroundStyle(PaperColor.paperFaint)
-        }
-        .frame(width: 150, alignment: .leading)
-        .contentShape(Rectangle())
-    }
-
-    /// 封面永远是**本地文件**（收割落盘的 JPEG），所以直接 NSImage 读盘：
-    /// `AsyncImage` 走 URLSession，读不了 `file://`，用它会静默留白——
-    /// 这正是「收藏卡片看不到封面」的第二层原因（第一层是拿了密文远链）。
-    private func cover(_ url: URL?) -> some View {
-        Group {
-            if let url, let image = NSImage(contentsOf: url) {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFill()
-            } else {
-                ZStack {
-                    Rectangle().fill(PaperColor.paperChipIdle)
-                    Image(systemName: "film")
-                        .font(.system(size: 18))
-                        .foregroundStyle(PaperColor.paperFaint)
-                }
-            }
-        }
-        .frame(width: 150, height: 200)
-        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 
     private var filteredItems: [Item] {
