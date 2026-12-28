@@ -18,6 +18,9 @@ struct ProfileView: View {
     /// 导航路径用「值驱动」而不是散落的 isActive 标志：`path.isEmpty` 就是
     /// 「是否在二级页」的唯一事实来源，不用给每个入口各记一个布尔
     @State private var path: [ProfileRoute] = []
+    @State private var resumeRequest: ImmersivePlaybackRequest?
+    @State private var search = ""
+    @State private var showsSearch = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -34,6 +37,9 @@ struct ProfileView: View {
                 }
                 .tabViewStyle(.page(indexDisplayMode: .never))
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+            .fullScreenCover(item: $resumeRequest, onDismiss: { viewModel.reload() }) { request in
+                DramaPlayerContainer(request: request, manager: manager, onClose: { resumeRequest = nil })
             }
             .background(DWColor.paper.ignoresSafeArea())
             // 底部避让（用户实报 2026-11-14：tab bar 遮挡封面墙最后一行）：
@@ -133,6 +139,10 @@ struct ProfileView: View {
             identityRow
             categoryTabs
             filterRow
+            if showsSearch {
+                TextField("搜索剧名", text: $search).textFieldStyle(.roundedBorder)
+                    .font(DWFont.cn(12))
+            }
         }
         .padding(.horizontal, DWLayout.edge)
         .padding(.bottom, 8)                 // 与封面墙之间留白（滚动时纸底同色，视觉上是一条静止的分隔带）
@@ -210,7 +220,8 @@ struct ProfileView: View {
 
     private var searchButton: some View {
         Button {
-            // 搜索入口待接全局搜索（先占位，不弹不报）
+            showsSearch.toggle()
+            if !showsSearch { search = "" }
         } label: {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 14, weight: .light))
@@ -242,22 +253,7 @@ struct ProfileView: View {
                 }
                 .buttonStyle(.plain)
             }
-            Button {
-                // 时间线/站点筛选待做（占位）
-            } label: {
-                Text("筛选")
-                    .font(DWFont.cn(11))
-                    .foregroundStyle(DWColor.paperIcon)
-            }
-            .buttonStyle(.plain)
-            Button {
-                // 批量管理待做（占位）
-            } label: {
-                Text("编辑")
-                    .font(DWFont.cn(11))
-                    .foregroundStyle(DWColor.paperIcon)
-            }
-            .buttonStyle(.plain)
+
         }
     }
 
@@ -295,7 +291,7 @@ struct ProfileView: View {
 
     @ViewBuilder
     private func coverWall(_ category: ProfileViewModel.Category) -> some View {
-        let items = viewModel.items(for: category)
+        let items = viewModel.items(for: category).filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
         if items.isEmpty {
             emptyState(category)
         } else {
@@ -303,10 +299,21 @@ struct ProfileView: View {
             // 封面 3:4 + 固定 67 文字块，列宽按容器现算（不再写死 3 列 106×114）；
             // 一行 3 张（2026-11-15 用户拍板），字号走 `compact` 档
             PosterGrid(items: items, columns: 3) { item in
-                NavigationLink(value: ProfileRoute.drama(item.target)) {
-                    PosterCardView(model: cardModel(item, category: category), compact: true)
+                VStack(spacing: 3) {
+                    NavigationLink(value: ProfileRoute.drama(item.target)) {
+                        PosterCardView(model: cardModel(item, category: category), compact: true)
+                    }
+                    .buttonStyle(.plain)
+                    if category == .history, let sort = item.resumeSort, let name = item.resumeSeries {
+                        Button {
+                            resumeRequest = ImmersivePlaybackRequest(seriesName: name, intro: nil, startSort: sort, target: item.target)
+                        } label: {
+                            Label("继续第\(sort)集", systemImage: "play.fill")
+                                .font(DWFont.cn(10, .medium)).foregroundStyle(DWColor.paperCinnabar)
+                                .frame(maxWidth: .infinity, minHeight: 30)
+                        }.buttonStyle(.plain)
+                    }
                 }
-                .buttonStyle(.plain)
             }
         }
     }
@@ -332,10 +339,10 @@ struct ProfileView: View {
 
     private func emptyState(_ category: ProfileViewModel.Category) -> some View {
         VStack(spacing: 8) {
-            Text(viewModel.emptyMessage(for: category))
+            Text(search.isEmpty ? viewModel.emptyMessage(for: category) : "没有匹配的剧")
                 .font(DWFont.serif(13))
                 .foregroundStyle(DWColor.paperInkSub)
-            Text(viewModel.emptyHint(for: category))
+            Text(search.isEmpty ? viewModel.emptyHint(for: category) : "换个关键词试试")
                 .font(DWFont.cn(11))
                 .foregroundStyle(DWColor.paperInkSub.opacity(0.7))
         }

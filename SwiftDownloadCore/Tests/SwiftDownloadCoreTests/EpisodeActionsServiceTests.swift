@@ -56,4 +56,18 @@ final class EpisodeActionsServiceTests: XCTestCase {
         XCTAssertEqual(watched.first?.dramaID, "42")
         XCTAssertEqual(watched.first?.lastSort, 1)
     }
+
+    func testHistoryUsesLastViewedEpisodeNotHighestNumber() {
+        SDDramaCache.saveInfo(site: "https://smoke.test", dramaID: "42", name: "测试剧",
+            updateStatus: nil, cover: nil, intro: nil, tags: nil, episodeCount: 2,
+            apiDetail: nil, pageMeta: nil, episodes: [SDCachedEpisode(id: 101, sort: 1, playable: true),
+            SDCachedEpisode(id: 102, sort: 2, playable: true)], dbURL: dbURL)
+        for id in [101, 102] { SDEpisodeActions.savePosition(seconds: 10, total: 100,
+            for: .episode(site: "https://smoke.test", dramaID: "42", episodeID: id), dbURL: dbURL) }
+        if let db = SDDramaDatabase.open(dbURL: dbURL) {
+            sqlite3_exec(db, "UPDATE episode_actions SET updated_at = CASE WHEN episode_id=101 THEN '2026-12-28T12:00:00Z' ELSE '2026-12-27T12:00:00Z' END;", nil, nil, nil)
+            sqlite3_close(db)
+        }
+        XCTAssertEqual(SDEpisodeActions.watchedDramas(dbURL: dbURL).first?.lastSort, 1)
+    }
 }

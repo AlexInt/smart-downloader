@@ -48,7 +48,9 @@ struct MacProfileView: View {
              progress: progress, finished: finished, canHarvestCover: canHarvestCover)
     }
 
-    @State private var category: Category = .history
+    @State private var category: Category = .favorites
+    // Mac has no in-app player. Keep any imported behavior records in storage, do not present dead tabs.
+    private var visibleCategories: [Category] { [.favorites, .chasing] }
     @State private var filter: WatchFilter = .all
     @State private var raw: [Category: [Item]] = [:]
     @State private var loading = false
@@ -103,7 +105,7 @@ struct MacProfileView: View {
                 .help("设置")
             }
             HStack(spacing: 8) {
-                ForEach(Category.allCases, id: \.self) { item in
+                ForEach(visibleCategories, id: \.self) { item in
                     Button { category = item } label: {
                         Text(item.rawValue)
                             .font(PaperFont.cn(12, category == item ? .semibold : .regular))
@@ -300,7 +302,7 @@ struct MacProfileView: View {
         switch category {
         case .history: return "在剧集页下载过剧后会出现在这里"
         case .favorites: return "在剧集页点收藏，这里就会出现"
-        case .chasing: return "抓过详情且仍在连载的剧会出现在这里"
+        case .chasing: return "收藏仍在连载的剧，就能在这里追更"
         case .liked: return "在播放页点个赞，这里就会出现"
         }
     }
@@ -361,7 +363,7 @@ struct MacProfileView: View {
         var result: [Category: [Item]] = [:]
 
         // 历史：episode_actions 有播放进度的剧
-        let watches = SDEpisodeActions.watchedDramas()
+        let watches: [SDEpisodeActions.DramaWatch] = []
         let watchEntries = SDDramaCache.rows(for: watches.map { ($0.site, $0.dramaID) })
         result[.history] = watches.compactMap { watch -> Item? in
             let id = "\(watch.site)#\(watch.dramaID)"
@@ -372,7 +374,7 @@ struct MacProfileView: View {
                             name: name,
                             cover: coverURL(site: watch.site, dramaID: watch.dramaID, remote: entry.cover),
                             progress: "\(watch.lastSort)集 / \(total)集",
-                            finished: lastFinished(entry))
+                            finished: lastFinished(entry, site: watch.site, dramaID: watch.dramaID))
         }
 
         // 收藏
@@ -389,11 +391,13 @@ struct MacProfileView: View {
                             name: name,
                             cover: coverURL(site: fav.site, dramaID: fav.dramaID, remote: entry.cover),
                             progress: total > 0 ? "\(total)集" : "",
-                            finished: lastFinished(entry), canHarvestCover: hasLocalDetails)
+                            finished: lastFinished(entry, site: fav.site, dramaID: fav.dramaID), canHarvestCover: hasLocalDetails)
         }
 
         // 追更：缓存里连载未完结的剧
+        let followed = Set(favorites.map { "\($0.site)#\($0.dramaID)" })
         result[.chasing] = SDDramaCache.cachedSummaries().compactMap { summary -> Item? in
+            guard followed.contains("\(summary.site)#\(summary.dramaID)") else { return nil }
             guard let status = summary.updateStatus, !status.isEmpty,
                   !status.contains("完结"), !status.contains("全") else { return nil }
             let id = "\(summary.site)#\(summary.dramaID)"
@@ -403,11 +407,11 @@ struct MacProfileView: View {
                             name: summary.name ?? "未命名剧集",
                             cover: coverURL(site: summary.site, dramaID: summary.dramaID, remote: summary.cover),
                             progress: status,
-                            finished: entry.map(lastFinished) ?? false)
+                            finished: entry.map { lastFinished($0, site: summary.site, dramaID: summary.dramaID) } ?? false)
         }
 
         // 点赞
-        let likes = SDEpisodeActions.likedDramas()
+        let likes: [SDEpisodeActions.DramaWatch] = []
         let likeEntries = SDDramaCache.rows(for: likes.map { ($0.site, $0.dramaID) })
         result[.liked] = likes.compactMap { like -> Item? in
             let id = "\(like.site)#\(like.dramaID)"
@@ -418,17 +422,17 @@ struct MacProfileView: View {
                             name: name,
                             cover: coverURL(site: like.site, dramaID: like.dramaID, remote: entry.cover),
                             progress: total > 0 ? "\(total)集" : "",
-                            finished: lastFinished(entry))
+                            finished: lastFinished(entry, site: like.site, dramaID: like.dramaID))
         }
         return result
     }
 
     /// 「已下完」= 该剧最后一集在磁盘上已下载（与下载页同源：SDEpisodeIndex 磁盘索引）。
-    private static func lastFinished(_ entry: SDCachedDrama) -> Bool {
-        guard let lastSort = entry.episodes.map(\.sort).max(),
-              let name = entry.name else { return false }
-        let onDisk = SDEpisodeIndex.downloadedSorts(seriesName: name)
-        return onDisk.contains(lastSort)
+    private static func lastFinished(_ entry: SDCachedDrama, site: String, dramaID: String) -> Bool {
+        guard let name = entry.name else { return false }
+        let storage = SDDramaCache.storageName(for: name, site: site, dramaID: dramaID)
+        return SDSeriesCompletion.isComplete(requiredSorts: Set(entry.episodes.map(\.sort)),
+                  advertisedTotal: entry.episodeCount, downloadedSorts: Set(SDEpisodeIndex.downloadedSorts(seriesName: storage)))
     }
 
     /// 封面只认本地收割文件：站点图床下发的 `drama_cache.cover` 是**密文**

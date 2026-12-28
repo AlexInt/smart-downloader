@@ -76,11 +76,13 @@ public enum SDEpisodeActions {
         guard let db = openDB(dbURL) else { return [] }
         defer { sqlite3_close(db) }
         return queryDramaWatch(db, """
-        SELECT a.site, a.drama_id, MAX(e.sort), MAX(a.updated_at)
-        FROM episode_actions a
-        JOIN drama_episodes e ON e.site=a.site AND e.drama_id=a.drama_id AND e.episode_id=a.episode_id
-        WHERE a.position_total > 0
-        GROUP BY a.site, a.drama_id ORDER BY MAX(a.updated_at) DESC;
+        SELECT site, drama_id, sort, updated_at FROM (
+            SELECT a.site, a.drama_id, e.sort, a.updated_at,
+                   ROW_NUMBER() OVER (PARTITION BY a.site, a.drama_id ORDER BY a.updated_at DESC, e.sort DESC) AS rank
+            FROM episode_actions a
+            JOIN drama_episodes e ON e.site=a.site AND e.drama_id=a.drama_id AND e.episode_id=a.episode_id
+            WHERE a.position_total > 0
+        ) WHERE rank=1 ORDER BY updated_at DESC;
         """)
     }
 

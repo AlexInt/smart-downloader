@@ -1,5 +1,6 @@
 import Foundation
 import Combine
+import SwiftDownloadCore
 
 /// 「我的」页 ViewModel：聚合 SQLite 三张表的关系查询，产出封面墙数据。
 /// View 只渲染；关系口径（历史/收藏/点赞/追更）在这里收口。
@@ -17,9 +18,11 @@ final class ProfileViewModel: ObservableObject {
         /// 收藏更新提示（封面右上角朱砂点）：只有「收藏」分类会置位，
         /// 由 drama_update_state 的 latest > baseline 现算（DramaUpdateStore）
         var hasUpdate: Bool = false
+        var resumeSort: Int? = nil
+        var resumeSeries: String? = nil
 
         static func == (lhs: Item, rhs: Item) -> Bool {
-            lhs.id == rhs.id && lhs.progress == rhs.progress && lhs.hasUpdate == rhs.hasUpdate
+            lhs.id == rhs.id && lhs.progress == rhs.progress && lhs.hasUpdate == rhs.hasUpdate && lhs.coverURL == rhs.coverURL && lhs.resumeSort == rhs.resumeSort
         }
     }
 
@@ -87,10 +90,11 @@ final class ProfileViewModel: ObservableObject {
         print("PROFILE_DBG reload begin gen=\(generation)")
         Self.loadQueue.async { [weak self] in
             guard let self else { return }
+            let favorites = self.favoriteItems()
             let loaded: [(Category, LoadResult)] = [
                 (.history, self.historyItems()),
-                (.favorites, self.favoriteItems()),
-                (.chasing, self.chasingItems()),
+                (.favorites, favorites),
+                (.chasing, self.chasingItems(favorites)),
                 (.liked, self.likedItems()),
             ]
             let elapsed = Int((CFAbsoluteTimeGetCurrent() - started) * 1000)
@@ -138,12 +142,20 @@ final class ProfileViewModel: ObservableObject {
             let id = "\(watch.site)#\(watch.dramaID)"
             guard let entry = entries[id], let name = entry.name,
                   let total = entry.episodes.map(\.sort).max() else { return nil }
-            finished[id] = Self.lastEpisodeFinished(entry)
+            finished[id] = Self.allEpisodesDownloaded(entry, site: watch.site, dramaID: watch.dramaID)
+            let target = DramaTarget(site: watch.site, dramaID: watch.dramaID)
+            let stored = DramaCache.storageName(for: name, target: target)
+            let available = Set(SDEpisodeIndex.scan(seriesName: stored).bySort.keys)
+            let last = entry.episodes.first { $0.sort == watch.lastSort }
+            let actions = last.map { EpisodeActionsStore.actions(for: .episode(site: watch.site, dramaID: watch.dramaID, episodeID: $0.id)) }
+            let next = actions?.position?.isFinished == true ? entry.episodes.map(\.sort).sorted().first(where: { $0 > watch.lastSort }) : watch.lastSort
+            let resume = next.flatMap { available.contains($0) ? $0 : nil }
             return Item(id: id,
-                        target: DramaTarget(site: watch.site, dramaID: watch.dramaID),
+                        target: target,
                         name: name,
                         coverURL: coverURL(site: watch.site, dramaID: watch.dramaID, remote: entry.cover),
-                        progress: "\(watch.lastSort)集 / \(total)集")
+                        progress: "第 \(watch.lastSort) 集 / \(total) 集",
+                        resumeSort: resume, resumeSeries: stored)
         }
         return LoadResult(items: items, finished: finished)
     }
@@ -159,7 +171,7 @@ final class ProfileViewModel: ObservableObject {
             let id = "\(fav.site)#\(fav.dramaID)"
             guard let entry = entries[id], let name = entry.name else { return nil }
             let total = entry.episodes.map(\.sort).max() ?? entry.episodeCount ?? 0
-            finished[id] = Self.lastEpisodeFinished(entry)
+            finished[id] = Self.allEpisodesDownloaded(entry, site: fav.site, dramaID: fav.dramaID)
             return Item(id: id,
                         target: DramaTarget(site: fav.site, dramaID: fav.dramaID),
                         name: name,
@@ -174,20 +186,15 @@ final class ProfileViewModel: ObservableObject {
     /// 口径如实：追更意图目前只有站点的连载状态可依，用户自建的追更列表还不存在。
     /// SQL 已下沉 DramaCache.chasingRows()（审查 P1-④，AGENTS 5/7：VM 不写裸 SQL、
     /// 建表与查询收口 Drama 域）；「已下完」= 该行自带的最后一集已下载子查询。
-    private func chasingItems() -> LoadResult {
-        let rows = DramaCache.chasingRows()
-        var finished: [String: Bool] = [:]
-        var items: [Item] = []
-        for row in rows {
-            let id = "\(row.site)#\(row.dramaID)"
-            finished[id] = row.lastEpisodeDownloaded
-            items.append(Item(id: id,
-                              target: DramaTarget(site: row.site, dramaID: row.dramaID),
-                              name: row.name,
-                              coverURL: coverURL(site: row.site, dramaID: row.dramaID, remote: row.cover),
-                              progress: row.status))
+    private func chasingItems(_ favorites: LoadResult) -> LoadResult {
+        let entries = DramaCache.rows(for: favorites.items.map { ($0.target.site, $0.target.dramaID) })
+        let items = favorites.items.compactMap { item -> Item? in
+            guard let entry = entries[item.id], let status = entry.updateStatus,
+                  !status.isEmpty, !status.contains("完结"), !status.contains("全") else { return nil }
+            return Item(id: item.id, target: item.target, name: item.name, coverURL: item.coverURL,
+                        progress: status, hasUpdate: item.hasUpdate)
         }
-        return LoadResult(items: items, finished: finished)
+        return LoadResult(items: items, finished: favorites.finished)
     }
 
     /// 点赞：episode_actions 里点过赞的剧，按最近点赞倒序。文案 = 缓存总集数
@@ -199,7 +206,7 @@ final class ProfileViewModel: ObservableObject {
             let id = "\(like.site)#\(like.dramaID)"
             guard let entry = entries[id], let name = entry.name else { return nil }
             let total = entry.episodes.map(\.sort).max() ?? 0
-            finished[id] = Self.lastEpisodeFinished(entry)
+            finished[id] = Self.allEpisodesDownloaded(entry, site: like.site, dramaID: like.dramaID)
             return Item(id: id,
                         target: DramaTarget(site: like.site, dramaID: like.dramaID),
                         name: name,
@@ -215,10 +222,11 @@ final class ProfileViewModel: ObservableObject {
     /// 没下载任何集但看过结尾的情形这里判不了，如实归入「未下完」。
     /// 装配函数在 load 出 entry 的当场调用本函数，不再像旧 isFinished 那样
     /// 对每部剧单独再 load 一遍（那是滑动返回卡顿的第二大来源）。
-    private static func lastEpisodeFinished(_ entry: DramaCache.Entry) -> Bool {
-        guard let lastSort = entry.episodes.map(\.sort).max(),
-              let last = entry.episodes.first(where: { $0.sort == lastSort }) else { return false }
-        return last.downloaded
+    private static func allEpisodesDownloaded(_ entry: DramaCache.Entry, site: String, dramaID: String) -> Bool {
+        guard let name = entry.name else { return false }
+        let storage = DramaCache.storageName(for: name, target: DramaTarget(site: site, dramaID: dramaID))
+        return SDSeriesCompletion.isComplete(requiredSorts: Set(entry.episodes.map(\.sort)),
+                    advertisedTotal: entry.episodeCount, downloadedSorts: Set(SDEpisodeIndex.scan(seriesName: storage).bySort.keys))
     }
 
     // MARK: - 封面
@@ -251,7 +259,7 @@ final class ProfileViewModel: ObservableObject {
         switch category {
         case .history: return "去浏览页看几集，这里就会有记录"
         case .favorites: return "在剧集页点收藏，这里就会出现"
-        case .chasing: return "抓过详情且仍在连载的剧会出现在这里"
+        case .chasing: return "收藏仍在连载的剧，就能在这里追更"
         case .liked: return "在播放页点个赞，这里就会出现"
         }
     }
