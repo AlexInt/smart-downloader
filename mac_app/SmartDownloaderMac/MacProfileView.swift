@@ -34,18 +34,19 @@ struct MacProfileView: View {
         let progress: String
         let finished: Bool
         let canHarvestCover: Bool
+        let update: SDUpdateState?
 
         /// 后补封面时换掉 URL（列表页拿到收割结果后原地刷新，不重读库）
         func replacingCover(_ url: URL?) -> Item {
             Item(id: id, target: target, name: name, coverURL: url,
-                 progress: progress, finished: finished, canHarvestCover: canHarvestCover)
+                 progress: progress, finished: finished, canHarvestCover: canHarvestCover, update: update)
         }
     }
 
     private static func makeItem(id: String, target: SDDramaTarget, name: String,
-                                 cover: URL?, progress: String, finished: Bool, canHarvestCover: Bool = true) -> Item {
+                                 cover: URL?, progress: String, finished: Bool, canHarvestCover: Bool = true, update: SDUpdateState? = nil) -> Item {
         Item(id: id, target: target, name: name, coverURL: cover,
-             progress: progress, finished: finished, canHarvestCover: canHarvestCover)
+             progress: progress, finished: finished, canHarvestCover: canHarvestCover, update: update)
     }
 
     @State private var category: Category = .favorites
@@ -72,6 +73,9 @@ struct MacProfileView: View {
         .background(PaperColor.paper)
         .onAppear { reload() }
         .onReceive(NotificationCenter.default.publisher(for: SDDramaFavorites.didApplySync)) { _ in
+            reload()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: SDDramaUpdateChecker.didChange)) { _ in
             reload()
         }
         .onChange(of: dataRevision) { _ in
@@ -227,13 +231,26 @@ struct MacProfileView: View {
             cardBody(item)
         }
         .buttonStyle(.plain)
-        .help(item.name)
+        .help(item.update?.hasUpdate == true ? "\(item.name) · 有新集" : item.name)
+        .contextMenu {
+            if let update = item.update, update.hasUpdate, let latest = update.latestSort {
+                Button("标为已读") {
+                    SDDramaUpdate.acknowledge(site: item.target.site, dramaID: item.target.dramaID, sort: latest)
+                    NotificationCenter.default.post(name: SDDramaUpdateChecker.didChange, object: nil)
+                }
+            }
+        }
     }
 
     private func cardBody(_ item: Item) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ZStack(alignment: .topTrailing) {
                 cover(item.coverURL)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 8)
+                            .strokeBorder(item.update?.hasUpdate == true ? PaperColor.paperGold : PaperColor.paperRule,
+                                          lineWidth: item.update?.hasUpdate == true ? 1.5 : 0.5)
+                    }
                 if item.finished {
                     Text("已下完")
                         .font(PaperFont.cn(9))
@@ -380,10 +397,11 @@ struct MacProfileView: View {
         // 收藏
         let favorites = SDDramaFavorites.favorites()
         let favEntries = SDDramaCache.rows(for: favorites.map { ($0.site, $0.dramaID) })
+        let updateStates = SDDramaUpdate.states(for: favorites.map { ($0.site, $0.dramaID) })
         result[.favorites] = favorites.compactMap { fav -> Item? in
             let id = "\(fav.site)#\(fav.dramaID)"
             guard let entry = favEntries[id], let name = entry.name else { return nil }
-            let total = entry.episodes.map(\.sort).max() ?? entry.episodeCount ?? 0
+            let total = max(entry.episodes.map(\.sort).max() ?? entry.episodeCount ?? 0, updateStates[id]?.latestSort ?? 0)
             // 异端快照只存剧名和集数，等用户打开剧集页再由本端收割封面。
             let hasLocalDetails = entry.fetchedAt != nil || entry.detailFetchedAt != nil || !entry.episodes.isEmpty
             return makeItem(id: id,
@@ -391,7 +409,8 @@ struct MacProfileView: View {
                             name: name,
                             cover: coverURL(site: fav.site, dramaID: fav.dramaID, remote: entry.cover),
                             progress: total > 0 ? "\(total)集" : "",
-                            finished: lastFinished(entry, site: fav.site, dramaID: fav.dramaID), canHarvestCover: hasLocalDetails)
+                            finished: lastFinished(entry, site: fav.site, dramaID: fav.dramaID, onlineLatest: updateStates[id]?.latestSort), canHarvestCover: hasLocalDetails,
+                            update: updateStates[id])
         }
 
         // 追更：缓存里连载未完结的剧
@@ -406,8 +425,9 @@ struct MacProfileView: View {
                             target: SDDramaTarget(site: summary.site, dramaID: summary.dramaID, episodeNumber: 1),
                             name: summary.name ?? "未命名剧集",
                             cover: coverURL(site: summary.site, dramaID: summary.dramaID, remote: summary.cover),
-                            progress: status,
-                            finished: entry.map { lastFinished($0, site: summary.site, dramaID: summary.dramaID) } ?? false)
+                            progress: updateStates[id]?.hasUpdate == true ? "更新至 \(updateStates[id]?.latestSort ?? 0) 集" : status,
+                            finished: entry.map { lastFinished($0, site: summary.site, dramaID: summary.dramaID, onlineLatest: updateStates[id]?.latestSort) } ?? false,
+                            update: updateStates[id])
         }
 
         // 点赞
@@ -428,11 +448,11 @@ struct MacProfileView: View {
     }
 
     /// 「已下完」= 该剧最后一集在磁盘上已下载（与下载页同源：SDEpisodeIndex 磁盘索引）。
-    private static func lastFinished(_ entry: SDCachedDrama, site: String, dramaID: String) -> Bool {
+    private static func lastFinished(_ entry: SDCachedDrama, site: String, dramaID: String, onlineLatest: Int? = nil) -> Bool {
         guard let name = entry.name else { return false }
         let storage = SDDramaCache.storageName(for: name, site: site, dramaID: dramaID)
         return SDSeriesCompletion.isComplete(requiredSorts: Set(entry.episodes.map(\.sort)),
-                  advertisedTotal: entry.episodeCount, downloadedSorts: Set(SDEpisodeIndex.downloadedSorts(seriesName: storage)))
+                  advertisedTotal: max(entry.episodeCount ?? 0, onlineLatest ?? 0), downloadedSorts: Set(SDEpisodeIndex.downloadedSorts(seriesName: storage)))
     }
 
     /// 封面只认本地收割文件：站点图床下发的 `drama_cache.cover` 是**密文**

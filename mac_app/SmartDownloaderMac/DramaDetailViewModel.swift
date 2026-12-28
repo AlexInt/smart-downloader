@@ -17,6 +17,7 @@ final class DramaDetailViewModel: ObservableObject {
     @Published private(set) var episodeSnapshots: [Int: SDTaskSnapshot] = [:]
     /// 是否已收藏（写入 drama_favorites，与 iOS 剧集页同一张表）
     @Published private(set) var isFavorite: Bool = false
+    @Published private(set) var updateState: SDUpdateState?
     /// 封面本地文件（站点图床是密文，只有 WebView 收割能拿到；见 MacDramaCover.swift）
     @Published private(set) var coverURL: URL?
     /// 轻提示（「已复制链接」这类），1.6s 后自动消失
@@ -101,7 +102,14 @@ final class DramaDetailViewModel: ObservableObject {
     func toggleFavorite() -> Bool {
         let next = !isFavorite
         let saved = SDDramaFavorites.setFavorite(next, site: target.site, dramaID: target.dramaID)
-        if saved { isFavorite = next }
+        if saved {
+            isFavorite = next
+            if next, let latest = drama?.episodes.map(\.sort).max(), latest > 0 {
+                SDDramaUpdate.acknowledge(site: target.site, dramaID: target.dramaID, sort: latest)
+            }
+            refreshUpdateState()
+            NotificationCenter.default.post(name: SDDramaUpdateChecker.didChange, object: nil)
+        }
         print("MAC_DBG [Drama] favorite=\(next) saved=\(saved) drama=\(target.dramaID)")
         return isFavorite
     }
@@ -109,6 +117,16 @@ final class DramaDetailViewModel: ObservableObject {
     func reloadSyncedFavorite() {
         let current = SDDramaFavorites.isFavorite(site: target.site, dramaID: target.dramaID)
         if current != isFavorite { isFavorite = current }
+        refreshUpdateState()
+    }
+
+    func refreshUpdateState() {
+        updateState = SDDramaUpdate.state(site: target.site, dramaID: target.dramaID)
+    }
+
+    func hasEpisodeUpdate(_ sort: Int) -> Bool {
+        guard isFavorite, let state = updateState, let latest = state.latestSort else { return false }
+        return sort > state.baselineSort && sort <= latest
     }
 
     // MARK: - 封面

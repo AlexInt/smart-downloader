@@ -80,6 +80,9 @@ struct SmartDownloaderMacApp: App {
             // 回到前台：磁盘可能刚插上/拔掉，清掉 2 秒缓存重新探
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 favoriteSync.sync(.foreground)
+                if !ProcessInfo.processInfo.arguments.contains("-dramaPreview") {
+                    SDDramaUpdateChecker.shared.checkIfNeeded()
+                }
                 DispatchQueue.global(qos: .utility).async {
                     SDDownloadEngine.invalidateDownloadsDirCache()
                     let status = SDDownloadEngine.downloadsDirStatus()
@@ -102,6 +105,9 @@ struct SmartDownloaderMacApp: App {
                 // 存量下载目录补封面：已下过视频、文件夹里还没有 cover.jpg 的补上
                 MacDownloadCovers.backfillMissingCovers()
                 favoriteSync.sync(.launch)
+                if !ProcessInfo.processInfo.arguments.contains("-dramaPreview") {
+                    SDDramaUpdateChecker.shared.checkIfNeeded()
+                }
                 DownloadPreferences.cleanOnLaunch()
                 MacAppearanceStore().apply()   // init 里 NSApp 可能还没建好，首帧再兜一次
                 applyDebugLaunchArguments()

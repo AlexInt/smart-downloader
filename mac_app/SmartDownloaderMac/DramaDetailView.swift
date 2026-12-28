@@ -88,6 +88,9 @@ struct DramaDetailView: View {
             } message: { episode in
                 Text("会同时删除本集已下载到本地的文件，删除后需要重新下载。")
             }
+            .onReceive(NotificationCenter.default.publisher(for: SDDramaUpdateChecker.didChange)) { _ in
+                viewModel.refreshUpdateState()
+            }
             .onReceive(NotificationCenter.default.publisher(for: SDDramaFavorites.didApplySync)) { _ in
                 viewModel.reloadSyncedFavorite()
             }
@@ -571,13 +574,13 @@ struct DramaDetailView: View {
                 .frame(height: 62)
 
                 // 接口标记的新集角标（左上角，iOS 是金底圆点「新」）
-                if episode.isNew {
+                if viewModel.hasEpisodeUpdate(episode.sort) || (!viewModel.isFavorite && episode.isNew) {
                     Text("新")
                         .font(.system(size: 8, weight: .bold))
                         .foregroundStyle(.white)
                         .padding(.horizontal, 4)
                         .padding(.vertical, 1)
-                        .background(RoundedRectangle(cornerRadius: 3).fill(DramaDark.accent))
+                        .background(RoundedRectangle(cornerRadius: 3).fill(PaperColor.paperGold))
                         .padding(.leading, 5)
                         .padding(.top, 4)
                         .frame(maxWidth: .infinity, alignment: .leading)
