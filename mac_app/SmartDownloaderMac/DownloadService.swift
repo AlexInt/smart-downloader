@@ -110,7 +110,8 @@ final class DownloadService: ObservableObject {
     @discardableResult
     func startEpisode(url: String, title: String, seriesName: String, episodeSort: Int,
                       site: String, dramaID: String, episodeID: Int) -> Bool {
-        let task = SDDownloadTask(url: url, title: title, seriesName: seriesName, episodeSort: episodeSort)
+        let storage = SDDramaCache.storageName(for: seriesName, site: site, dramaID: dramaID)
+        let task = SDDownloadTask(url: url, title: title, seriesName: storage, episodeSort: episodeSort)
         let episode = EpisodeTask(site: site, dramaID: dramaID, episodeID: episodeID, sort: episodeSort, title: title)
         return register(task, episode: episode) != nil
     }

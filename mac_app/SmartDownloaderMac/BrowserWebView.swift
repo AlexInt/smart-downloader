@@ -238,18 +238,33 @@ struct BrowserWebView: NSViewRepresentable {
         /// 旧布局迁移后 folder 指向已删目录——实测 drama 3935 sort=9 downloaded=0
         /// 但 ep09.mp4 好好躺在盘上）。改为：缓存拿剧名 → 剥季尾巴 → 扫
         /// tx/<剧名>/S*/ 下真实存在的 epNN.mp4 集号。
+        private let diskQueue = DispatchQueue(label: "mac.browser.downloaded-index", qos: .utility)
+        private var diskScan: DispatchWorkItem?
+        private var diskGeneration = 0
+        private var lastDiskURL: String?
+
         func injectDownloadedSorts(_ webView: WKWebView) {
-            var downloadedSorts: [Int] = []
-            if let target = SDDramaTarget.parse(webView.url?.absoluteString ?? "") {
-                let name = SDDramaCache.load(site: target.site, dramaID: target.dramaID)?.name
-                downloadedSorts = name.map { SDEpisodeIndex.downloadedSorts(seriesName: $0) } ?? []
-                print("MAC_DBG [Sniffer] 已下载集注入 sorts=\(downloadedSorts) drama=\(target.dramaID) name=\(name ?? "-")")
+            let raw = webView.url?.absoluteString ?? ""
+            // 页面变化先清旧标记，不等待慢盘；同页更新则保留已有显示。
+            if lastDiskURL != raw {
+                lastDiskURL = raw
+                webView.evaluateJavaScript("window.__sdDownloadedSorts = []; document.dispatchEvent(new Event('sd-downloaded-sorts'));")
             }
-            // 注入 + 派发事件：sniffer.js 监听后立刻重算按钮态（否则软导航后
-            // 变量更新了但没人重调 updateButton，「已下载✓」不刷新）
-            webView.evaluateJavaScript(
-                "window.__sdDownloadedSorts = \(downloadedSorts);"
-                + "document.dispatchEvent(new Event('sd-downloaded-sorts'));")
+            diskGeneration &+= 1
+            let generation = diskGeneration
+            diskScan?.cancel()
+            guard let target = SDDramaTarget.parse(raw) else { return }
+            let work = DispatchWorkItem { [weak self, weak webView] in
+                let name = SDDramaCache.load(site: target.site, dramaID: target.dramaID)?.name
+                let sorts = name.map { SDEpisodeIndex.downloadedSorts(seriesName: SDDramaCache.storageName(for: $0, site: target.site, dramaID: target.dramaID)) } ?? []
+                DispatchQueue.main.async {
+                    guard let self, let webView, self.diskGeneration == generation,
+                          webView.url?.absoluteString == raw else { return }
+                    webView.evaluateJavaScript("window.__sdDownloadedSorts = \(sorts); document.dispatchEvent(new Event('sd-downloaded-sorts'));")
+                }
+            }
+            diskScan = work
+            diskQueue.asyncAfter(deadline: .now() + 0.05, execute: work)
         }
 
         /// 路由去重：同一部剧只推一次原生页（iOS 同口径 lastAutoDramaKey）
@@ -257,15 +272,24 @@ struct BrowserWebView: NSViewRepresentable {
 
         /// 剧集链接 → 推原生剧集页（架构评审 ④）。
         /// 两条入口共用：① decidePolicy（整页导航）② browserURL 上报（SPA pushState）。
-        func routeToDrama(_ target: SDDramaTarget) {
+        func routeToDrama(_ target: SDDramaTarget, explicit: Bool = false) {
             let key = "\(target.site)#\(target.dramaID)"
-            guard lastRoutedDramaKey != key else {
+            guard explicit || lastRoutedDramaKey != key else {
                 print("MAC_DBG [Route] 剧集 \(key) 已推过，跳过（去重）")
                 return
             }
             lastRoutedDramaKey = key
             print("MAC_DBG [Route] 推原生剧集页 \(key)")
             parent?.onRouteDrama(target)
+        }
+
+        private func routeCommittedURL(_ webView: WKWebView) {
+            guard !MacDramaRoutePreferences.useWebDramaPage,
+                  let target = SDDramaTarget.parse(webView.url?.absoluteString ?? "") else {
+                lastRoutedDramaKey = ""
+                return
+            }
+            routeToDrama(target)
         }
 
         /// 磁盘扫描逻辑已下沉 SwiftDownloadCore（SDEpisodeIndex.downloadedSorts）——
@@ -276,6 +300,7 @@ struct BrowserWebView: NSViewRepresentable {
             parent?.canGoForward = webView.canGoForward
             syncAddress(webView.url?.absoluteString, source: "didFinish")
             guard webView.url?.scheme != "file" else { return }
+            routeCommittedURL(webView)
             injectDownloadedSorts(webView)
             if let js = Bundle.main.url(forResource: "sniffer", withExtension: "js"),
                let source = try? String(contentsOf: js, encoding: .utf8) {
@@ -291,6 +316,7 @@ struct BrowserWebView: NSViewRepresentable {
 
         func webView(_ webView: WKWebView, didSameDocumentNavigation navigation: WKNavigation!) {
             syncAddress(webView.url?.absoluteString, source: "sameDocument")
+            routeCommittedURL(webView)
             // SPA 软导航进剧集播放页：重注入已下载集号表（didFinish 只在主文档加载跑一次，
             // 站点是 Vue SPA，首页注入时 sorts=[]，进 ep-N 页不重注入就是「已下载✓」失效的根因）
             injectDownloadedSorts(webView)
@@ -319,7 +345,7 @@ struct BrowserWebView: NSViewRepresentable {
                 print("MAC_DBG [Route] 拦截剧集链接 \(target.dramaID) → 推原生剧集页")
                 decisionHandler(.cancel)
                 DispatchQueue.main.async { [weak self] in
-                    self?.parent?.onRouteDrama(target)
+                    self?.routeToDrama(target, explicit: navigationAction.navigationType == .linkActivated)
                 }
                 return
             }
@@ -329,6 +355,7 @@ struct BrowserWebView: NSViewRepresentable {
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
             if message.name == "browserURL" {
+                guard message.frameInfo.isMainFrame else { return }
                 syncAddress(message.body as? String, source: "js")
                 // 剧集链接路由（架构评审 ④）：站点是 Vue SPA，点进剧集页走
                 // history.pushState，没有 decidePolicy 回调——URL 上报通道才是
@@ -337,7 +364,7 @@ struct BrowserWebView: NSViewRepresentable {
                    let target = SDDramaTarget.parse(raw),
                    !MacDramaRoutePreferences.useWebDramaPage {
                     routeToDrama(target)
-                }
+                } else { lastRoutedDramaKey = "" }
                 // URL 驱动的已下载判定（2026-12-11 用户拍板「你不能检测 url 吗」）：
                 // page 脚本每次 URL 变化都走这条通道（pushState/replaceState/hash
                 // 全覆盖，比 WKNavigation 回调可靠），原生收到即推最新已下载集号表。
@@ -392,18 +419,22 @@ struct BrowserWebView: NSViewRepresentable {
                 // 剧名从网页标题剥掉「第N集…」尾巴，集号从 URL ep-N —— 走剧集布局
                 // （剧名/S02/剧名_s02epN.mp4），不再是 tx/<网页标题>/ 散装目录。
                 // （2026-12-11 用户实报「我下载的是 s02 的剧集呀」——浮层下载落散装目录）
-                var task = SDDownloadTask(url: url, title: title)
-                if let target = SDDramaTarget.parse(parent?.address ?? ""),
-                   target.episodeNumber > 1 || url.contains("/drama/video/") {
-                    let seriesName = Self.seriesName(fromPageTitle: title)
-                    if !seriesName.isEmpty {
-                        task = SDDownloadTask(url: url, title: title, seriesName: seriesName,
+                let target = SDDramaTarget.parse(web?.url?.absoluteString ?? parent?.address ?? "")
+                let pageName = Self.seriesName(fromPageTitle: title)
+                diskQueue.async { [weak self] in
+                    guard let self else { return }
+                    var task = SDDownloadTask(url: url, title: title)
+                    if let target, !pageName.isEmpty {
+                        let name = SDDramaCache.load(site: target.site, dramaID: target.dramaID)?.name ?? pageName
+                        let storage = SDDramaCache.storageName(for: name, site: target.site, dramaID: target.dramaID)
+                        task = SDDownloadTask(url: url, title: title, seriesName: storage,
                                               episodeSort: target.episodeNumber)
-                        print("MAC_DBG [Download] 浮层下载带剧集上下文 series=\(seriesName) ep=\(target.episodeNumber)")
+                    }
+                    let taskID = self.downloads.startTaskID(task) ?? self.downloads.taskID(forURL: url)
+                    DispatchQueue.main.async { [weak self] in
+                        self?.resolve(id, value: ["ok": taskID != nil, "taskID": taskID ?? ""])
                     }
                 }
-                let taskID = downloads.startTaskID(task) ?? downloads.taskID(forURL: url)
-                resolve(id, value: ["ok": taskID != nil, "taskID": taskID ?? ""])
             case "get_status":
                 let taskID = args.first as? String ?? ""
                 let url = args.dropFirst().first as? String ?? ""

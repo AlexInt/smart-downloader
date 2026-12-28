@@ -17,22 +17,22 @@ final class DownloadTask: ObservableObject, Identifiable {
     /// 集号：剧集任务在**出生点**钉住（选集下载时调用方本来就知道），不再靠标题字符串反推。
     /// 散装条目 / 历史库条目为 nil —— 它们的集号只能从磁盘目录名解析。
     var sort: Int?
+    fileprivate var coreEngine: SDDownloadEngine?
     /// 用户删除进行中任务时置位，引擎在切片间隙/保存前检查，避免删了还继续落盘产生幽灵文件。
     /// 主线程（删除路径）写、后台下载管线读，必须同步：此前是裸 Bool，属于跨线程数据竞争，
     /// 可能读到旧值导致删除后仍落盘。用锁包住读写（不挂 @Published：UI 不绑定这个标志）。
-    private let cancelLock = NSLock()
-    private var cancelledFlag = false
+    fileprivate final class Cancellation: @unchecked Sendable {
+        private let lock = NSLock()
+        private var flag = false
+        var value: Bool {
+            get { lock.lock(); defer { lock.unlock() }; return flag }
+            set { lock.lock(); flag = newValue; lock.unlock() }
+        }
+    }
+    fileprivate let cancellation = Cancellation()
     var isCancelled: Bool {
-        get {
-            cancelLock.lock()
-            defer { cancelLock.unlock() }
-            return cancelledFlag
-        }
-        set {
-            cancelLock.lock()
-            cancelledFlag = newValue
-            cancelLock.unlock()
-        }
+        get { cancellation.value }
+        set { cancellation.value = newValue }
     }
     @Published var state: TaskState = .waiting
     @Published var current = 0
@@ -82,7 +82,13 @@ final class DownloadManager: ObservableObject {
     private var pendingPrunes: [(series: String, sort: Int, keeper: DownloadTask)] = []
     private var pruneDraining = false
 
-    init() { loadLibrary() }
+    private let libraryScanQueue = DispatchQueue(label: "ios.download-library", qos: .utility)
+    private var libraryScanRunning = false
+    private var libraryScanPending = false
+    private var pendingStaleCandidates: [StaleDownloadService.Candidate] = []
+    @Published private(set) var libraryLoaded = false
+
+    init() { refreshLibrary() }
 
     /// 嗅探脚本回传的 m3u8 地址（去重、限量）
     func recordFound(urlString: String) {
@@ -302,7 +308,7 @@ final class DownloadManager: ObservableObject {
         var failures: [String] = []
         for task in targets {
             // 若核心刚完成而 UI 尚未收到终态，取消下载不应误删刚完成的成品。
-            if task.state != .done, let result = DownloadEngine.finishedSnapshot(for: task.id),
+            if task.state != .done, let result = DownloadEngine.finishedSnapshot(for: task),
                result.outputURL != nil {
                 DownloadEngine.apply(result, to: task)
                 continue
@@ -435,12 +441,18 @@ final class DownloadManager: ObservableObject {
     /// 只删 .done 且有对应任务的集；没有任务在册的残留目录不碰，避免误删用户的散装文件。
     func removeStaleDownloads(_ candidates: [StaleDownloadService.Candidate]) {
         guard !candidates.isEmpty else { return }
+        // 启动清理等待首次磁盘快照，不能因异步扫描尚未结束就漏掉候选。
+        if !libraryLoaded || libraryScanRunning {
+            pendingStaleCandidates.append(contentsOf: candidates)
+            return
+        }
         var ids = Set<UUID>()
         var freed: Int64 = 0
         for candidate in candidates {
-            let path = candidate.folderURL.standardizedFileURL.path
+            guard candidate.stillMatchesFile() else { continue }
+            let path = candidate.folderURL.resolvingSymlinksInPath().standardizedFileURL.path
             guard let task = tasks.first(where: {
-                $0.outputURL?.deletingLastPathComponent().standardizedFileURL.path == path
+                $0.outputURL?.deletingLastPathComponent().resolvingSymlinksInPath().standardizedFileURL.path == path
             }), task.state == .done else {
                 print("LIBRARY: 启动清理 SKIP reason=noDoneTask \(candidate.seriesName)/第\(candidate.sort)集")
                 continue
@@ -489,7 +501,7 @@ final class DownloadManager: ObservableObject {
     /// 旧版散装下载收编：把顶层「标题含剧名+第N集」的旧文件夹搬进 Downloads/<剧名>/第NN集/。
     /// 只搬不删（move/rename，数据不丢）；搬完后正常两级扫描即可识别为已下载集。
     /// 在选集面板拿到剧名后调用，幂等：搬过一次后不再有匹配项。
-    func collectLegacyEpisodes(forSeries rawSeriesName: String) {
+    private static func collectLegacyEpisodes(forSeries rawSeriesName: String) {
         let fm = FileManager.default
         let seriesDir = DownloadEngine.seriesDirectory(for: rawSeriesName)
         guard let normalized = DownloadEngine.sanitizeTitle(rawSeriesName),
@@ -514,12 +526,74 @@ final class DownloadManager: ObservableObject {
         }
     }
 
+    func scanEpisodeFolders(forSeries name: String, collectLegacy: Bool = false,
+                            completion: @escaping ([Int: String]) -> Void) {
+        let revision = libraryRevision
+        libraryScanQueue.async { [weak self] in
+            if collectLegacy { Self.collectLegacyEpisodes(forSeries: name) }
+            let folders = SDEpisodeIndex.scan(seriesName: name).folderNamesBySort
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if self.libraryRevision != revision {
+                    self.scanEpisodeFolders(forSeries: name, completion: completion)
+                    if collectLegacy { self.refreshLibrary() }
+                    return
+                }
+                completion(folders)
+                if collectLegacy { self.refreshLibrary() }
+            }
+        }
+    }
+
+    private static func libraryPath(_ url: URL) -> String {
+        let path = url.standardizedFileURL.path
+        // Darwin's /var is /private/var; compare the two spellings without a filesystem call on main.
+        return path.hasPrefix("/private/var/") ? String(path.dropFirst("/private".count)) : path
+    }
+
     /// 重扫沙盒库（收编后调用，让下载页的剧集/散装分组立即反映磁盘现状）
     func refreshLibrary() {
-        forgetSubscriptions(Set(tasks.filter { $0.isFromLibrary }.map(\.id)))
-        tasks.removeAll { $0.isFromLibrary }
-        loadLibrary()
-        libraryRevision += 1
+        if libraryScanRunning { libraryScanPending = true; return }
+        libraryScanRunning = true
+        let revision = libraryRevision
+        libraryScanQueue.async { [weak self] in
+            let entries = Self.scanLibrary()
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.libraryScanRunning = false
+                // 扫描期间有下载完成或删除，旧快照不得复活已删除文件。
+                if self.libraryScanPending || self.libraryRevision != revision {
+                    self.libraryScanPending = false
+                    self.refreshLibrary()
+                    return
+                }
+                let live = self.tasks.filter { !$0.isFromLibrary }
+                let livePaths = Set(live.compactMap {  $0.outputURL.map(Self.libraryPath) })
+                let old = Dictionary(self.tasks.filter { $0.isFromLibrary }.compactMap { task in
+                    task.outputURL.map { (Self.libraryPath($0), task) }
+                }, uniquingKeysWith: { first, _ in first })
+                let restored = entries.compactMap { entry -> DownloadTask? in
+                    let path = Self.libraryPath(entry.url)
+                    guard !livePaths.contains(path) else { return nil }
+                    if let existing = old[path] { return existing }
+                    let task = DownloadTask(url: "", title: entry.title, seriesName: entry.series,
+                                            sort: entry.series == nil ? nil : Self.episodeSort(fromFolderName: entry.title))
+                    task.state = .done
+                    task.outputURL = entry.url
+                    task.isHLSFolder = entry.isHLS
+                    task.isFromLibrary = true
+                    task.createdAt = entry.date ?? Date()
+                    return task
+                }
+                self.forgetSubscriptions(Set(self.tasks.filter { $0.isFromLibrary }.map(\.id)))
+                self.tasks = live + restored
+                self.libraryLoaded = true
+                self.libraryRevision += 1
+                let stale = self.pendingStaleCandidates
+                self.pendingStaleCandidates.removeAll()
+                self.removeStaleDownloads(stale)
+            }
+        }
     }
 
     /// 目录名 -> 集号：第01集 / 第01集(1)（重下防覆盖后缀）；不匹配返回 nil
@@ -549,69 +623,52 @@ final class DownloadManager: ObservableObject {
     ///   Downloads/<标题>/playlist.m3u8      -> 散装条目
     ///   Downloads/<剧名>/<集>/playlist.m3u8 -> 剧目条目（seriesName = 剧目录名）
     ///   Downloads/*.mp4 等单文件            -> 散装条目
-    private func loadLibrary() {
+    private struct LibraryEntry: Sendable {
+        let title: String
+        let url: URL
+        let series: String?
+        let isHLS: Bool
+        let date: Date?
+    }
+
+    // 文件系统扫描与排序全在后台，只将轻量快照交回主线程。
+    private static func scanLibrary() -> [LibraryEntry] {
         let fm = FileManager.default
         let dir = DownloadEngine.downloadsDir
+        var result: [LibraryEntry] = []
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        guard let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey]) else { return }
-        /// 历史条目没有元数据，用文件/目录的创建时间还原排序依据（缺失则退回修改时间）
-        func fileCreatedAt(_ url: URL) -> Date? {
+        guard let entries = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey], options: [.skipsHiddenFiles]) else { return [] }
+        func created(_ url: URL) -> Date? {
             let values = try? url.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
             return values?.creationDate ?? values?.contentModificationDate
         }
-        func makeHLSTask(title: String, playlist: URL, series: String?) -> DownloadTask {
-            let task = DownloadTask(url: "", title: title, seriesName: series,
-                                    sort: series == nil ? nil : Self.episodeSort(fromFolderName: title))
-            task.state = .done
-            task.outputURL = playlist
-            task.isHLSFolder = true
-            task.isFromLibrary = true
-            // 目录的创建时间比 playlist.m3u8（下载结束才写）更接近任务创建时刻
-            if let date = fileCreatedAt(playlist.deletingLastPathComponent()) { task.createdAt = date }
-            return task
-        }
-        /// 同一份 playlist 可能已经由本次会话的任务占位（刚下完 / 正在下）：
-        /// `refreshLibrary` 只清 `isFromLibrary`，会话任务还在，再扫一遍就会补一条同名记录
-        let livePaths = Set(tasks.map { $0.outputURL?.standardizedFileURL.path }.compactMap { $0 })
-        func alreadyRegistered(_ playlist: URL) -> Bool {
-            livePaths.contains(playlist.standardizedFileURL.path)
+        func appendHLS(_ folder: URL, series: String?) {
+            let playlist = folder.appendingPathComponent("playlist.m3u8")
+            guard fm.fileExists(atPath: playlist.path) else { return }
+            result.append(LibraryEntry(title: folder.lastPathComponent, url: playlist, series: series,
+                                       isHLS: true, date: created(folder)))
         }
         for entry in entries.sorted(by: { $0.lastPathComponent > $1.lastPathComponent }) {
-            let isDirectory = (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory ?? false
-            if isDirectory {
-                let playlist = entry.appendingPathComponent("playlist.m3u8")
-                if fm.fileExists(atPath: playlist.path) {
-                    // 散装 HLS 条目
-                    guard !alreadyRegistered(playlist) else { continue }
-                    tasks.append(makeHLSTask(title: entry.lastPathComponent, playlist: playlist, series: nil))
-                    continue
-                }
-                // 剧目录：索引给出「每个集号一份」（规则只在核心 SDEpisodeIndex）
-                let index = SDEpisodeIndex.scan(seriesDirectory: entry)
-                for dup in index.duplicates {
-                    print("LIBRARY: 同集目录去重 series=\(entry.lastPathComponent) sort=\(dup.sort) "
-                          + "keep=\(dup.kept) drop=\(dup.dropped)")
-                }
-                let kept = index.bySort.values.map(\.folderURL)
-                    .sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) + index.unparsed
-                for ep in kept {
-                    let epPlaylist = ep.appendingPathComponent("playlist.m3u8")
-                    guard !alreadyRegistered(epPlaylist) else { continue }
-                    tasks.append(makeHLSTask(title: ep.lastPathComponent,
-                                             playlist: epPlaylist,
-                                             series: entry.lastPathComponent))
+            guard SDDownloadEngine.isInside(entry, root: dir) else { continue }
+            if (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
+                if fm.fileExists(atPath: entry.appendingPathComponent("playlist.m3u8").path) {
+                    appendHLS(entry, series: nil)
+                } else {
+                    let index = SDEpisodeIndex.scan(seriesDirectory: entry)
+                    let kept = index.bySort.values.map(\.folderURL)
+                        .sorted { $0.lastPathComponent < $1.lastPathComponent } + index.unparsed
+                    for folder in kept where SDDownloadEngine.isInside(folder, root: dir) {
+                        appendHLS(folder, series: entry.lastPathComponent)
+                    }
                 }
             } else if ["mp4", "m4v", "mov"].contains(entry.pathExtension.lowercased()) {
-                guard !alreadyRegistered(entry) else { continue }
-                let task = DownloadTask(url: "", title: entry.deletingPathExtension().lastPathComponent)
-                task.state = .done
-                task.outputURL = entry
-                task.isFromLibrary = true
-                if let date = fileCreatedAt(entry) { task.createdAt = date }
-                tasks.append(task)
+                result.append(LibraryEntry(title: entry.deletingPathExtension().lastPathComponent, url: entry,
+                                           series: nil, isHLS: false, date: created(entry)))
             }
         }
+        return result
     }
+
 }
 
 // MARK: - 下载核心（Swift 版 M3U8Downloader）
@@ -623,9 +680,11 @@ final class DownloadManager: ObservableObject {
 /// 把 iOS 的 WebKit 兜底通道接成核心取数接口（核心只认同步 `fetchData`）。
 /// 只在 URLSession 连接层失败时被核心调用（见 `SDURLSessionFetcher.fallback`）。
 final class WebKitFetchAdapter: SDFetching {
+    private let cancelled: @Sendable () -> Bool
+    init(cancelled: @escaping @Sendable () -> Bool = { false }) { self.cancelled = cancelled }
     func fetchData(_ url: URL, byteRange: SDByteRange?, retries: Int) throws -> Data {
         let range = byteRange.map { DownloadEngine.ByteRange(length: $0.length, offset: $0.offset) }
-        return try WebKitFetcher.shared.fetch(url: url, byteRange: range)
+        return try WebKitFetcher.shared.fetch(url: url, byteRange: range, isCancelled: cancelled)
     }
 }
 
@@ -660,17 +719,23 @@ final class DownloadEngine {
         let input = SDDownloadTask(url: task.url, title: task.title,
                                    seriesName: task.seriesName,
                                    episodeSort: task.episodeSort)
-        Self.coreEngine.run(
+        let fetcher = SDURLSessionFetcher()
+        let cancellation = task.cancellation
+        fetcher.fallback = WebKitFetchAdapter(cancelled: { cancellation.value })
+        fetcher.isCancelled = { cancellation.value }
+        let engine = SDDownloadEngine(fetcher: fetcher, layout: Self.iosLayout)
+        task.coreEngine = engine
+        engine.run(
             task: input,
             taskID: task.id.uuidString,
-            isCancelled: { task.isCancelled },
+            isCancelled: { cancellation.value },
             onStatus: { snapshot in
                 Self.progressRelay.submit(snapshot, key: task.id, progress: snapshot.state == .downloading && snapshot.current > 0) {
                     Self.apply($0, to: task)
                 }
             },
             completion: {
-                DispatchQueue.main.async { completion() }
+                DispatchQueue.main.async { task.coreEngine = nil; completion() }
             })
     }
 
@@ -686,18 +751,13 @@ final class DownloadEngine {
         },
         folderBase: { task in SDDownloadEngine.sanitizeTitle(task.title) ?? "download" })
 
-    /// 共享核心引擎：URLSession 取数 + WebKit 兜底（真机蜂窝网络下 WAF 按 TLS 指纹掐连接）。
+    /// 共享全局切片预算；每任务独立 fetcher 和引擎以传递取消信号。
     private static let progressRelay = SDProgressRelay<UUID, SDTaskSnapshot>()
-    static func finishedSnapshot(for id: UUID) -> SDTaskSnapshot? {
-        guard let snapshot = coreEngine.downloadStatus(taskID: id.uuidString), snapshot.state.isFinished else { return nil }
+    static func finishedSnapshot(for task: DownloadTask) -> SDTaskSnapshot? {
+        guard let snapshot = task.coreEngine?.downloadStatus(taskID: task.id.uuidString),
+              snapshot.state.isFinished else { return nil }
         return snapshot
     }
-
-    private static let coreEngine: SDDownloadEngine = {
-        let fetcher = SDURLSessionFetcher()
-        fetcher.fallback = WebKitFetchAdapter()
-        return SDDownloadEngine(fetcher: fetcher, layout: iosLayout)
-    }()
 
     /// 核心状态快照 → iOS 任务状态（回主线程后调用）
     static func apply(_ snapshot: SDTaskSnapshot, to task: DownloadTask) {

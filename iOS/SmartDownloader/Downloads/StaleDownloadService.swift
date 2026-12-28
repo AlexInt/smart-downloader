@@ -24,6 +24,12 @@ enum StaleDownloadService {
         let sort: Int
         let ageDays: Int
         let bytes: Int64
+        let inode: UInt64
+        let modification: Date?
+        func stillMatchesFile() -> Bool {
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: folderURL.path) else { return false }
+            return (attrs[.systemFileNumber] as? NSNumber)?.uint64Value == inode && (attrs[.modificationDate] as? Date) == modification
+        }
     }
 
     /// 扫描超过 olderThanDays 天、且从未有过任何观看/互动行为的已下载集
@@ -54,7 +60,9 @@ enum StaleDownloadService {
                 // 创建时间比 playlist.m3u8 更接近「下载完成时刻」（下载完成才写 playlist），
                 // 与 loadLibrary 的历史条目排序同一口径
                 let values = try? folder.resourceValues(forKeys: [.creationDateKey, .contentModificationDateKey])
-                guard let downloadedAt = values?.creationDate ?? values?.contentModificationDate,
+                guard let attrs = try? fm.attributesOfItem(atPath: folder.path),
+                      let inode = (attrs[.systemFileNumber] as? NSNumber)?.uint64Value,
+                      let downloadedAt = values?.creationDate ?? values?.contentModificationDate,
                       downloadedAt < cutoff else { continue }
 
                 let playlist = folder.appendingPathComponent("playlist.m3u8")
@@ -68,7 +76,8 @@ enum StaleDownloadService {
                                         seriesName: seriesURL.lastPathComponent,
                                         sort: sort,
                                         ageDays: Int(now.timeIntervalSince(downloadedAt) / (24 * 3600)),
-                                        bytes: DiskUsageService.directorySize(folder)))
+                                        bytes: DiskUsageService.directorySize(folder),
+                                        inode: inode, modification: attrs[.modificationDate] as? Date))
             }
         }
         print("CACHE OK[cleanup] candidates=\(result.count) olderThan=\(olderThanDays)d")

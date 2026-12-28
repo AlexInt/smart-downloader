@@ -238,7 +238,7 @@ final class DramaPageViewModel: ObservableObject {
                                 (9, "站点返回 403（签名过期）")] {
             let task = DownloadTask(url: "https://preview.local/\(sort).m3u8",
                                     title: String(format: "第%02d集", sort),
-                                    seriesName: info.name,
+                                    seriesName: storageName(info.name),
                                     sort: sort)
             task.state = .failed(message)
             manager.register(task)
@@ -282,7 +282,7 @@ final class DramaPageViewModel: ObservableObject {
     /// 用计算属性跟随状态变化，不另存状态，避免与队列状态不同步。
     var queuedSorts: Set<Int> {
         guard let info else { return [] }
-        return manager.queuedEpisodeSorts(forSeries: info.name)
+        return manager.queuedEpisodeSorts(forSeries: storageName(info.name))
     }
 
     /// 单集下载阶段：磁盘是「已完成」的账本，进行中状态取自 DownloadTask 的
@@ -295,7 +295,7 @@ final class DramaPageViewModel: ObservableObject {
             return EpisodePhaseResolver.phase(available: downloadedSorts.contains(sort), taskState: nil)
         }
         let task = manager.tasks.first {
-            $0.seriesName == info.name && $0.episodeSort == sort
+            $0.seriesName == storageName(info.name) && $0.episodeSort == sort
         }
         return EpisodePhaseResolver.phase(available: downloadedSorts.contains(sort),
                                           taskState: task?.state,
@@ -373,7 +373,7 @@ final class DramaPageViewModel: ObservableObject {
         let validSorts = Set(info.episodes.map(\.sort))
         var seen = Set<Int>()
         var result: [(sort: Int, message: String)] = []
-        for task in manager.tasks where task.seriesName == info.name {
+        for task in manager.tasks where task.seriesName == storageName(info.name) {
             guard case .failed(let message) = task.state,
                   let sort = task.episodeSort,
                   validSorts.contains(sort),
@@ -529,7 +529,7 @@ final class DramaPageViewModel: ObservableObject {
     private func task(for sort: Int) -> DownloadTask? {
         guard let info else { return nil }
         return manager.tasks.first {
-            $0.seriesName == info.name && $0.episodeSort == sort
+            $0.seriesName == storageName(info.name) && $0.episodeSort == sort
         }
     }
 
@@ -713,7 +713,7 @@ final class DramaPageViewModel: ObservableObject {
             showToast("已入队 \(chosen.count) 集，\(requested - chosen.count) 集跳过（未开放或已在队列）")
         }
         print("PLAYER_DBG [Entry] enqueue count=\(chosen.count) requested=\(requested)")
-        SeriesDownloadCoordinator.start(target: target, seriesName: info.name,
+        SeriesDownloadCoordinator.start(target: target, seriesName: storageName(info.name),
                                         episodes: chosen, manager: manager, session: session)
         return chosen.count
     }
@@ -807,7 +807,7 @@ final class DramaPageViewModel: ObservableObject {
     func cancelDownloads(sorts: Set<Int>) {
         guard !sorts.isEmpty, let info else { return }
         let tasks = manager.tasks.filter {
-            $0.seriesName == info.name
+            $0.seriesName == storageName(info.name)
                 && !$0.state.isFinished
                 && ($0.episodeSort.map(sorts.contains) ?? false)
         }
@@ -830,7 +830,7 @@ final class DramaPageViewModel: ObservableObject {
     /// VM 只负责刷新磁盘账本与提示。任务不在册的历史目录由 Manager 兜底删除。
     func deleteDownloaded(sorts: Set<Int>) {
         guard !sorts.isEmpty, let info else { return }
-        let deletedCount = manager.deleteDownloadedEpisodes(seriesName: info.name, sorts: sorts)
+        let deletedCount = manager.deleteDownloadedEpisodes(seriesName: storageName(info.name), sorts: sorts)
         guard deletedCount > 0 else {
             showToast("没有找到可删除的下载记录")
             return
@@ -998,14 +998,22 @@ final class DramaPageViewModel: ObservableObject {
 
     /// 任一任务状态变化时重算已下载集；新落盘的集给一条完成 toast（下载提示）。
     /// 只做内存比对，不每 tick 写库。
+    private var seriesScanGeneration = 0
+    private var applyingLibraryState = false
     func refreshDownloadedSorts() {
-        guard let info else { return }
-        let fresh = Set(manager.downloadedEpisodeFolders(forSeries: info.name).keys)
-        let newlyDone = fresh.subtracting(downloadedSorts)
-        downloadedSorts = fresh
-        if initialLibraryApplied, let sort = newlyDone.min() {
-            // 不加触觉：下载完成可能成批到达且用户不在看（用户拍板 2026-11-13 去除）
-            showToast("第 \(sort) 集下载完成")
+        guard !applyingLibraryState, let info else { return }
+        let name = storageName(info.name)
+        seriesScanGeneration &+= 1
+        let generation = seriesScanGeneration
+        manager.scanEpisodeFolders(forSeries: name) { [weak self] folders in
+            guard let self, self.seriesScanGeneration == generation,
+                  self.info.map({ self.storageName($0.name) }) == name else { return }
+            let fresh = Set(folders.keys)
+            let newlyDone = fresh.subtracting(self.downloadedSorts)
+            self.downloadedSorts = fresh
+            if self.initialLibraryApplied, let sort = newlyDone.min() {
+                self.showToast("第 \(sort) 集下载完成")
+            }
         }
     }
 
@@ -1102,15 +1110,26 @@ final class DramaPageViewModel: ObservableObject {
         return text.count > 28 ? String(text.prefix(28)) + "…" : text
     }
 
+    private var resolvedStorageName: String?
+    private func storageName(_ displayName: String) -> String {
+        resolvedStorageName ?? displayName
+    }
+
     private func applyLibraryState(for info: DramaInfo) {
-        // 先收编旧版散装下载（只搬不删），再算已下载集（磁盘为账本），并对账写回缓存
-        manager.collectLegacyEpisodes(forSeries: info.name)
-        manager.refreshLibrary()
-        let folders = manager.downloadedEpisodeFolders(forSeries: info.name)
-        downloadedSorts = Set(folders.keys)
-        DramaCache.reconcileDownloaded(site: target.site, dramaID: target.dramaID, folders: folders)
-        ensureSelection(for: info)
-        initialLibraryApplied = true
+        let name = DramaCache.storageName(for: info.name, target: target)
+        resolvedStorageName = name
+        applyingLibraryState = true
+        seriesScanGeneration &+= 1
+        let generation = seriesScanGeneration
+        manager.scanEpisodeFolders(forSeries: name, collectLegacy: true) { [weak self] folders in
+            guard let self, self.seriesScanGeneration == generation,
+                  self.resolvedStorageName == name else { return }
+            self.applyingLibraryState = false
+            self.downloadedSorts = Set(folders.keys)
+            self.ensureSelection(for: info)
+            self.initialLibraryApplied = true
+            DramaCache.reconcileDownloaded(site: self.target.site, dramaID: self.target.dramaID, folders: folders)
+        }
     }
 
     /// 详情页默认选中集：优先第一个已下载（可直接播），否则第一集。刷新换集后若旧选中集
@@ -1203,7 +1222,7 @@ final class DramaPageViewModel: ObservableObject {
         let intro = DramaCache.load(site: target.site, dramaID: target.dramaID)?.intro
         print("PLAYER_DBG [Entry] playDownloaded ep=\(ep.sort) series=\(info.name) knownSorts=\(info.episodes.count) site=\(target.site) dramaID=\(target.dramaID) intro=\(intro == nil ? "nil" : "yes")")
         playbackRequest = ImmersivePlaybackRequest(
-            seriesName: info.name,
+            seriesName: storageName(info.name),
             intro: intro,
             tags: tags,
             startSort: ep.sort,

@@ -160,7 +160,8 @@ final class DramaDetailViewModel: ObservableObject {
     /// 直接接收缓存副本（不读 self.drama——publish 是 async 回主线程，此处还没落地）。
     private func reconcileWithDisk(_ cached: SDCachedDrama?, generation: Int) {
         guard let cached, let name = cached.name else { return }
-        let onDisk = Set(SDEpisodeIndex.downloadedSorts(seriesName: name))
+        let storage = SDDramaCache.storageName(for: name, site: target.site, dramaID: target.dramaID)
+        let onDisk = Set(SDEpisodeIndex.downloadedSorts(seriesName: storage))
         // 外接盘没接上时：磁盘扫描看不到那些集，把它们标成「位置不可用」而不是「未下载」，
         // 免得用户以为丢了、又重下一份到回落的默认目录（2026-12-12 用户拍板）。
         let rootStatus = SDDownloadEngine.downloadsDirStatus()

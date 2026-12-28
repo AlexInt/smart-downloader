@@ -196,6 +196,7 @@ final class SeriesDownloadCoordinator {
     /// 已在队列中的集直接剔除，连点「下载所选」也不会重复建任务 / 重复起调度器。
     static func start(target: DramaTarget, seriesName: String,
                       episodes: [ApiDramaEpisode], manager: DownloadManager, session: DramaSession) {
+        let seriesName = DramaCache.storageName(for: seriesName, target: target)
         let queued = manager.queuedEpisodeSorts(forSeries: seriesName)
         var seen = Set<Int>()
         let fresh = episodes

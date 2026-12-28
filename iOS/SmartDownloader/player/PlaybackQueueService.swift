@@ -46,12 +46,12 @@ struct PlaybackQueueService {
     private let target: DramaTarget?
 
     init(request: ImmersivePlaybackRequest) {
-        self.seriesName = request.seriesName
+        self.seriesName = request.target.map { DramaCache.storageName(for: request.seriesName, target: $0) } ?? request.seriesName
         self.intro = request.intro
         self.tags = request.tags
         self.knownSorts = request.knownSorts
         self.target = request.target
-        let built = Self.buildSlots(forSeries: request.seriesName,
+        let built = Self.buildSlots(forSeries: self.seriesName,
                                     knownSorts: request.knownSorts,
                                     target: request.target)
         slots = built.slots

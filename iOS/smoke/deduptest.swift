@@ -56,6 +56,11 @@ struct DedupTest {
 
         // DownloadManager.init() 里就跑 loadLibrary 扫盘，fixture 必须先就位
         let manager = DownloadManager()
+        let initialDeadline = Date().addingTimeInterval(5)
+        while manager.libraryRevision == 0, Date() < initialDeadline {
+            _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        check("启动后台扫描完成", manager.libraryRevision > 0)
 
         // ── 断言 1：同集双目录只列一条 ──
         let seriesTasks = manager.tasks.filter { $0.seriesName == "去重样张" }
@@ -72,7 +77,7 @@ struct DedupTest {
         check("2a 规则判读选无后缀", preferred?.lastPathComponent == "第01集",
               "实际 \(preferred?.lastPathComponent ?? "nil")")
         check("2b 列表落点 == 规则判读",
-              libraryRow?.outputURL?.deletingLastPathComponent() == preferred,
+              libraryRow?.outputURL?.deletingLastPathComponent().resolvingSymlinksInPath().path == preferred?.resolvingSymlinksInPath().path,
               "列表 \(libraryRow?.outputURL?.deletingLastPathComponent().lastPathComponent ?? "nil") vs 规则 \(preferred?.lastPathComponent ?? "nil")")
 
         // ── 断言 3：重试摘旧 ──
@@ -159,8 +164,21 @@ struct DedupTest {
         check("8d 速度兜底：位移不够但速度够也翻页",
               PlayerGesturePolicy.pageTurnStep(dy: -10, velocityY: -700, pageHeight: 874) == 1)
 
+        // 扫描已经排队后删除旧文件，旧快照不能让条目重新出现。
+        let oldLoose = manager.tasks.first { $0.title == "散装A" }!
+        let id = oldLoose.id
+        let revision = manager.libraryRevision
+        manager.refreshLibrary()
+        _ = manager.deleteTasks(ids: [id])
+        let deadline = Date().addingTimeInterval(5)
+        while manager.libraryRevision <= revision + 1, Date() < deadline {
+            _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+        }
+        check("刷新期间删除不会复活文件", manager.libraryRevision > revision + 1
+              && !manager.tasks.contains { $0.title == "散装A" })
+
         if failedCount == 0 {
-            print("DEDUPTEST PASS 12/12")
+            print("DEDUPTEST PASS all assertions")
         } else {
             print("DEDUPTEST FAIL \(failedCount) 项")
             exit(1)

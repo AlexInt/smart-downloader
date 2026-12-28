@@ -51,6 +51,11 @@ enum DramaCache {
 
     private static let legacyMigration: Void = { DramaDatabase.ensureLegacyMigration() }()
 
+    static func storageName(for name: String, target: DramaTarget) -> String {
+        let stored = SDDramaCache.storageName(for: name, site: target.site, dramaID: target.dramaID, dbURL: coreDBURL)
+        return SDDownloadEngine.sanitizeTitle(stored) ?? stored
+    }
+
     // MARK: 读
 
     /// 按剧名反查该剧全部集号。下载页只有剧名（无 site/dramaID），

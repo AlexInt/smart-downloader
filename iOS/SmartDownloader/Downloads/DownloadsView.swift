@@ -382,7 +382,9 @@ struct DownloadsView: View {
 
     @ViewBuilder
     private var completedPage: some View {
-        if vm.seriesGroups.isEmpty && vm.standaloneItems.isEmpty {
+        if !manager.libraryLoaded && vm.seriesGroups.isEmpty && vm.standaloneItems.isEmpty {
+            paperEmpty(title: "正在读取下载库", hint: "正在整理已下载内容")
+        } else if vm.seriesGroups.isEmpty && vm.standaloneItems.isEmpty {
             paperEmpty(title: "还没有下载完的内容",
                        hint: "下载完成后，剧集和单条视频会出现在这里")
         } else {

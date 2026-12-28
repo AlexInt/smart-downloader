@@ -32,6 +32,10 @@ func runLibraryCheck() {
     try? Data().write(to: dir.appendingPathComponent("movie.mp4"))
 
     let manager = DownloadManager()
+    let startupDeadline = Date().addingTimeInterval(5)
+    while manager.libraryRevision == 0, Date() < startupDeadline {
+        _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+    }
     let series = manager.tasks.filter { $0.seriesName == "剧A" }
     let standalone = manager.tasks.filter { $0.seriesName == nil }
     let downloaded = manager.downloadedEpisodeSorts(forSeries: "剧A").sorted()
@@ -43,8 +47,12 @@ func runLibraryCheck() {
 
     // 旧散装收编: 顶层 "剧A 第03集"(带 playlist) 应搬进 剧A/第03集(1)（同号残缺目录已存在 → (1) 后缀）
     makeHLS("剧A 第03集")
-    manager.collectLegacyEpisodes(forSeries: "剧A")
-    manager.refreshLibrary()
+    let revision = manager.libraryRevision
+    manager.scanEpisodeFolders(forSeries: "剧A", collectLegacy: true) { _ in }
+    let refreshDeadline = Date().addingTimeInterval(5)
+    while manager.libraryRevision == revision, Date() < refreshDeadline {
+        _ = RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
+    }
     let series2 = manager.tasks.filter { $0.seriesName == "剧A" }
     let downloaded2 = manager.downloadedEpisodeSorts(forSeries: "剧A").sorted()
     print("LIBRARY: 收编后 series_eps=\(series2.map(\.title).sorted()) downloaded=\(downloaded2)")
@@ -83,14 +91,15 @@ func runLibraryCheck() {
     } else { ok3 = false }
 
     // 回归（2026-11-20 审查）：空 BYTERANGE 值曾让 parseByteRange 的 parts[0] 越界崩溃。
-    // 现在应把它当作「没有 byteRange」的普通切片，解析正常完成。
+    // 现在无效 Range 必须拒绝整个列表，不能错误合并视频。
     let parsed = SDPlaylistParser.parse(
         text: "#EXTM3U\n#EXT-X-BYTERANGE:\nseg_000000.ts\n",
         base: URL(string: "https://smoke.test/live.m3u8")!)
-    let okParse = parsed.segments.count == 1 && parsed.segments[0].byteRange == nil
-    print(okParse ? "PARSE: DONE (空 BYTERANGE 被忽略)" : "PARSE: FAILED (期望空 BYTERANGE 被忽略)")
+    let okParse = parsed.segments.isEmpty
+    print(okParse ? "PARSE: DONE (空 BYTERANGE 被拒绝)" : "PARSE: FAILED (期望空 BYTERANGE 被拒绝)")
     ok3 = ok3 && okParse
     print(ok3 ? "RESULT: DONE" : "RESULT: FAILED (缓存 round-trip / m3u8 解析失败)")
+    if !(ok && ok2 && ok3) { exit(1) }
     finished = true
 }
 
