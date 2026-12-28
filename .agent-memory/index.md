@@ -8,6 +8,7 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2026-12-28 | [download-library-route](sessions/2026-12-28-download-library-route.md) | 已下载双端统一原生剧集入口 | done |
 | 2026-12-28 | [mac-favorite-updates](sessions/2026-12-28-mac-favorite-updates.md) | Mac 收藏与追更更新提醒 | done |
 | 2026-12-28 | [download-profile-unification](sessions/2026-12-28-download-profile-unification.md) | 双端下载管理、我的和剧集操作统一 | done |
 | 2026-12-28 | [functional-bugfix-round3](sessions/2026-12-28-functional-bugfix-round3.md) | 下载失败、取消、真实路径与 iOS 清理复核 | done |
