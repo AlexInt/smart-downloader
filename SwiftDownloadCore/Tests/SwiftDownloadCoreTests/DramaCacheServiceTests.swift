@@ -45,6 +45,23 @@ final class DramaCacheServiceTests: XCTestCase {
         XCTAssertTrue(reconciled.episodes[1].downloaded)
     }
 
+    func testEpisodeListRollsBackOnPartialWriteFailure() throws {
+        let site = "https://smoke.test"
+        SDDramaCache.saveEpisodeList(site: site, dramaID: "42", name: "旧剧",
+                                     updateStatus: nil, episodes: [SDCachedEpisode(id: 101, sort: 1, playable: true)], dbURL: dbURL)
+        let db = try XCTUnwrap(SDDramaDatabase.open(dbURL: dbURL))
+        XCTAssertEqual(sqlite3_exec(db, """
+            CREATE TRIGGER fail_episode_insert BEFORE INSERT ON drama_episodes
+            WHEN NEW.episode_id = 99 BEGIN SELECT RAISE(ABORT, 'synthetic write failure'); END;
+            """, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(db)
+        SDDramaCache.saveEpisodeList(site: site, dramaID: "42", name: "新剧",
+                                     updateStatus: nil, episodes: [SDCachedEpisode(id: 99, sort: 2, playable: true)], dbURL: dbURL)
+        let loaded = try XCTUnwrap(SDDramaCache.load(site: site, dramaID: "42", dbURL: dbURL))
+        XCTAssertEqual(loaded.name, "旧剧")
+        XCTAssertEqual(loaded.episodes.map(\.id), [101])
+    }
+
     func testSeriesIdentityResolvesSanitizedSeriesName() throws {
         SDDramaCache.saveInfo(site: "https://smoke.test", dramaID: "7", name: "剧/名:测试",
                               updateStatus: nil, cover: nil, intro: nil, tags: nil, episodeCount: nil,

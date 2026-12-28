@@ -299,19 +299,19 @@ public enum SDDramaCache {
         let newIDs = Set(episodes.map(\.id))
         var vanished: [Int] = []
 
-        SDDramaDatabase.transaction(db) {
-            SDDramaDatabase.execWrite(db, """
+        let ok = SDDramaDatabase.writeTransaction(db) {
+            guard SDDramaDatabase.execWrite(db, """
             INSERT INTO drama_cache (site, drama_id, name, update_status, fetched_at)
             VALUES (?,?,?,?,?)
             ON CONFLICT(site, drama_id) DO UPDATE SET
               name=excluded.name, update_status=excluded.update_status, fetched_at=excluded.fetched_at
-            """, what: "episodeList info upsert") { stmt in
+            """, what: "episodeList info upsert", bindValues: { stmt in
                 SDBind.text(stmt, 1, site)
                 SDBind.text(stmt, 2, dramaID)
                 SDBind.text(stmt, 3, name)
                 SDBind.text(stmt, 4, updateStatus ?? "")
                 SDBind.text(stmt, 5, now)
-            }
+            }) else { return false }
 
             // 以最新列表为准清掉接口已不存在的集：读现有 id 后逐个删，不 DELETE 全表
             var sel: OpaquePointer?
@@ -319,40 +319,47 @@ public enum SDDramaCache {
                                   -1, &sel, nil) == SQLITE_OK {
                 SDBind.text(sel, 1, site)
                 SDBind.text(sel, 2, dramaID)
-                while sqlite3_step(sel) == SQLITE_ROW {
+                var status = sqlite3_step(sel)
+                while status == SQLITE_ROW {
                     let id = SDBind.columnInt(sel, 0) ?? 0
                     if !newIDs.contains(id) { vanished.append(id) }
+                    status = sqlite3_step(sel)
                 }
+                sqlite3_finalize(sel)
+                guard status == SQLITE_DONE else { return false }
             } else {
                 SDDramaDatabase.fail(db, "episodeList existing prepare")
+                sqlite3_finalize(sel)
+                return false
             }
-            sqlite3_finalize(sel)
             for id in vanished {
-                SDDramaDatabase.execWrite(db,
+                guard SDDramaDatabase.execWrite(db,
                     "DELETE FROM drama_episodes WHERE site=? AND drama_id=? AND episode_id=?;",
-                    what: "episodeList drop \(id)") { stmt in
+                    what: "episodeList drop \(id)", bindValues: { stmt in
                     SDBind.text(stmt, 1, site)
                     SDBind.text(stmt, 2, dramaID)
                     SDBind.int(stmt, 3, id)
-                }
+                }) else { return false }
             }
 
             for episode in episodes {
-                SDDramaDatabase.execWrite(db, """
+                guard SDDramaDatabase.execWrite(db, """
                 INSERT INTO drama_episodes (site, drama_id, episode_id, sort, playable, downloaded, folder, updated_at)
                 VALUES (?,?,?,?,?,0,NULL,?)
                 ON CONFLICT(site, drama_id, episode_id) DO UPDATE SET
                   sort=excluded.sort, playable=excluded.playable, updated_at=excluded.updated_at
-                """, what: "episodeList upsert \(episode.id)") { stmt in
+                """, what: "episodeList upsert \(episode.id)", bindValues: { stmt in
                     SDBind.text(stmt, 1, site)
                     SDBind.text(stmt, 2, dramaID)
                     SDBind.int(stmt, 3, episode.id)
                     SDBind.int(stmt, 4, episode.sort)
                     SDBind.int(stmt, 5, episode.playable ? 1 : 0)
                     SDBind.text(stmt, 6, now)
-                }
+                }) else { return false }
             }
+            return true
         }
+        guard ok else { return }
         print("MAC_DBG [Cache] saveEpisodeList \(site)#\(dramaID) episodes=\(episodes.count) dropped=\(vanished.count)")
     }
 
@@ -428,84 +435,87 @@ public enum SDDramaCache {
         // 只排除主键两列；api_detail / detail_fetched_at 必须参与 UPDATE，
         // 否则行先被 saveInfo 建过时，详情整包永远写不进去（2026-12-12 datatest 抓到）。
         let updates = names.dropFirst(2).map { "\($0)=excluded.\($0)" }.joined(separator: ",")
-        SDDramaDatabase.execWrite(db, """
-        INSERT INTO drama_cache (\(names.joined(separator: ","))) VALUES (\(placeholders))
-        ON CONFLICT(site, drama_id) DO UPDATE SET \(updates)
-        """, what: "saveDetail \(dramaID)") { stmt in
-            for (index, value) in values.enumerated() {
-                let position = Int32(index + 1)
-                if let number = value as? Int { SDBind.int(stmt, position, number) }
-                else if let number = value as? Double { SDBind.double(stmt, position, number) }
-                else { SDBind.text(stmt, position, value as? String) }
-            }
-        }
-
-        let accessDump = episodes.prefix(14).map {
-            "s\($0.sort)=state:\($0.accessState ?? "nil"),can:\($0.canPlay.map { $0 ? "1" : "0" } ?? "?")"
-        }.joined(separator: " ")
-        print("MAC_DBG [CHECK] saveDetail \(site)#\(dramaID) access [\(accessDump)]")
-        for episode in episodes {
-            SDDramaDatabase.execWrite(db, """
-            INSERT INTO drama_episodes (
-              site, drama_id, episode_id, sort, title, duration, resolution, is_new,
-              access_state, can_play, content_type, is_trial, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(site, drama_id, episode_id) DO UPDATE SET
-              sort=excluded.sort, title=excluded.title, duration=excluded.duration,
-              resolution=excluded.resolution, is_new=excluded.is_new,
-              access_state=excluded.access_state, can_play=excluded.can_play,
-              content_type=excluded.content_type, is_trial=excluded.is_trial,
-              updated_at=excluded.updated_at
-            """, what: "saveDetail episode \(episode.id)") { stmt in
-                SDBind.text(stmt, 1, site)
-                SDBind.text(stmt, 2, dramaID)
-                SDBind.int(stmt, 3, episode.id)
-                SDBind.int(stmt, 4, episode.sort)
-                SDBind.text(stmt, 5, episode.title)
-                SDBind.int(stmt, 6, episode.duration)
-                SDBind.text(stmt, 7, episode.resolution)
-                SDBind.int(stmt, 8, episode.isNew ? 1 : 0)
-                SDBind.text(stmt, 9, episode.accessState)
-                if let canPlay = episode.canPlay { SDBind.int(stmt, 10, canPlay ? 1 : 0) } else {
-                    sqlite3_bind_null(stmt, 10)
+        _ = SDDramaDatabase.writeTransaction(db) {
+            guard SDDramaDatabase.execWrite(db, """
+            INSERT INTO drama_cache (\(names.joined(separator: ","))) VALUES (\(placeholders))
+            ON CONFLICT(site, drama_id) DO UPDATE SET \(updates)
+            """, what: "saveDetail \(dramaID)", bindValues: { stmt in
+                for (index, value) in values.enumerated() {
+                    let position = Int32(index + 1)
+                    if let number = value as? Int { SDBind.int(stmt, position, number) }
+                    else if let number = value as? Double { SDBind.double(stmt, position, number) }
+                    else { SDBind.text(stmt, position, value as? String) }
                 }
-                SDBind.text(stmt, 11, episode.contentType)
-                SDBind.int(stmt, 12, episode.isTrial ? 1 : 0)
-                SDBind.text(stmt, 13, now)
-            }
-        }
+            }) else { return false }
 
-        SDDramaDatabase.execWrite(db, "DELETE FROM drama_related WHERE site=? AND drama_id=?;",
-                                  what: "saveDetail related clear") { stmt in
-            SDBind.text(stmt, 1, site)
-            SDBind.text(stmt, 2, dramaID)
-        }
-        for (index, item) in related.enumerated() where item.videoID != nil {
-            SDDramaDatabase.execWrite(db, """
-            INSERT INTO drama_related (
-              site, drama_id, related_video_id, title, cover, tags, play_count,
-              play_count_text, serialize_status_text, content_access_type, position, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(site, drama_id, related_video_id) DO UPDATE SET
-              title=excluded.title, cover=excluded.cover, tags=excluded.tags,
-              play_count=excluded.play_count, play_count_text=excluded.play_count_text,
-              serialize_status_text=excluded.serialize_status_text,
-              content_access_type=excluded.content_access_type,
-              position=excluded.position, updated_at=excluded.updated_at
-            """, what: "saveDetail related \(index)") { stmt in
+            let accessDump = episodes.prefix(14).map {
+                "s\($0.sort)=state:\($0.accessState ?? "nil"),can:\($0.canPlay.map { $0 ? "1" : "0" } ?? "?")"
+            }.joined(separator: " ")
+            print("MAC_DBG [CHECK] saveDetail \(site)#\(dramaID) access [\(accessDump)]")
+            for episode in episodes {
+                guard SDDramaDatabase.execWrite(db, """
+                INSERT INTO drama_episodes (
+                  site, drama_id, episode_id, sort, title, duration, resolution, is_new,
+                  access_state, can_play, content_type, is_trial, updated_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(site, drama_id, episode_id) DO UPDATE SET
+                  sort=excluded.sort, title=excluded.title, duration=excluded.duration,
+                  resolution=excluded.resolution, is_new=excluded.is_new,
+                  access_state=excluded.access_state, can_play=excluded.can_play,
+                  content_type=excluded.content_type, is_trial=excluded.is_trial,
+                  updated_at=excluded.updated_at
+                """, what: "saveDetail episode \(episode.id)", bindValues: { stmt in
+                    SDBind.text(stmt, 1, site)
+                    SDBind.text(stmt, 2, dramaID)
+                    SDBind.int(stmt, 3, episode.id)
+                    SDBind.int(stmt, 4, episode.sort)
+                    SDBind.text(stmt, 5, episode.title)
+                    SDBind.int(stmt, 6, episode.duration)
+                    SDBind.text(stmt, 7, episode.resolution)
+                    SDBind.int(stmt, 8, episode.isNew ? 1 : 0)
+                    SDBind.text(stmt, 9, episode.accessState)
+                    if let canPlay = episode.canPlay { SDBind.int(stmt, 10, canPlay ? 1 : 0) } else {
+                        sqlite3_bind_null(stmt, 10)
+                    }
+                    SDBind.text(stmt, 11, episode.contentType)
+                    SDBind.int(stmt, 12, episode.isTrial ? 1 : 0)
+                    SDBind.text(stmt, 13, now)
+                }) else { return false }
+            }
+
+            guard SDDramaDatabase.execWrite(db, "DELETE FROM drama_related WHERE site=? AND drama_id=?;",
+                                      what: "saveDetail related clear", bindValues: { stmt in
                 SDBind.text(stmt, 1, site)
                 SDBind.text(stmt, 2, dramaID)
-                SDBind.int(stmt, 3, item.videoID)
-                SDBind.text(stmt, 4, item.title)
-                SDBind.text(stmt, 5, item.cover)
-                SDBind.text(stmt, 6, item.tags)
-                SDBind.int(stmt, 7, item.playCount)
-                SDBind.text(stmt, 8, item.playCountText)
-                SDBind.text(stmt, 9, item.serializeStatusText)
-                SDBind.text(stmt, 10, item.contentAccessType)
-                SDBind.int(stmt, 11, index)
-                SDBind.text(stmt, 12, now)
+            }) else { return false }
+            for (index, item) in related.enumerated() where item.videoID != nil {
+                guard SDDramaDatabase.execWrite(db, """
+                INSERT INTO drama_related (
+                  site, drama_id, related_video_id, title, cover, tags, play_count,
+                  play_count_text, serialize_status_text, content_access_type, position, updated_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(site, drama_id, related_video_id) DO UPDATE SET
+                  title=excluded.title, cover=excluded.cover, tags=excluded.tags,
+                  play_count=excluded.play_count, play_count_text=excluded.play_count_text,
+                  serialize_status_text=excluded.serialize_status_text,
+                  content_access_type=excluded.content_access_type,
+                  position=excluded.position, updated_at=excluded.updated_at
+                """, what: "saveDetail related \(index)", bindValues: { stmt in
+                    SDBind.text(stmt, 1, site)
+                    SDBind.text(stmt, 2, dramaID)
+                    SDBind.int(stmt, 3, item.videoID)
+                    SDBind.text(stmt, 4, item.title)
+                    SDBind.text(stmt, 5, item.cover)
+                    SDBind.text(stmt, 6, item.tags)
+                    SDBind.int(stmt, 7, item.playCount)
+                    SDBind.text(stmt, 8, item.playCountText)
+                    SDBind.text(stmt, 9, item.serializeStatusText)
+                    SDBind.text(stmt, 10, item.contentAccessType)
+                    SDBind.int(stmt, 11, index)
+                    SDBind.text(stmt, 12, now)
+                }) else { return false }
             }
+            return true
         }
     }
 
@@ -570,41 +580,44 @@ public enum SDDramaCache {
         guard let db = openDB(dbURL) else { return }
         defer { sqlite3_close(db) }
         let now = ISO8601DateFormatter().string(from: Date())
-        SDDramaDatabase.execWrite(db, "DELETE FROM drama_related WHERE site=? AND drama_id=?;",
-                                  what: "saveRelated clear") { stmt in
-            SDBind.text(stmt, 1, site)
-            SDBind.text(stmt, 2, dramaID)
-        }
-        var saved = 0
-        for (index, item) in items.enumerated() where item.videoID != nil {
-            SDDramaDatabase.execWrite(db, """
-            INSERT INTO drama_related (
-              site, drama_id, related_video_id, title, cover, tags, play_count,
-              play_count_text, serialize_status_text, content_access_type, position, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-            ON CONFLICT(site, drama_id, related_video_id) DO UPDATE SET
-              title=excluded.title, cover=excluded.cover, tags=excluded.tags,
-              play_count=excluded.play_count, play_count_text=excluded.play_count_text,
-              serialize_status_text=excluded.serialize_status_text,
-              content_access_type=excluded.content_access_type,
-              position=excluded.position, updated_at=excluded.updated_at
-            """, what: "saveRelated \(index)") { stmt in
+        _ = SDDramaDatabase.writeTransaction(db) {
+            guard SDDramaDatabase.execWrite(db, "DELETE FROM drama_related WHERE site=? AND drama_id=?;",
+                                      what: "saveRelated clear", bindValues: { stmt in
                 SDBind.text(stmt, 1, site)
                 SDBind.text(stmt, 2, dramaID)
-                SDBind.int(stmt, 3, item.videoID)
-                SDBind.text(stmt, 4, item.title)
-                SDBind.text(stmt, 5, item.cover)
-                SDBind.text(stmt, 6, item.tags)
-                SDBind.int(stmt, 7, item.playCount)
-                SDBind.text(stmt, 8, item.playCountText)
-                SDBind.text(stmt, 9, item.serializeStatusText)
-                SDBind.text(stmt, 10, item.contentAccessType)
-                SDBind.int(stmt, 11, index)
-                SDBind.text(stmt, 12, now)
+            }) else { return false }
+            var saved = 0
+            for (index, item) in items.enumerated() where item.videoID != nil {
+                guard SDDramaDatabase.execWrite(db, """
+                INSERT INTO drama_related (
+                  site, drama_id, related_video_id, title, cover, tags, play_count,
+                  play_count_text, serialize_status_text, content_access_type, position, updated_at
+                ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+                ON CONFLICT(site, drama_id, related_video_id) DO UPDATE SET
+                  title=excluded.title, cover=excluded.cover, tags=excluded.tags,
+                  play_count=excluded.play_count, play_count_text=excluded.play_count_text,
+                  serialize_status_text=excluded.serialize_status_text,
+                  content_access_type=excluded.content_access_type,
+                  position=excluded.position, updated_at=excluded.updated_at
+                """, what: "saveRelated \(index)", bindValues: { stmt in
+                    SDBind.text(stmt, 1, site)
+                    SDBind.text(stmt, 2, dramaID)
+                    SDBind.int(stmt, 3, item.videoID)
+                    SDBind.text(stmt, 4, item.title)
+                    SDBind.text(stmt, 5, item.cover)
+                    SDBind.text(stmt, 6, item.tags)
+                    SDBind.int(stmt, 7, item.playCount)
+                    SDBind.text(stmt, 8, item.playCountText)
+                    SDBind.text(stmt, 9, item.serializeStatusText)
+                    SDBind.text(stmt, 10, item.contentAccessType)
+                    SDBind.int(stmt, 11, index)
+                    SDBind.text(stmt, 12, now)
+                }) else { return false }
+                saved += 1
             }
-            saved += 1
+            print("MAC_DBG [Related] saveRelated \(site)#\(dramaID) items=\(saved)")
+            return true
         }
-        print("MAC_DBG [Related] saveRelated \(site)#\(dramaID) items=\(saved)")
     }
 
     /// 读「猜你喜欢」快照，按 position 保序（与写入口径一致）。
@@ -710,51 +723,54 @@ public enum SDDramaCache {
         guard let db = openDB(dbURL) else { return }
         defer { sqlite3_close(db) }
         let now = ISO8601DateFormatter().string(from: Date())
-        SDDramaDatabase.execWrite(db, """
-        INSERT INTO drama_cache (
-          site, drama_id, name, update_status, cover, intro, tags, episode_count,
-          api_detail, detail_fetched_at, fetched_at, page_meta
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
-        ON CONFLICT(site, drama_id) DO UPDATE SET
-          name=excluded.name, update_status=excluded.update_status,
-          cover=excluded.cover, intro=excluded.intro, tags=excluded.tags,
-          episode_count=excluded.episode_count, api_detail=excluded.api_detail,
-          detail_fetched_at=excluded.detail_fetched_at, fetched_at=excluded.fetched_at,
-          page_meta=excluded.page_meta
-        """, what: "cache saveInfo \(site)#\(dramaID)") { stmt in
-            SDBind.text(stmt, 1, site)
-            SDBind.text(stmt, 2, dramaID)
-            SDBind.text(stmt, 3, name)
-            SDBind.text(stmt, 4, updateStatus)
-            SDBind.text(stmt, 5, cover)
-            SDBind.text(stmt, 6, intro)
-            SDBind.text(stmt, 7, tags)
-            SDBind.int(stmt, 8, episodeCount)
-            SDBind.text(stmt, 9, apiDetail)
-            SDBind.text(stmt, 10, now)
-            SDBind.text(stmt, 11, now)
-            SDBind.text(stmt, 12, pageMeta)
-        }
-        for episode in episodes {
-            SDDramaDatabase.execWrite(db, """
-            INSERT INTO drama_episodes (
-              site, drama_id, episode_id, sort, playable, can_play, is_new, updated_at
-            ) VALUES (?,?,?,?,?,?,?,?)
-            ON CONFLICT(site, drama_id, episode_id) DO UPDATE SET
-              sort=excluded.sort, playable=excluded.playable, can_play=excluded.can_play,
-              is_new=excluded.is_new, updated_at=excluded.updated_at
-            """, what: "cache save episode \(episode.id)") { stmt in
+        _ = SDDramaDatabase.writeTransaction(db) {
+            guard SDDramaDatabase.execWrite(db, """
+            INSERT INTO drama_cache (
+              site, drama_id, name, update_status, cover, intro, tags, episode_count,
+              api_detail, detail_fetched_at, fetched_at, page_meta
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)
+            ON CONFLICT(site, drama_id) DO UPDATE SET
+              name=excluded.name, update_status=excluded.update_status,
+              cover=excluded.cover, intro=excluded.intro, tags=excluded.tags,
+              episode_count=excluded.episode_count, api_detail=excluded.api_detail,
+              detail_fetched_at=excluded.detail_fetched_at, fetched_at=excluded.fetched_at,
+              page_meta=excluded.page_meta
+            """, what: "cache saveInfo \(site)#\(dramaID)", bindValues: { stmt in
                 SDBind.text(stmt, 1, site)
                 SDBind.text(stmt, 2, dramaID)
-                SDBind.int(stmt, 3, episode.id)
-                SDBind.int(stmt, 4, episode.sort)
-                SDBind.int(stmt, 5, episode.playable ? 1 : 0)
-                if let canPlay = episode.canPlay { SDBind.int(stmt, 6, canPlay ? 1 : 0) } else {
-                    sqlite3_bind_null(stmt, 6)
-                }
-                SDBind.int(stmt, 7, episode.isNew ? 1 : 0)
-                SDBind.text(stmt, 8, now)
+                SDBind.text(stmt, 3, name)
+                SDBind.text(stmt, 4, updateStatus)
+                SDBind.text(stmt, 5, cover)
+                SDBind.text(stmt, 6, intro)
+                SDBind.text(stmt, 7, tags)
+                SDBind.int(stmt, 8, episodeCount)
+                SDBind.text(stmt, 9, apiDetail)
+                SDBind.text(stmt, 10, now)
+                SDBind.text(stmt, 11, now)
+                SDBind.text(stmt, 12, pageMeta)
+            }) else { return false }
+            for episode in episodes {
+                guard SDDramaDatabase.execWrite(db, """
+                INSERT INTO drama_episodes (
+                  site, drama_id, episode_id, sort, playable, can_play, is_new, updated_at
+                ) VALUES (?,?,?,?,?,?,?,?)
+                ON CONFLICT(site, drama_id, episode_id) DO UPDATE SET
+                  sort=excluded.sort, playable=excluded.playable, can_play=excluded.can_play,
+                  is_new=excluded.is_new, updated_at=excluded.updated_at
+                """, what: "cache save episode \(episode.id)", bindValues: { stmt in
+                    SDBind.text(stmt, 1, site)
+                    SDBind.text(stmt, 2, dramaID)
+                    SDBind.int(stmt, 3, episode.id)
+                    SDBind.int(stmt, 4, episode.sort)
+                    SDBind.int(stmt, 5, episode.playable ? 1 : 0)
+                    if let canPlay = episode.canPlay { SDBind.int(stmt, 6, canPlay ? 1 : 0) } else {
+                        sqlite3_bind_null(stmt, 6)
+                    }
+                    SDBind.int(stmt, 7, episode.isNew ? 1 : 0)
+                    SDBind.text(stmt, 8, now)
+                }) else { return false }
             }
+            return true
         }
     }
 
@@ -816,13 +832,17 @@ public enum SDDramaCache {
         if sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK {
             SDBind.text(stmt, 1, site)
             SDBind.text(stmt, 2, dramaID)
-            while sqlite3_step(stmt) == SQLITE_ROW {
+            var status = sqlite3_step(stmt)
+            while status == SQLITE_ROW {
                 let episodeID = SDBind.columnInt(stmt, 0) ?? 0
                 let sort = SDBind.columnInt(stmt, 1) ?? 0
                 if let folder = foldersBySort[sort] { foldersByEpisodeID[episodeID] = folder }
+                status = sqlite3_step(stmt)
             }
+            guard status == SQLITE_DONE else { sqlite3_finalize(stmt); sqlite3_close(db); return }
         } else {
             SDDramaDatabase.fail(db, "reconcile bySort prepare")
+            sqlite3_finalize(stmt); sqlite3_close(db); return
         }
         sqlite3_finalize(stmt)
         sqlite3_close(db)
@@ -833,25 +853,28 @@ public enum SDDramaCache {
     private static func reconcile(db: OpaquePointer?, site: String, dramaID: String,
                                   foldersByEpisodeID: [Int: String]) {
         let now = ISO8601DateFormatter().string(from: Date())
-        SDDramaDatabase.execWrite(db, """
-        UPDATE drama_episodes SET downloaded=0, folder=NULL, updated_at=?
-        WHERE site=? AND drama_id=?;
-        """, what: "cache reconcile reset") { stmt in
-            SDBind.text(stmt, 1, now)
-            SDBind.text(stmt, 2, site)
-            SDBind.text(stmt, 3, dramaID)
-        }
-        for (episodeID, folder) in foldersByEpisodeID {
-            SDDramaDatabase.execWrite(db, """
-            UPDATE drama_episodes SET downloaded=1, folder=?, updated_at=?
-            WHERE site=? AND drama_id=? AND episode_id=?;
-            """, what: "cache reconcile \(episodeID)") { stmt in
-                SDBind.text(stmt, 1, folder)
-                SDBind.text(stmt, 2, now)
-                SDBind.text(stmt, 3, site)
-                SDBind.text(stmt, 4, dramaID)
-                SDBind.int(stmt, 5, episodeID)
+        _ = SDDramaDatabase.writeTransaction(db) {
+            guard SDDramaDatabase.execWrite(db, """
+            UPDATE drama_episodes SET downloaded=0, folder=NULL, updated_at=?
+            WHERE site=? AND drama_id=?;
+            """, what: "cache reconcile reset", bindValues: { stmt in
+                SDBind.text(stmt, 1, now)
+                SDBind.text(stmt, 2, site)
+                SDBind.text(stmt, 3, dramaID)
+            }) else { return false }
+            for (episodeID, folder) in foldersByEpisodeID {
+                guard SDDramaDatabase.execWrite(db, """
+                UPDATE drama_episodes SET downloaded=1, folder=?, updated_at=?
+                WHERE site=? AND drama_id=? AND episode_id=?;
+                """, what: "cache reconcile \(episodeID)", bindValues: { stmt in
+                    SDBind.text(stmt, 1, folder)
+                    SDBind.text(stmt, 2, now)
+                    SDBind.text(stmt, 3, site)
+                    SDBind.text(stmt, 4, dramaID)
+                    SDBind.int(stmt, 5, episodeID)
+                }) else { return false }
             }
+            return true
         }
     }
 
