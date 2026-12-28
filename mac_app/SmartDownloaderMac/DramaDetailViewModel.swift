@@ -34,7 +34,6 @@ final class DramaDetailViewModel: ObservableObject {
     private let target: SDDramaTarget
     private let downloads: DownloadService
     private var loadGeneration = 0
-    private var downloadGeneration = 0
 
     init(target: SDDramaTarget, downloads: DownloadService) {
         self.target = target
@@ -463,43 +462,17 @@ final class DramaDetailViewModel: ObservableObject {
 
     private func enqueue(_ episodes: [SDCachedEpisode], all: Bool = false) {
         guard let drama else { return }
-        downloadGeneration += 1
-        let generation = downloadGeneration
-        if all { isFetchingLinks = true }
-        var snapshots = episodeSnapshots
+        // Reserve the storage name once for the entire batch.
+        let seriesName = drama.name ?? "未命名剧集"
+        let storage = SDDramaCache.storageName(for: seriesName, site: target.site, dramaID: target.dramaID)
         for episode in episodes {
-            snapshots[episode.sort] = SDTaskSnapshot(state: .waiting)
-        }
-        episodeSnapshots = snapshots
-        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-            guard let self else { return }
-            for episode in episodes {
-                do {
-                    let session = SDDramaSession(target: self.target)
-                    let url = try session.freshVideoURL(for: episode.id)
-                    let started = self.downloads.startEpisode(
-                        url: url,
-                        title: "第\(episode.sort)集",
-                        seriesName: drama.name ?? "未命名剧集",
-                        episodeSort: episode.sort,
-                        site: self.target.site,
-                        dramaID: self.target.dramaID,
-                        episodeID: episode.id)
-                    if !started {
-                        self.reportEpisodeError(episode.sort, "任务已在队列中", generation: generation)
-                    }
-                } catch {
-                    let message = (error as? SDDramaAPIError)?.diagnostic ?? error.localizedDescription
-                    self.reportEpisodeError(episode.sort, message, generation: generation)
-                }
-            }
-            if all {
-                DispatchQueue.main.async { [weak self] in
-                    guard let self, self.downloadGeneration == generation else { return }
-                    self.isFetchingLinks = false
-                }
+            if downloads.enqueueEpisode(title: "第\(episode.sort)集", seriesName: drama.name ?? "未命名剧集",
+                                        episodeSort: episode.sort, site: target.site, dramaID: target.dramaID,
+                                        episodeID: episode.id, resolvedStorage: storage) {
+                episodeSnapshots[episode.sort] = SDTaskSnapshot(state: .waiting)
             }
         }
+        isFetchingLinks = false
     }
 
     private func apply(_ status: DownloadService.EpisodeStatus) {
@@ -552,10 +525,4 @@ final class DramaDetailViewModel: ObservableObject {
         }
     }
 
-    private func reportEpisodeError(_ sort: Int, _ message: String, generation: Int) {
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.downloadGeneration == generation else { return }
-            self.episodeSnapshots[sort] = SDTaskSnapshot(state: .failed(message: message))
-        }
-    }
 }

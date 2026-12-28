@@ -1,4 +1,5 @@
 import SwiftUI
+import AppKit
 import SwiftDownloadCore
 
 // MARK: - Mac「下载」页（2026-12-11 用户拍板「增加如 iOS 一样的下载 tab」）
@@ -25,6 +26,11 @@ struct MacDownloadsView: View {
         let loose: [SDLibraryItem]
         let seasons: [SeasonGroup]
         let count: Int
+        let displayName: String
+        let cover: NSImage?
+        let bytes: Int64
+        let newest: Date
+        var allItems: [SDLibraryItem] { loose + seasons.flatMap(\.items) }
         var id: String { name }
     }
     @State private var items: [SDLibraryItem] = []
@@ -32,10 +38,27 @@ struct MacDownloadsView: View {
     @State private var standalone: [SDLibraryItem] = []
     @State private var scanGeneration = 0
     @State private var lastLibraryRevision = -1
-    @State private var expandedSeries: Set<String> = []
+    @State private var expandedTasks: Set<String> = []
+    @State private var selectedSeries: String?
+    @State private var search = ""
+    private enum LibrarySort: String, CaseIterable {
+        case newest = "最新下载", oldest = "最早下载", largest = "容量从大到小", smallest = "容量从小到大"
+    }
+    @State private var sort: LibrarySort = .newest
+    @State private var editing = false
+    @State private var selectedCards = Set<String>()
+    @State private var pendingBulk: [SDLibraryItem] = []
+    @State private var pendingCancel: [String] = []
+    @State private var pendingFailureRemoval: [String] = []
+    @State private var cleanupSummary = DownloadPreferences.lastCleanupSummary
+    @State private var scanRunning = false
+    @State private var scanPending = false
+    @State private var libraryLoaded = false
     @State private var pendingDelete: SDLibraryItem?
     @State private var deletionError: String?
     @State private var activeTasks: [DownloadService.ActiveTask] = []
+    @State private var taskCovers: [String: NSImage] = [:]
+    @State private var loadingCoverKeys = Set<String>()
     /// 下载根目录现状（外接盘没接上 → 回落态，页面顶部挂横幅）
     @State private var dirStatus: SDDownloadEngine.SDDownloadsDirStatus?
     /// 记录里指向的文件已经不在磁盘上的集数（「另有 N 集在没接上的位置」）
@@ -51,7 +74,7 @@ struct MacDownloadsView: View {
         }
         .background(PaperColor.paper)
         .onAppear {
-            if page == .completed { refresh() }
+            refresh()
             refreshTasks()
             refreshDirStatus()
             // 下载目录可能被设置页/外接盘换过：进页再补扫一次存量封面
@@ -59,7 +82,47 @@ struct MacDownloadsView: View {
         }
         .onReceive(Timer.publish(every: 0.8, on: .main, in: .common).autoconnect()) { _ in
             if page == .active { refreshTasks() }
-            else if service.libraryRevision() != lastLibraryRevision { refresh() }
+            if service.libraryRevision() != lastLibraryRevision { refresh() }
+        }
+        .onChange(of: search) { _ in selectedCards = [] }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didMountNotification)) { _ in
+            SDDownloadEngine.invalidateDownloadsDirCache(); refreshDirStatus(); refresh()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didUnmountNotification)) { _ in
+            SDDownloadEngine.invalidateDownloadsDirCache(); refreshDirStatus(); refresh()
+        }
+        .onReceive(NotificationCenter.default.publisher(for: DownloadPreferences.cleanupDidFinish)) { _ in
+            cleanupSummary = DownloadPreferences.lastCleanupSummary; refresh()
+        }
+        .confirmationDialog("取消所选下载任务？", isPresented: Binding(get: { !pendingCancel.isEmpty }, set: { if !$0 { pendingCancel = [] } }), titleVisibility: .visible) {
+            Button("取消下载", role: .destructive) { pendingCancel.forEach(service.cancel); pendingCancel = []; refreshTasks() }
+            Button("继续下载", role: .cancel) { pendingCancel = [] }
+        }
+        .confirmationDialog("移除失败记录及其未完成文件？", isPresented: Binding(get: { !pendingFailureRemoval.isEmpty }, set: { if !$0 { pendingFailureRemoval = [] } }), titleVisibility: .visible) {
+            Button("移除", role: .destructive) {
+                let ids = pendingFailureRemoval; pendingFailureRemoval = []
+                DispatchQueue.global(qos: .utility).async {
+                    let failed = ids.filter { !service.dismissFailure(id: $0) }
+                    DispatchQueue.main.async {
+                        if !failed.isEmpty { deletionError = "\(failed.count) 条失败记录未能移除，源文件已保留。" }
+                        refreshTasks()
+                    }
+                }
+            }
+            Button("取消", role: .cancel) { pendingFailureRemoval = [] }
+        }
+        .confirmationDialog("删除所选 \(pendingBulk.count) 个已下载视频？", isPresented: Binding(get: { !pendingBulk.isEmpty }, set: { if !$0 { pendingBulk = [] } }), titleVisibility: .visible) {
+            Button("删除视频", role: .destructive) {
+                let chosen = pendingBulk; pendingBulk = []
+                DispatchQueue.global(qos: .utility).async {
+                    let failures = chosen.filter { !SDLibrary.delete(item: $0, allowedRoots: SDDownloadEngine.libraryRoots()) }
+                    DispatchQueue.main.async {
+                        if !failures.isEmpty { deletionError = "\(failures.count) 个文件删除失败" }
+                        selectedCards = []; editing = false; refresh()
+                    }
+                }
+            }
+            Button("取消", role: .cancel) { pendingBulk = [] }
         }
         .confirmationDialog("删除「\(pendingDelete?.title ?? "")」？",
                             isPresented: Binding(get: { pendingDelete != nil },
@@ -69,7 +132,7 @@ struct MacDownloadsView: View {
                 guard let item = pendingDelete else { return }
                 pendingDelete = nil
                 DispatchQueue.global(qos: .utility).async {
-                    let ok = SDLibrary.delete(item: item)
+                    let ok = SDLibrary.delete(item: item, allowedRoots: SDDownloadEngine.libraryRoots())
                     DispatchQueue.main.async {
                         if !ok { deletionError = "无法删除「\(item.title)」，文件和记录已保留。" }
                         refresh()
@@ -97,11 +160,14 @@ struct MacDownloadsView: View {
             HStack(spacing: 8) {
                 segment(page == .active ? "下载中 \(activeTasks.filter { !$0.isFailed }.count)" : "下载中",
                         selected: page == .active) { page = .active; refreshTasks() }
-                segment(page == .completed ? "已下载 \(items.count)" : "已下载",
-                        selected: page == .completed) { page = .completed; refresh() }
+                segment(page == .completed ? "已下载 \(seriesGroups.count + standalone.count)" : "已下载",
+                        selected: page == .completed) { page = .completed; selectedSeries = nil; refresh() }
                 Spacer()
             }
             if dirStatus?.isFallback == true, !bannerDismissed { fallbackBanner }
+            if let cleanupSummary {
+                Text(cleanupSummary).font(PaperFont.cn(10)).foregroundStyle(PaperColor.paperFaint)
+            }
         }
         .padding(.horizontal, 22)
         .padding(.vertical, 12)
@@ -200,20 +266,90 @@ struct MacDownloadsView: View {
         }
     }
 
+    private struct TaskGroup: Identifiable {
+        let id: String
+        let series: String?
+        let title: String
+        let tasks: [DownloadService.ActiveTask]
+    }
+
+    private func taskGroups(_ tasks: [DownloadService.ActiveTask]) -> [TaskGroup] {
+        Dictionary(grouping: tasks, by: { $0.seriesName.map { "series:" + $0 } ?? "task:" + $0.id }).map { key, values in
+            let series = values.first?.seriesName
+            return TaskGroup(id: key, series: series,
+                             title: seriesGroups.first(where: { $0.name == series })?.displayName ?? values.first?.displaySeries ?? series ?? values.first?.title ?? "",
+                             tasks: values)
+        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
     private var activeList: some View {
-        Group {
+        let running = activeTasks.filter { !$0.isFailed }
+        let failed = activeTasks.filter(\.isFailed)
+        return Group {
             if activeTasks.isEmpty {
-                emptyState("当前没有下载中的任务", "在浏览页嗅探到视频后点「下载视频」，任务会出现在这里")
+                emptyState("当前没有下载中的任务", "从浏览页或剧集页添加下载")
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(activeTasks) { task in
-                            activeRow(task)
+                    LazyVStack(alignment: .leading, spacing: 12) {
+                        if !running.isEmpty {
+                            Text("下载中 · \(running.count) 集").font(PaperFont.serif(13)).foregroundStyle(PaperColor.paperInk)
+                            ForEach(taskGroups(running)) { group in taskGroupRow(group, failed: false) }
                         }
-                    }
+                        if !failed.isEmpty {
+                            HStack {
+                                Text("失败 · \(failed.count) 集").font(PaperFont.serif(13)).foregroundStyle(PaperColor.paperCinnabar)
+                                Spacer()
+                                Button("全部重试") { failed.forEach { service.retry(id: $0.id) } }.buttonStyle(.plain)
+                                Button("移除全部失败") { pendingFailureRemoval = failed.map(\.id) }.buttonStyle(.plain)
+                            }.font(PaperFont.cn(11))
+                            ForEach(taskGroups(failed)) { group in taskGroupRow(group, failed: true) }
+                        }
+                    }.padding(22)
                 }
             }
         }
+    }
+
+    private func taskGroupRow(_ group: TaskGroup, failed: Bool) -> some View {
+        let entry = group.series.flatMap { series in seriesGroups.first { $0.name == SDDownloadEngine.macSeriesStem(series) } }
+        let expanded = expandedTasks.contains(group.id + (failed ? "-failed" : "-active"))
+        let key = group.id + (failed ? "-failed" : "-active")
+        let related = group.series.map { series in activeTasks.filter { $0.seriesName == series } } ?? group.tasks
+        let season = SDDownloadEngine.seasonNumber(fromSeriesName: group.series)
+        let taskSorts = Set(related.compactMap(\.episodeSort))
+        let complete = Set((entry?.allItems ?? []).filter { ($0.seasonNumber ?? 1) == season }
+            .compactMap(\.episodeSort)).subtracting(taskSorts).count
+        let active = related.filter { !$0.isFailed }.count
+        let errors = related.filter(\.isFailed).count
+        let count = complete + active + errors
+        let progress = (Double(complete) + related.filter { !$0.isFailed }.map(\.progress).reduce(0, +)) / Double(max(1, count))
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                poster(entry?.cover ?? group.series.flatMap { taskCovers[$0] }, title: group.title).frame(width: 54, height: 72)
+                VStack(alignment: .leading, spacing: 7) {
+                    Button {
+                        if expanded { expandedTasks.remove(key) } else { expandedTasks.insert(key) }
+                    } label: {
+                        HStack {
+                            Text(group.title).font(PaperFont.serif(14, .medium)).lineLimit(1)
+                            Image(systemName: expanded ? "chevron.up" : "chevron.down").font(.system(size: 10))
+                        }.foregroundStyle(PaperColor.paperInk)
+                    }.buttonStyle(.plain)
+                    Text(group.series == nil ? stateLabel(group.tasks[0]) : "已完成 \(complete)/\(count) 集 · 下载中 \(active) · 失败 \(errors)")
+                        .font(PaperFont.cn(11)).foregroundStyle(PaperColor.paperInkSub)
+                    ProgressView(value: min(1, progress)).tint(PaperColor.paperCinnabar)
+                }
+                Spacer()
+                if failed {
+                    Button("重试") { group.tasks.forEach { service.retry(id: $0.id) } }
+                    Button("移除") { pendingFailureRemoval = group.tasks.map(\.id) }
+                } else {
+                    Button("取消下载") { pendingCancel = group.tasks.map(\.id) }
+                }
+            }.font(PaperFont.cn(11)).buttonStyle(.plain)
+            if expanded { ForEach(group.tasks) { activeRow($0) } }
+        }
+        .padding(12).background(RoundedRectangle(cornerRadius: 10).fill(PaperColor.paperField.opacity(0.55)))
     }
 
     private func activeRow(_ task: DownloadService.ActiveTask) -> some View {
@@ -227,7 +363,7 @@ struct MacDownloadsView: View {
                 if task.isFailed {
                     Button("重试") { service.retry(id: task.id); refreshTasks() }.buttonStyle(.plain)
                 } else {
-                    Button("取消") { service.cancel(id: task.id) }.buttonStyle(.plain)
+                    Button("取消") { pendingCancel = [task.id] }.buttonStyle(.plain)
                 }
                 Text(task.isFailed ? "失败" : stateLabel(task))
                     .font(PaperFont.cn(10))
@@ -266,53 +402,115 @@ struct MacDownloadsView: View {
     }
 
     private var completedList: some View {
-        Group {
-            if items.isEmpty {
-                emptyState("还没有已下载的视频", "下载完成的视频会列在这里")
-            } else {
+        VStack(alignment: .leading, spacing: 12) {
+            if let name = selectedSeries, let group = seriesGroups.first(where: { $0.name == name }) {
+                HStack {
+                    Button { selectedSeries = nil } label: { Label("返回下载库", systemImage: "chevron.left") }.buttonStyle(.plain)
+                    Text(group.displayName).font(PaperFont.serif(16, .medium))
+                    Spacer()
+                    Text("\(group.count) 集").font(PaperFont.cn(11)).foregroundStyle(PaperColor.paperFaint)
+                }.padding(.horizontal, 22).padding(.top, 12)
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(seriesGroups) { series in
-                            seriesHeader(series)
-                            if expandedSeries.contains(series.name) {
-                                ForEach(series.loose) { item in row(item, indent: true) }
-                                ForEach(series.seasons) { season in
-                                    seasonHeader(season)
-                                    ForEach(season.items) { item in row(item, indent: true) }
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(group.loose.sorted(by: episodeOrder)) { item in row(item, indent: false) }
+                        ForEach(group.seasons) { season in
+                            seasonHeader(season)
+                            ForEach(season.items.sorted(by: episodeOrder)) { item in row(item, indent: true) }
+                        }
+                    }.padding(.vertical, 8)
+                }
+            } else {
+                HStack {
+                    TextField("搜索已下载", text: $search).textFieldStyle(.roundedBorder).frame(maxWidth: 260)
+                    Spacer()
+                    Menu(sort.rawValue) { ForEach(LibrarySort.allCases, id: \.self) { value in Button(value.rawValue) { sort = value } } }
+                    Button(editing ? "完成" : "编辑") {
+                        editing.toggle(); if !editing { selectedCards = [] }
+                    }.buttonStyle(.plain)
+                    if editing {
+                        Button("删除所选 (\(selectedCards.count))") {
+                            pendingBulk = seriesGroups.filter { selectedCards.contains("series:" + $0.name) }.flatMap(\.allItems)
+                                + standalone.filter { selectedCards.contains("item:" + $0.id) }
+                        }.buttonStyle(.plain).foregroundStyle(PaperColor.paperCinnabar).disabled(selectedCards.isEmpty)
+                    }
+                }.font(PaperFont.cn(12)).padding(.horizontal, 22).padding(.top, 12)
+                if items.isEmpty {
+                    emptyState(libraryLoaded ? "还没有已下载的视频" : "正在读取下载库", "下载完成的视频会列在这里")
+                } else {
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 142, maximum: 220), spacing: 16)], spacing: 18) {
+                            ForEach(filteredGroups) { group in
+                                libraryCard(id: "series:" + group.name, title: group.displayName,
+                                            detail: "\(group.count) 集 · " + ByteCountFormatter.string(fromByteCount: group.bytes, countStyle: .file), image: group.cover) {
+                                    selectedSeries = group.name
                                 }
                             }
-                        }
-                        ForEach(standalone) { item in
-                            row(item, indent: false)
-                        }
+                            ForEach(filteredLoose) { item in
+                                libraryCard(id: "item:" + item.id, title: item.title,
+                                            detail: ByteCountFormatter.string(fromByteCount: item.sizeBytes ?? 0, countStyle: .file), image: nil) { reveal(item) }
+                            }
+                        }.padding(22)
                     }
-                    .padding(.vertical, 8)
                 }
             }
         }
     }
 
-    private func seriesHeader(_ group: SeriesGroup) -> some View {
-        let series = group.name
-        let expanded = expandedSeries.contains(series)
-        return HStack(spacing: 6) {
-            PaperChevronShape(pointsLeft: !expanded)
-                .stroke(PaperColor.paperIcon, lineWidth: 1.2)
-                .frame(width: 6.5, height: 13)
-            Text(series)
-                .font(PaperFont.cn(13))
-                .foregroundStyle(PaperColor.paperInk)
-            Text("\(group.count) 集")
-                .font(PaperFont.cn(11))
-                .foregroundStyle(PaperColor.paperFaint)
-            Spacer()
+    private var filteredGroups: [SeriesGroup] {
+        seriesGroups.filter { search.isEmpty || $0.displayName.localizedCaseInsensitiveContains(search) }.sorted {
+            switch sort {
+            case .newest: if $0.newest != $1.newest { return $0.newest > $1.newest }
+            case .oldest: if $0.newest != $1.newest { return $0.newest < $1.newest }
+            case .largest: if $0.bytes != $1.bytes { return $0.bytes > $1.bytes }
+            case .smallest: if $0.bytes != $1.bytes { return $0.bytes < $1.bytes }
+            }
+            return $0.name < $1.name
         }
-        .padding(.horizontal, 22)
-        .frame(height: 34)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if expanded { expandedSeries.remove(series) } else { expandedSeries.insert(series) }
+    }
+    private var filteredLoose: [SDLibraryItem] {
+        standalone.filter { search.isEmpty || $0.title.localizedCaseInsensitiveContains(search) }.sorted {
+            switch sort {
+            case .newest: return ($0.createdAt ?? .distantPast) > ($1.createdAt ?? .distantPast)
+            case .oldest: return ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast)
+            case .largest: return ($0.sizeBytes ?? 0) > ($1.sizeBytes ?? 0)
+            case .smallest: return ($0.sizeBytes ?? 0) < ($1.sizeBytes ?? 0)
+            }
         }
+    }
+    private func episodeOrder(_ lhs: SDLibraryItem, _ rhs: SDLibraryItem) -> Bool {
+        if lhs.episodeSort != rhs.episodeSort { return (lhs.episodeSort ?? Int.max) < (rhs.episodeSort ?? Int.max) }
+        return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+    }
+
+    private func poster(_ image: NSImage?, title: String) -> some View {
+        GeometryReader { geo in
+            ZStack {
+                Rectangle().fill(PaperColor.paperChipIdle)
+                if let image { Image(nsImage: image).resizable().scaledToFill() }
+                else { Image(systemName: "film").font(.system(size: 18)).foregroundStyle(PaperColor.paperFaint) }
+            }.frame(width: geo.size.width, height: geo.size.height).clipped()
+        }.clipShape(RoundedRectangle(cornerRadius: 8))
+    }
+
+    private func libraryCard(id: String, title: String, detail: String, image: NSImage?, action: @escaping () -> Void) -> some View {
+        Button {
+            if editing {
+                if selectedCards.contains(id) { selectedCards.remove(id) }
+                else { selectedCards.insert(id) }
+            } else { action() }
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                poster(image, title: title).aspectRatio(0.75, contentMode: .fit)
+                    .overlay(alignment: .topTrailing) {
+                        if editing {
+                            Image(systemName: selectedCards.contains(id) ? "checkmark.circle.fill" : "circle")
+                                .foregroundStyle(PaperColor.paperCinnabar).padding(8)
+                        }
+                    }
+                Text(title).font(PaperFont.cn(12)).foregroundStyle(PaperColor.paperInk).lineLimit(1)
+                Text(detail).font(PaperFont.cn(10)).foregroundStyle(PaperColor.paperFaint).lineLimit(1)
+            }.contentShape(Rectangle())
+        }.buttonStyle(.plain).help(title)
     }
 
     private func seasonHeader(_ season: SeasonGroup) -> some View {
@@ -332,11 +530,14 @@ struct MacDownloadsView: View {
 
     private func row(_ item: SDLibraryItem, indent: Bool) -> some View {
         HStack(spacing: 8) {
-            Text(item.title)
+            Text(item.episodeSort.map { "第 \($0) 集" } ?? item.title)
                 .font(PaperFont.cn(12))
                 .foregroundStyle(PaperColor.paperInk)
                 .lineLimit(1)
             Spacer()
+            Text(item.url.deletingLastPathComponent().path).lineLimit(1)
+                .truncationMode(.middle).font(PaperFont.cn(9)).foregroundStyle(PaperColor.paperFaint)
+                .help(item.url.path)
             if let size = item.sizeBytes, size > 0 {
                 Text(ByteCountFormatter.string(fromByteCount: size, countStyle: .file))
                     .font(PaperFont.cn(10))
@@ -345,7 +546,7 @@ struct MacDownloadsView: View {
             Button {
                 reveal(item)
             } label: {
-                Text("打开")
+                Text("在 Finder 中显示")
                     .font(PaperFont.cn(10))
                     .foregroundStyle(PaperColor.paperCinnabar)
             }
@@ -385,12 +586,28 @@ struct MacDownloadsView: View {
         .frame(maxWidth: .infinity)
     }
 
+    private static let posterImages: NSCache<NSString, NSImage> = {
+        let cache = NSCache<NSString, NSImage>()
+        cache.countLimit = 256
+        return cache
+    }()
+    private static func cachedImage(_ url: URL) -> NSImage? {
+        let stamp = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate?.timeIntervalSince1970 ?? 0
+        let key = (url.path + "#\(stamp)") as NSString
+        if let image = posterImages.object(forKey: key) { return image }
+        guard let image = NSImage(contentsOf: url) else { return nil }
+        posterImages.setObject(image, forKey: key)
+        return image
+    }
+
     private func refresh() {
+        if scanRunning { scanPending = true; return }
+        scanRunning = true
         lastLibraryRevision = service.libraryRevision()
         scanGeneration += 1
         let generation = scanGeneration
         DispatchQueue.global(qos: .utility).async {
-            let scanned = SDLibrary.scan()
+            let scanned = SDLibrary.scanAll()
             // 一次分组在后台完成，SwiftUI body 不再为每部剧、每一季反复遍历全库。
             let bySeries = Dictionary(grouping: scanned.compactMap { item -> (String, SDLibraryItem)? in
                 item.seriesName.map { ($0, item) }
@@ -403,26 +620,40 @@ struct MacDownloadsView: View {
                 let seasons = bySeason.keys.sorted().map { number in
                     SeasonGroup(number: number, items: bySeason[number, default: []].map { $0.1 })
                 }
+                let identity = SDDramaCache.seriesIdentity(forSeriesName: name)
+                let displayName = identity.flatMap { SDDramaCache.load(site: $0.site, dramaID: $0.dramaID)?.name } ?? name
+                let coverURL = identity.flatMap { MacDramaPoster.cached(site: $0.site, dramaID: $0.dramaID) }
+                let folderCover = episodes.first.map { $0.url.deletingLastPathComponent().appendingPathComponent("cover.jpg") }
+                let image = (coverURL ?? folderCover).flatMap { Self.cachedImage($0) }
                 return SeriesGroup(name: name, loose: episodes.filter { $0.seasonNumber == nil },
-                                   seasons: seasons, count: episodes.count)
+                                   seasons: seasons, count: episodes.count, displayName: displayName,
+                                   cover: image, bytes: episodes.reduce(0) { $0 + ($1.sizeBytes ?? 0) },
+                                   newest: episodes.compactMap(\.createdAt).max() ?? .distantPast)
             }
             let loose = scanned.filter { $0.seriesName == nil }
             DispatchQueue.main.async {
                 guard scanGeneration == generation else { return }
-                let oldNames = Set(seriesGroups.map(\.name))
-                let names = Set(groups.map(\.name))
-                expandedSeries = expandedSeries.intersection(names).union(names.subtracting(oldNames))
+                scanRunning = false
+                libraryLoaded = true
                 items = scanned
                 seriesGroups = groups
                 standalone = loose
+                if scanPending { scanPending = false; refresh() }
             }
         }
     }
 
     private func refreshTasks() {
         let tasks = service.activeTasks()
-        if tasks != activeTasks {
-            activeTasks = tasks
+        if tasks != activeTasks { activeTasks = tasks }
+        for task in tasks {
+            guard let series = task.seriesName, taskCovers[series] == nil, !loadingCoverKeys.contains(series),
+                  let site = task.site, let dramaID = task.dramaID else { continue }
+            loadingCoverKeys.insert(series)
+            DispatchQueue.global(qos: .utility).async {
+                let image = MacDramaPoster.cached(site: site, dramaID: dramaID).flatMap { NSImage(contentsOf: $0) }
+                DispatchQueue.main.async { if let image { taskCovers[series] = image } }
+            }
         }
     }
 }

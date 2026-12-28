@@ -19,6 +19,8 @@ enum DownloadPreferences {
         set { UserDefaults.standard.set(newValue, forKey: "sd.retentionIncludesMP4") }
     }
 
+    static let cleanupDidFinish = Notification.Name("SmartDownloader.CleanupDidFinish")
+    static var lastCleanupSummary: String? { UserDefaults.standard.string(forKey: "sd.lastCleanupSummary") }
     static func cleanOnLaunch() {
         let days = retentionDays
         guard days > 0 else { return }
@@ -26,12 +28,19 @@ enum DownloadPreferences {
         DispatchQueue.global(qos: .utility).async {
             let candidates = SDStaleCleaner.candidates(olderThanDays: days, includeMP4: includeMP4)
             guard !candidates.isEmpty else { return }
-            let removed = SDStaleCleaner.clean(candidates: candidates) { candidate in
+            var bytes: Int64 = 0
+            let removed = SDStaleCleaner.clean(candidates: candidates, onRemoved: { bytes += $0.bytes }, playedGuard: { candidate in
                 let playlist = candidate.playbackURL
                 let identity = SDEpisodeActions.identity(seriesName: candidate.seriesName,
                                                          sort: candidate.sort,
                                                          playlistURL: playlist)
-                return SDEpisodeActions.actions(for: identity).positionTotal > 0
+                let actions = SDEpisodeActions.actions(for: identity)
+                return actions.positionTotal > 0 || actions.liked || actions.saved || retentionDays <= 0
+            })
+            if removed > 0 {
+                let summary = "最近自动清理：\(removed) 集 · 释放 \(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))"
+                UserDefaults.standard.set(summary, forKey: "sd.lastCleanupSummary")
+                DispatchQueue.main.async { NotificationCenter.default.post(name: cleanupDidFinish, object: nil) }
             }
             print("MAC_DBG [cleanup] launch clean removed=\(removed)/\(candidates.count)")
         }

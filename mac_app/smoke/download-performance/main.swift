@@ -49,7 +49,7 @@ final class StressFetcher: SDFetching, @unchecked Sendable {
 }
 
 let fetcher = StressFetcher()
-let service = DownloadService(fetcher: fetcher)
+let service = DownloadService(fetcher: fetcher, restoreRecovery: false)
 var delivered = 0
 var errors = 0
 var progressDeliveries = 0
@@ -102,7 +102,7 @@ struct SuccessFetcher: SDFetching {
     }
 }
 let fixture = try Data(contentsOf: root.appendingPathComponent("fixture.ts"))
-let successful = DownloadService(fetcher: SuccessFetcher(fixture: fixture))
+let successful = DownloadService(fetcher: SuccessFetcher(fixture: fixture), restoreRecovery: false)
 let previousMP4 = root.appendingPathComponent("success0.mp4")
 try Data("old verified MP4".utf8).write(to: previousMP4)
 var exported = Set<String>()
@@ -126,7 +126,7 @@ print("PASS three real MP4 remux outputs, prior same-name file preserved")
 
 // Test cancellation of exactly one queued task. Remaining tasks must keep their own identity.
 let scopedFetcher = StressFetcher()
-let scoped = DownloadService(fetcher: scopedFetcher)
+let scoped = DownloadService(fetcher: scopedFetcher, restoreRecovery: false)
 let ids = (0..<5).map { i in
     scoped.startTaskID(SDDownloadTask(url: "https://mock.invalid/scoped\(i)/index.m3u8", title: "scoped\(i)"))!
 }
@@ -143,7 +143,7 @@ let prior = root.appendingPathComponent("preserve.mp4")
 try Data("prior".utf8).write(to: prior)
 let failed = DownloadService(fetcher: SuccessFetcher(fixture: fixture), exporter: { _, _ in
     throw SDDownloadError.network("synthetic remux failure")
-})
+}, restoreRecovery: false)
 let failedID = failed.startTaskID(SDDownloadTask(url: "https://mock.invalid/failure/index.m3u8", title: "preserve"))!
 precondition(until(10) { failed.status(id: failedID)["state"] as? String == "error" })
 precondition(failed.activeTasks().contains { $0.id == failedID && $0.isFailed })
@@ -155,7 +155,7 @@ let cancellable = DownloadService(fetcher: SuccessFetcher(fixture: fixture), exp
     entered.signal()
     gate.wait()
     return try SDMP4Exporter.export(playlist: playlist, preferredName: title)
-})
+}, restoreRecovery: false)
 let cancelID = cancellable.startTaskID(SDDownloadTask(url: "https://mock.invalid/cancel/index.m3u8", title: "preserve"))!
 var exportEntered = false
 precondition(until(10) {
@@ -175,10 +175,18 @@ let retryable = DownloadService(fetcher: SuccessFetcher(fixture: fixture), expor
     attempts += 1
     if attempts == 1 { throw SDDownloadError.network("one-time remux failure") }
     return try SDMP4Exporter.export(playlist: playlist, preferredName: name)
-})
+}, restoreRecovery: false)
 let retryID = retryable.startTaskID(SDDownloadTask(url: "https://mock.invalid/retry/index.m3u8", title: "retry"))!
 precondition(until(10) { retryable.status(id: retryID)["state"] as? String == "error" })
 retryable.retry(id: retryID)
 precondition(until(10) { retryable.status(id: retryID)["state"] as? String == "done" })
 precondition(attempts == 2 && retryable.activeTasks().isEmpty)
 print("PASS failed remux visible and retry from retained HLS")
+
+// Restore a persisted failed HLS from a separate service instance and export without a new HTTP request.
+let recovered = DownloadService(fetcher: StressFetcher(), restoreRecovery: true)
+precondition(until(10) { recovered.activeTasks().contains { $0.id == failedID && $0.isFailed } })
+recovered.retry(id: failedID)
+precondition(until(10) { recovered.status(id: failedID)["state"] as? String == "done" })
+precondition(try! String(contentsOf: prior, encoding: .utf8) == "prior")
+print("PASS failed HLS restored in a new download service and remuxed without network")

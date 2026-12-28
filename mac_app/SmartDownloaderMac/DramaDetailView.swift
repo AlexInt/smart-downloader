@@ -627,6 +627,7 @@ struct DramaDetailView: View {
             }
         }
         .help(cellHelp(episode, phase: phase))
+        .accessibilityLabel(cellHelp(episode, phase: phase))
     }
 
     /// 边缘进度环：**沿格子的圆角矩形走**（iOS `PaperEpisodeCell.progressRing` 就是
@@ -670,7 +671,7 @@ struct DramaDetailView: View {
         case .done:
             badgeChip(tint: Color.white.opacity(0.92),
                       background: Color.white.opacity(0.16)) {
-                Image(systemName: "folder.fill").font(.system(size: 8.5, weight: .semibold))
+                Image(systemName: "folder.fill").font(.system(size: 11, weight: .semibold))
             }
         case .failed:
             badgeChip(tint: .white,
@@ -688,8 +689,8 @@ struct DramaDetailView: View {
             if playable {
                 badgeChip(tint: .white,
                           background: Color.white.opacity(0.20)) {
-                    Image(systemName: "arrow.down")
-                        .font(.system(size: 9.5, weight: .bold))
+                    Image(systemName: "arrow.down.to.line")
+                        .font(.system(size: 10.5, weight: .semibold))
                 }
             }
         case .queued, .active:

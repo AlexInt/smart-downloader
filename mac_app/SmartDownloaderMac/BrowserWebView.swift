@@ -430,7 +430,7 @@ struct BrowserWebView: NSViewRepresentable {
                         let name = cached?.name ?? pageName
                         let sort = target.episodeNumber
                         if let entry = cached?.episodes.first(where: { $0.sort == sort }) {
-                            episode = DownloadService.EpisodeTask(site: target.site, dramaID: target.dramaID, episodeID: entry.id, sort: sort, title: title)
+                            episode = DownloadService.EpisodeTask(site: target.site, dramaID: target.dramaID, episodeID: entry.id, sort: sort, title: title, seriesTitle: name)
                         }
                         let storage = SDDramaCache.storageName(for: name, site: target.site, dramaID: target.dramaID)
                         task = SDDownloadTask(url: url, title: title, seriesName: storage,
