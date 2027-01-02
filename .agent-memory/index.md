@@ -61,4 +61,5 @@
 
 | 日期 | 记忆 | 主题 | 状态 |
 | --- | --- | --- | --- |
+| 2027-01-02 | [mac-poster-single-style](sessions/2027-01-02-mac-poster-single-style.md) | Mac 原生海报卡片外观与尺寸收口 | done |
 | 2027-01-02 | [recommendation-title-metadata](sessions/2027-01-02-recommendation-title-metadata.md) | Mac 猜你喜欢剧名与播放量字段修复 | done |

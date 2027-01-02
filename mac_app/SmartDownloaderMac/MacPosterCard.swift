@@ -4,22 +4,24 @@ import SwiftDownloadCore
 
 /// 所有原生海报墙使用同一个卡片。调用方只传真实展示数据和操作，不复制角标/文字/hover。
 struct MacPosterCard: View {
+    // Mac 所有原生海报墙尺寸统一；窗口宽度只决定列数。
+    static let width: CGFloat = 150
+    static let spacing: CGFloat = 16
+    static var columns: [GridItem] {
+        [GridItem(.adaptive(minimum: width, maximum: width), spacing: spacing, alignment: .top)]
+    }
+
     let title: String
     var image: NSImage? = nil
     var metadata = SDDramaCardMetadata()
     var badge: SDPosterBadge? = nil
     var showsUpdateBorder = false
     var selection: Bool? = nil
-    /// 剧集页是独立深色外观；我的和下载使用系统纸本主题。
-    var dark = false
     let action: () -> Void
 
-    private var ink: Color { dark ? .white : PaperColor.paperInk }
-    private var secondary: Color { dark ? .white.opacity(0.66) : PaperColor.paperInkSub }
-    private var statInk: Color { dark ? .white.opacity(0.85) : PaperColor.paperCinnabar }
     private var border: Color {
         if showsUpdateBorder { return PaperColor.paperGold }
-        return dark ? .white.opacity(0.13) : PaperColor.paperRule
+        return PaperColor.paperRule
     }
 
     var body: some View {
@@ -28,21 +30,22 @@ struct MacPosterCard: View {
                 cover
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title)
-                        .font(PaperFont.cn(12, .medium)).foregroundStyle(ink)
+                        .font(PaperFont.cn(12, .medium)).foregroundStyle(PaperColor.paperInk)
                         .lineLimit(1).frame(height: 17, alignment: .leading)
                     Text(metadata.tags ?? "—")
-                        .font(PaperFont.cn(10)).foregroundStyle(secondary)
+                        .font(PaperFont.cn(10)).foregroundStyle(PaperColor.paperInkSub)
                         .lineLimit(1).frame(height: 14, alignment: .leading)
                     HStack(spacing: 4) {
-                        Image(systemName: "play.fill").font(.system(size: 8)).foregroundStyle(secondary)
+                        Image(systemName: "play.fill").font(.system(size: 8)).foregroundStyle(PaperColor.paperInkSub)
                         Text(metadata.displayPlayCount).font(PaperFont.cn(10, .medium))
-                            .foregroundStyle(statInk).lineLimit(1)
+                            .foregroundStyle(PaperColor.paperCinnabar).lineLimit(1)
                     }.frame(height: 14, alignment: .leading)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 6)
             }
+            .frame(width: Self.width)
             .clipShape(RoundedRectangle(cornerRadius: 8))
             .overlay {
                 RoundedRectangle(cornerRadius: 8)
@@ -51,14 +54,12 @@ struct MacPosterCard: View {
             }
             .contentShape(RoundedRectangle(cornerRadius: 8))
         }
-        .buttonStyle(PosterHoverButtonStyle(enabled: selection == nil,
-                                           surface: dark ? .white.opacity(0.12) : PaperColor.posterHover,
-                                           outline: dark ? .white.opacity(0.26) : PaperColor.posterHoverLine))
+        .buttonStyle(PosterHoverButtonStyle(enabled: selection == nil))
     }
 
     private var cover: some View {
         Rectangle()
-            .fill(dark ? .white.opacity(0.06) : PaperColor.paperChipIdle)
+            .fill(PaperColor.paperChipIdle)
             .aspectRatio(0.75, contentMode: .fit)
             .overlay {
                 GeometryReader { geo in
@@ -66,7 +67,7 @@ struct MacPosterCard: View {
                         if let image {
                             Image(nsImage: image).resizable().scaledToFill()
                         } else {
-                            Image(systemName: "film").font(.system(size: 18)).foregroundStyle(secondary)
+                            Image(systemName: "film").font(.system(size: 18)).foregroundStyle(PaperColor.paperInkSub)
                         }
                     }
                     .frame(width: geo.size.width, height: geo.size.height)
@@ -95,7 +96,7 @@ struct MacPosterCard: View {
                 if let selection {
                     Image(systemName: selection ? "checkmark.circle.fill" : "circle")
                         .font(.system(size: 16, weight: .medium))
-                        .foregroundStyle(selection ? PaperColor.paperCinnabar : secondary)
+                        .foregroundStyle(selection ? PaperColor.paperCinnabar : PaperColor.paperInkSub)
                         .padding(3)
                         .background(PaperColor.paper.opacity(0.9), in: Circle())
                         .padding(6)

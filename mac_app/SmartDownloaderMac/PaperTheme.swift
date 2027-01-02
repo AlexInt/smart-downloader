@@ -77,23 +77,19 @@ struct PaperCloseShape: Shape {
 /// 海报墙专用：保持原网格占位与按钮行为，悬停仅改变渲染。
 struct PosterHoverButtonStyle: ButtonStyle {
     var enabled = true
-    var surface = PaperColor.posterHover
-    var outline = PaperColor.posterHoverLine
 
     func makeBody(configuration: Configuration) -> some View {
-        HoverLabel(content: configuration.label, enabled: enabled, surface: surface, outline: outline)
+        HoverLabel(content: configuration.label, enabled: enabled)
     }
 
     private struct HoverLabel<Content: View>: View {
         let content: Content
         let enabled: Bool
-        let surface: Color
-        let outline: Color
         @State private var hovered = false
 
         var body: some View {
             content
-                .modifier(PosterHoverSurface(active: enabled && hovered, surface: surface, outline: outline))
+                .modifier(PosterHoverSurface(active: enabled && hovered))
                 .contentShape(Rectangle())
                 .onHover { hovered = $0 }
         }
@@ -104,21 +100,22 @@ struct PosterHoverButtonStyle: ButtonStyle {
 /// 背景与描边均为装饰层，不扩大点击区域，不盖住封面金边或按钮。
 struct PosterHoverSurface: ViewModifier {
     let active: Bool
-    var surface = PaperColor.posterHover
-    var outline = PaperColor.posterHoverLine
 
     func body(content: Content) -> some View {
         content
+            // 海报纸底不透出宿主页面颜色，hover 也只使用统一主题。
+            .background(active ? PaperColor.posterHover : PaperColor.paper,
+                        in: RoundedRectangle(cornerRadius: 8))
             .background {
                 RoundedRectangle(cornerRadius: 12)
-                    .fill(surface).padding(-4)
+                    .fill(PaperColor.posterHover).padding(-4)
                     .shadow(color: .black.opacity(0.16), radius: 4, y: 2)
                     .opacity(active ? 1 : 0)
                     .allowsHitTesting(false)
             }
             .overlay {
                 RoundedRectangle(cornerRadius: 12)
-                    .strokeBorder(outline, lineWidth: 1).padding(-4)
+                    .strokeBorder(PaperColor.posterHoverLine, lineWidth: 1).padding(-4)
                     .opacity(active ? 1 : 0)
                     .allowsHitTesting(false)
             }

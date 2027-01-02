@@ -225,7 +225,7 @@ struct MacProfileView: View {
     }
 
     private func posterGrid(_ items: [Item]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 16)], spacing: 16) {
+        LazyVGrid(columns: MacPosterCard.columns, alignment: .leading, spacing: MacPosterCard.spacing) {
             ForEach(items) { item in
                 card(item)
             }
@@ -243,7 +243,6 @@ struct MacProfileView: View {
             print("MAC_DBG [Profile] tap id=\(item.target.dramaID) name=\(item.name)")
             onOpenDrama(item.target)
         }
-        .frame(width: 150)
         .help(item.update?.hasUpdate == true ? "\(item.name) · 有新集" : item.name)
         .contextMenu {
             if let update = item.update, update.hasUpdate, let latest = update.latestSort {

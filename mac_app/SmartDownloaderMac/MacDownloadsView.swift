@@ -464,7 +464,7 @@ struct MacDownloadsView: View {
                     emptyState(libraryLoaded ? "还没有已下载的视频" : "正在读取下载库", "下载完成的视频会列在这里")
                 } else {
                     ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 142, maximum: 220), spacing: 16)], spacing: 18) {
+                        LazyVGrid(columns: MacPosterCard.columns, alignment: .leading, spacing: MacPosterCard.spacing) {
                             ForEach(filteredGroups) { group in
                                 libraryCard(id: "series:" + group.id, title: group.displayName,
                                             countText: "\(group.count) 集", sizeText: ByteCountFormatter.string(fromByteCount: group.bytes, countStyle: .file), image: group.cover, metadata: group.metadata) {

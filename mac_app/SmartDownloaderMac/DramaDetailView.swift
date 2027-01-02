@@ -447,7 +447,7 @@ struct DramaDetailView: View {
                         Spacer(minLength: 0)
                     }
                     ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: 14) {
+                        HStack(alignment: .top, spacing: MacPosterCard.spacing) {
                             ForEach(viewModel.related, id: \.videoID) { item in
                                 relatedCard(item)
                             }
@@ -466,14 +466,12 @@ struct DramaDetailView: View {
         let metadata = SDDramaCardMetadata(playCount: item.playCount, playCountText: item.playCountText, tags: item.tags)
         return MacPosterCard(title: title, image: item.cover.flatMap { NSImage(contentsOfFile: $0) },
                              metadata: metadata,
-                             badge: .recommendation(status: item.serializeStatusText, access: item.contentAccessType),
-                             dark: true) {
+                             badge: .recommendation(status: item.serializeStatusText, access: item.contentAccessType)) {
             if let target = viewModel.relatedTarget(for: item) {
                 print("MAC_DBG [Related] tap id=\(item.videoID ?? -1) title=\(item.title ?? "nil")")
                 onOpenDrama(target)
             }
         }
-        .frame(width: 116)
         .help(title)
     }
 
