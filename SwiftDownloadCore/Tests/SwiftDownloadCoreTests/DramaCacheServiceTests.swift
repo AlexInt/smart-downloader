@@ -334,6 +334,65 @@ final class DramaCacheServiceTests: XCTestCase {
         XCTAssertEqual(values["\(site)#13"]?.displayPlayCount, "—")
     }
 
+    func testV6MigrationAddsRecommendationTagsWithoutRewritingExistingData() throws {
+        let site = "https://smoke.test"
+        SDDramaCache.saveInfo(site: site, dramaID: "1", name: "测试剧", updateStatus: nil, cover: nil,
+            intro: nil, tags: "校园 悬疑", episodeCount: 1, apiDetail: nil, pageMeta: nil,
+            episodes: [SDCachedEpisode(id: 77, sort: 1, playable: true)], dbURL: dbURL)
+        let db = try XCTUnwrap(SDDramaDatabase.open(dbURL: dbURL))
+        XCTAssertEqual(sqlite3_exec(db, """
+            INSERT INTO drama_favorites (site,drama_id,updated_at,dirty) VALUES ('https://smoke.test','1',123,0);
+            DROP TABLE drama_recommendation_tags;
+            PRAGMA user_version=6;
+            """, nil, nil, nil), SQLITE_OK)
+        sqlite3_close(db)
+        XCTAssertTrue(SDDramaCache.saveRecommendationTags(site: site, videoID: 2,
+            tags: "冒险 旅行", dbURL: dbURL))
+        XCTAssertEqual(SDDramaCache.authoritativeRecommendationTags(site: site, videoIDs: [1,2], dbURL: dbURL),
+                       [1: "校园 / 悬疑", 2: "冒险 / 旅行"])
+        XCTAssertEqual(SDDramaCache.load(site: site, dramaID: "1", dbURL: dbURL)?.episodes.map(\.id), [77])
+        XCTAssertNil(SDDramaCache.load(site: site, dramaID: "2", dbURL: dbURL))
+        let migrated = try XCTUnwrap(SDDramaDatabase.open(dbURL: dbURL))
+        defer { sqlite3_close(migrated) }
+        var stmt: OpaquePointer?
+        XCTAssertEqual(sqlite3_prepare_v2(migrated, "SELECT updated_at,dirty FROM drama_favorites WHERE drama_id='1'", -1, &stmt, nil), SQLITE_OK)
+        defer { sqlite3_finalize(stmt) }
+        XCTAssertEqual(sqlite3_step(stmt), SQLITE_ROW)
+        XCTAssertEqual(sqlite3_column_int(stmt, 0), 123)
+        XCTAssertEqual(sqlite3_column_int(stmt, 1), 0)
+    }
+
+    func testRecommendationTagsUseIndependentAuthoritativeCacheBeforeListTag() throws {
+        let site = "https://smoke.test"
+        let db = try XCTUnwrap(SDDramaDatabase.open(dbURL: dbURL))
+        defer { sqlite3_close(db) }
+        // 直接造完整标签缓存，验证现有推荐渲染路径，而不是先写实现。
+        XCTAssertEqual(sqlite3_exec(db, """
+            CREATE TABLE IF NOT EXISTS drama_recommendation_tags (
+                site TEXT NOT NULL, drama_id TEXT NOT NULL, tags TEXT NOT NULL,
+                checked_at REAL NOT NULL, PRIMARY KEY (site, drama_id)
+            );
+            INSERT INTO drama_recommendation_tags VALUES ('https://smoke.test','42','校园 悬疑 都市', 1);
+            """, nil, nil, nil), SQLITE_OK)
+        let card = SDRecommendation(videoID: 42, title: "样张", cover: "/tmp/cover.jpg",
+            tags: "校园", playCount: 53000, playCountText: "5.3万",
+            serializeStatusText: "新", contentAccessType: nil)
+        SDDramaCache.saveRelated(site: site, dramaID: "1", items: [card], dbURL: dbURL)
+        let result = SDDramaCache.enrichedRecommendations(site: site, items:
+            SDDramaCache.relatedDramas(site: site, dramaID: "1", dbURL: dbURL), dbURL: dbURL)
+        XCTAssertEqual(result.first?.tags, "校园 / 悬疑 / 都市")
+        XCTAssertEqual(result.first?.videoID, card.videoID)
+        XCTAssertEqual(result.first?.cover, card.cover)
+        XCTAssertEqual(result.first?.playCount, card.playCount)
+        XCTAssertNil(SDDramaCache.load(site: site, dramaID: "42", dbURL: dbURL),
+                     "补查卡片不能创建空详情或剧集记录")
+        SDDramaCache.saveInfo(site: site, dramaID: "42", name: "样张", updateStatus: nil,
+            cover: nil, intro: nil, tags: "悬疑 旅行", episodeCount: 1, apiDetail: nil,
+            pageMeta: nil, episodes: [SDCachedEpisode(id: 77, sort: 1, playable: true)], dbURL: dbURL)
+        XCTAssertEqual(SDDramaCache.enrichedRecommendations(site: site, items: [card], dbURL: dbURL)
+            .first?.tags, "悬疑 / 旅行", "新鲜详情优先")
+    }
+
     func testPosterBadgeSceneDataAndRecommendationEnrichment() {
         let site = "https://smoke.test"
         XCTAssertEqual(SDDramaCardMetadata.parseCount("6.6W播放"), 66_000)

@@ -83,6 +83,25 @@ final class DramaAPITests: XCTestCase {
         XCTAssertEqual(loginCount, 1, "token 命中缓存后不得重复登录")
     }
 
+    func testRecommendationTagsDoNotRequireEpisodeList() throws {
+        let source = "USERNAME = \"dev\"\nPASSWORD = \"secret\"\nAES_KEY = \"\(key)\"\nAES_IV = \"\(iv)\"\n"
+        var plays = 0
+        let session = SDDramaSession(target: SDDramaTarget(site: "https://smoke.test", dramaID: "42", episodeNumber: 1),
+            source: source, defaults: defaults) { _, path, _, extra, _ in
+            if path == "api/account/login" { return ["data": ["token": "fixture"]] }
+            XCTAssertEqual(extra["playlet_id"], "42")
+            plays += 1
+            if plays == 1 { return ["data": ["tags": ["校园", "悬疑", "校园"]]] }
+            if plays == 2 { return ["data": ["tags": "城市 旅行"]] }
+            if plays == 3 { return ["data": ["tags": [String]()]] }
+            return ["data": [:]]
+        }
+        XCTAssertEqual(try session.fetchRecommendationTags(), "校园 / 悬疑")
+        XCTAssertEqual(try session.fetchRecommendationTags(), "城市 / 旅行")
+        XCTAssertEqual(try session.fetchRecommendationTags(), "")
+        XCTAssertNil(try session.fetchRecommendationTags())
+    }
+
     func testFreshVideoURLRefetchesAndReportsMissing() throws {
         let source = "USERNAME = \"dev\"\nPASSWORD = \"secret\"\nAES_KEY = \"\(key)\"\nAES_IV = \"\(iv)\"\n"
         var callCount = 0

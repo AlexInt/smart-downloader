@@ -13,7 +13,7 @@ import SQLite3
 let SD_SQLITE_TRANSIENT = unsafeBitCast(OpaquePointer(bitPattern: -1), to: sqlite3_destructor_type.self)
 
 public enum SDDramaDatabase {
-    public static let schemaVersion = 6
+    public static let schemaVersion = 7
     private static let cacheDBName = "drama_cache.sqlite3"
     private static var migrated = false
     private static let migrationLock = NSLock()
@@ -113,18 +113,18 @@ public enum SDDramaDatabase {
 
     private static func migrate(_ db: OpaquePointer?, from version: Int) -> Bool {
         let migrated = writeTransaction(db) {
-            createBaseTables(db)
+            guard createBaseTables(db) else { return false }
             addMissingColumns(db)
             let favorites = [("updated_at", "INTEGER"), ("deleted_at", "INTEGER"),
                              ("dirty", "INTEGER NOT NULL DEFAULT 0")]
             addColumns(db, table: "drama_favorites", columns: favorites)
             guard version < schemaVersion else { return true }
-            return execWrite(db, """
+            if version < 6, !execWrite(db, """
                 UPDATE drama_favorites SET
                     updated_at = COALESCE(\(SDFavoriteTime.createdAtMillisecondsSQL), 0), dirty = 1
                 WHERE updated_at IS NULL AND deleted_at IS NULL;
-                """, what: "favorite migration", bindValues: { _ in })
-                && sqlite3_exec(db, "PRAGMA user_version = \(schemaVersion);", nil, nil, nil) == SQLITE_OK
+                """, what: "favorite migration", bindValues: { _ in }) { return false }
+            return sqlite3_exec(db, "PRAGMA user_version = \(schemaVersion);", nil, nil, nil) == SQLITE_OK
         }
         if migrated, version < schemaVersion {
             print("CACHE OK[migrate] user_version \(version) -> \(schemaVersion)")
@@ -140,7 +140,7 @@ public enum SDDramaDatabase {
         return Int(sqlite3_column_int(stmt, 0))
     }
 
-    private static func createBaseTables(_ db: OpaquePointer?) {
+    private static func createBaseTables(_ db: OpaquePointer?) -> Bool {
         let schema = """
         CREATE TABLE IF NOT EXISTS series_storage (
             site TEXT NOT NULL,
@@ -194,6 +194,10 @@ public enum SDDramaDatabase {
             position INTEGER, updated_at TEXT,
             PRIMARY KEY (site, drama_id, related_video_id)
         );
+        CREATE TABLE IF NOT EXISTS drama_recommendation_tags (
+            site TEXT NOT NULL, drama_id TEXT NOT NULL, tags TEXT NOT NULL,
+            checked_at REAL NOT NULL, PRIMARY KEY (site, drama_id)
+        );
         CREATE TABLE IF NOT EXISTS drama_favorites (
             site TEXT NOT NULL,
             drama_id TEXT NOT NULL,
@@ -213,12 +217,15 @@ public enum SDDramaDatabase {
         """
         if sqlite3_exec(db, schema, nil, nil, nil) != SQLITE_OK {
             fail(db, "base schema")
+            return false
         }
         if !columnNames(db, table: "drama_cache").contains("tags") {
             if sqlite3_exec(db, "ALTER TABLE drama_cache ADD COLUMN tags TEXT;", nil, nil, nil) != SQLITE_OK {
                 fail(db, "add column drama_cache.tags TEXT")
+                return false
             }
         }
+        return true
     }
 
     /// v2：详情接口整包落库需要的列。逐列查 table_info 再 ALTER，缺哪列补哪列

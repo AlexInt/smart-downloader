@@ -94,6 +94,7 @@ struct DramaDetailView: View {
             .onReceive(NotificationCenter.default.publisher(for: SDDramaFavorites.didApplySync)) { _ in
                 viewModel.reloadSyncedFavorite()
             }
+            .onDisappear { viewModel.stopRelatedTagPrefetch() }
             .onAppear {
                 viewModel.load()
                 #if DEBUG

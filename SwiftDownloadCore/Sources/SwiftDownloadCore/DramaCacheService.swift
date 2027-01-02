@@ -677,6 +677,22 @@ public enum SDDramaCache {
         return result
     }
 
+    /// 补查标签单独落库，绝不创建详情空壳、重写集列表或改变下载/收藏状态。
+    @discardableResult
+    static func saveRecommendationTags(site: String, videoID: Int, tags: String, dbURL: URL? = nil) -> Bool {
+        guard videoID > 0, !refusesFixture(site: site, dbURL: dbURL, what: "recommendation tags"),
+              let db = openDB(dbURL) else { return false }
+        defer { sqlite3_close(db) }
+        return SDDramaDatabase.execWrite(db, """
+            INSERT INTO drama_recommendation_tags (site, drama_id, tags, checked_at) VALUES (?,?,?,?)
+            ON CONFLICT(site, drama_id) DO UPDATE SET tags=excluded.tags, checked_at=excluded.checked_at;
+            """, what: "recommendation tags") { stmt in
+            SDBind.text(stmt, 1, site); SDBind.text(stmt, 2, String(videoID))
+            SDBind.text(stmt, 3, SDDramaCardMetadata(tags: tags).tags ?? "")
+            sqlite3_bind_double(stmt, 4, Date().timeIntervalSince1970)
+        }
+    }
+
     public static func saveRelated(site: String, dramaID: String,
                                    items: [SDRecommendation], dbURL: URL? = nil) {
         guard !refusesFixture(site: site, dbURL: dbURL, what: "saveRelated") else { return }

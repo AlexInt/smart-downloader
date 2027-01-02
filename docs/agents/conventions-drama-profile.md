@@ -77,3 +77,7 @@
 - **海报卡提示**：`PosterCardModel.showsUpdateBorder` 描边由 1.5pt `paperCinnabar` 改为 1.5pt `paperGold`（#B8892F，2026-11-21 用户反馈朱砂红不明显）。
 - **播放页回执**：`PlayerFeedViewModel.pageSettled` 在 slot 可播时调用 `DramaUpdateStore.acknowledgeIfTracked`（只 UPDATE 已存在状态行，不给未收藏剧插行）；从剧集页直接播放时 `DramaPageViewModel.acknowledgeUpdate(seen:)` 同步抬高基线。
 - 验收：DB 注入 baseline 8 / latest 12 后，9–12 格显示「新」；播放 9 后 9 的标记消失、10–12 仍在；播放 12 后海报金边与全部「新」消失。
+
+## Mac 猜你喜欢标签补查（2027-01-02）
+
+标签列表页只能提供当前分类，不能冒充剧的完整标签。卡片先显示缓存，优先读取自己的详情标签，其次独立 `drama_recommendation_tags`，最后使用列表分类。共享 `SDRecommendationTagLoader` 仅为当前推荐快照最多 10 部补查，进程总并发 3，按站点+剧号合并；缓存命中不联网，失败暂保留分类并退避 60 秒。关闭/切换页面取消订阅并跳过未开始的旧任务，已发请求仅可缓存；快照代次守卫后按剧号更新标签。补查不写详情空壳或 episodeAll，也不改变原有推荐卡样式、身份及导航。

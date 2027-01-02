@@ -136,6 +136,15 @@ public final class SDDramaSession {
                               cover: cover, intro: intro, tags: tags, episodeCount: episodeCount)
     }
 
+    /// 推荐卡预取只提取真实标签，不要求 episodeAll，也不保存整包或集列表。
+    public func fetchRecommendationTags() throws -> String? {
+        let constants = try self.constants()
+        let token = login(constants)
+        let response = try fetchDramaData(constants, token: token)
+        guard let drama = response["data"] as? [String: Any] else { return nil }
+        return SDDramaCardMetadata.detailTags(drama["tags"])
+    }
+
     /// 每集下载前重调接口取新鲜直链（auth_key 有时效）。
     public func freshVideoURL(for episodeID: Int) throws -> String {
         let constants = try self.constants()

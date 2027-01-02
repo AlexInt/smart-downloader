@@ -65,11 +65,20 @@ public struct SDDramaCardMetadata: Equatable, Sendable {
         }.map(\.element)
     }
 
+    /// nil = 字段缺失/类型错误；空字符串 = 接口明确没有标签。
+    static func detailTags(_ value: Any?) -> String? {
+        let raw: String
+        if let list = value as? [String] { raw = list.joined(separator: " ") }
+        else if let text = value as? String { raw = text }
+        else { return nil }
+        return SDDramaCardMetadata(tags: raw).tags ?? ""
+    }
+
     static func fromJSON(_ raw: String?) -> SDDramaCardMetadata {
         guard let raw, let data = raw.data(using: .utf8),
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return SDDramaCardMetadata() }
         let count = object["play_count"] as? Int ?? parseCount(object["play_count"] as? String)
-        let tags = (object["tags"] as? [String])?.joined(separator: " ") ?? object["tags"] as? String
+        let tags = detailTags(object["tags"]) ?? object["tags"] as? String
         return SDDramaCardMetadata(playCount: count, playCountText: object["play_count_text"] as? String, tags: tags)
     }
 }
@@ -196,6 +205,42 @@ extension SDDramaCache {
         }
     }
 
+    /// 仅查询该剧自己的详情标签或独立补查缓存；标签列表页的分类不算完整标签。
+    static func authoritativeRecommendationTags(site: String, videoIDs: [Int], dbURL: URL? = nil) -> [Int: String] {
+        guard !videoIDs.isEmpty, let db = SDDramaDatabase.open(dbURL: dbURL ?? SDDramaDatabase.dbURL()) else { return [:] }
+        defer { sqlite3_close(db) }
+        var result: [Int: String] = [:]
+        for id in Set(videoIDs) {
+            var stmt: OpaquePointer?
+            var tags: String?
+            if sqlite3_prepare_v2(db, "SELECT tags, api_detail FROM drama_cache WHERE site=? AND drama_id=?", -1, &stmt, nil) == SQLITE_OK {
+                SDBind.text(stmt, 1, site); SDBind.text(stmt, 2, String(id))
+                if sqlite3_step(stmt) == SQLITE_ROW {
+                    tags = SDDramaCardMetadata(tags: SDBind.columnText(stmt, 0)).tags
+                        ?? SDDramaCardMetadata.fromJSON(SDBind.columnText(stmt, 1)).tags
+                }
+            }
+            sqlite3_finalize(stmt)
+            if let known = tags ?? supplementalRecommendationTags(site: site, dramaID: String(id), db: db) {
+                result[id] = known
+            }
+        }
+        return result
+    }
+
+    private static func supplementalRecommendationTags(site: String, dramaID: String, db: OpaquePointer?) -> String? {
+        var stmt: OpaquePointer?
+        defer { sqlite3_finalize(stmt) }
+        guard sqlite3_prepare_v2(db, """
+            SELECT tags FROM drama_recommendation_tags
+            WHERE site=? AND drama_id=? AND (tags<>'' OR checked_at>=?)
+            """, -1, &stmt, nil) == SQLITE_OK else { return nil }
+        SDBind.text(stmt, 1, site); SDBind.text(stmt, 2, dramaID)
+        sqlite3_bind_double(stmt, 3, Date().timeIntervalSince1970 - 86_400)
+        guard sqlite3_step(stmt) == SQLITE_ROW else { return nil }
+        return SDDramaCardMetadata(tags: SDBind.columnText(stmt, 0)).tags ?? ""
+    }
+
     /// Read the existing detail columns, fallback to raw detail or the newest recommendation for the same site/id.
     /// One connection per batch, no network and no on-screen SQLite queries.
     public static func cardMetadata(for keys: [(site: String, dramaID: String)], dbURL: URL? = nil) -> [String: SDDramaCardMetadata] {
@@ -217,6 +262,10 @@ extension SDDramaCache {
                         tags: stored.tags ?? raw.tags)
                 }
                 sqlite3_finalize(stmt)
+            }
+            if detail.tags == nil, let tags = supplementalRecommendationTags(site: key.site, dramaID: key.dramaID, db: db),
+               !tags.isEmpty {
+                detail = SDDramaCardMetadata(playCount: detail.playCount, playCountText: detail.playCountText, tags: tags)
             }
             if detail.playCount == nil || detail.tags == nil, let numericID = Int(key.dramaID) {
                 stmt = nil

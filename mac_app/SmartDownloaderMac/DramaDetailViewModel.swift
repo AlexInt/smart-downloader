@@ -35,6 +35,11 @@ final class DramaDetailViewModel: ObservableObject {
     private let target: SDDramaTarget
     private let downloads: DownloadService
     private var loadGeneration = 0
+    private var relatedTagRequest: SDRecommendationTagLoader.Request?
+    private var relatedRevision = 0
+    private var relatedTagsActive = false
+
+    deinit { relatedTagRequest?.cancel() }
 
     init(target: SDDramaTarget, downloads: DownloadService) {
         self.target = target
@@ -281,12 +286,15 @@ final class DramaDetailViewModel: ObservableObject {
         let site = target.site
         let dramaID = target.dramaID
         let generation = loadGeneration
+        relatedTagRequest?.cancel()
+        relatedTagsActive = true
+        let revision = relatedRevision
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
             let rows = SDDramaCache.relatedDramas(site: site, dramaID: dramaID)
             let cached = SDDramaCache.enrichedRecommendations(site: site, items: rows)
             DispatchQueue.main.async {
                 guard let self, self.loadGeneration == generation else { return }
-                if self.related.isEmpty, !cached.isEmpty { self.related = cached }
+                if self.relatedRevision == revision, !cached.isEmpty { self.publishRelated(cached, generation: generation) }
                 print("MAC_DBG [Related] cache \(site)#\(dramaID) count=\(cached.count)")
             }
         }
@@ -297,10 +305,38 @@ final class DramaDetailViewModel: ObservableObject {
                 DispatchQueue.main.async {
                     guard let self, self.loadGeneration == generation else { return }
                     print("MAC_DBG [Related] harvest done count=\(enriched.count)")
-                    self.related = enriched
+                    self.publishRelated(enriched, generation: generation)
                 }
             }
         }
+    }
+
+    /// 快照先显示；标签补查独立进行，只按当前列表剧号替换标签，不重建卡片/改路由。
+    private func publishRelated(_ items: [SDRecommendation], generation: Int) {
+        related = items
+        relatedRevision += 1
+        let revision = relatedRevision
+        relatedTagRequest?.cancel()
+        guard relatedTagsActive else { return }
+        relatedTagRequest = SDRecommendationTagLoader.shared.load(site: target.site,
+            videoIDs: items.prefix(MacRelatedHarvester.maxCards).compactMap(\.videoID)) { [weak self] id, tags in
+            guard let tags, !tags.isEmpty else { return }
+            DispatchQueue.main.async {
+                guard let self, self.loadGeneration == generation, self.relatedTagsActive,
+                      self.relatedRevision == revision, let index = self.related.firstIndex(where: { $0.videoID == id }),
+                      self.related[index].tags != tags else { return }
+                let item = self.related[index]
+                self.related[index] = SDRecommendation(videoID: item.videoID, title: item.title, cover: item.cover,
+                    tags: tags, playCount: item.playCount, playCountText: item.playCountText,
+                    serializeStatusText: item.serializeStatusText, contentAccessType: item.contentAccessType)
+            }
+        }
+    }
+
+    func stopRelatedTagPrefetch() {
+        relatedTagsActive = false
+        relatedTagRequest?.cancel()
+        relatedTagRequest = nil
     }
 
     /// 推荐卡点进去要的剧集目标（同站点、第 1 集）
