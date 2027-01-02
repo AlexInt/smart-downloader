@@ -74,6 +74,67 @@ public struct SDDramaCardMetadata: Equatable, Sendable {
     }
 }
 
+/// 网站卡片可能把状态、播放量和剧名紧挨着输出，或省略「播放」两字。
+/// 仅从开头消费有明确特征的元数据，不截断真正的剧名。
+public struct SDRecommendationCardText: Equatable, Sendable {
+    public let title: String?
+    public let playCountText: String?
+    public let status: String?
+
+    public init(_ raw: String?) {
+        var rest = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var play: String?
+        var badge: String?
+        var progress: String?
+        let number = #"[0-9]+(?:[,，][0-9]{3})*(?:\.[0-9]+)?"#
+        let unit = #"[Ww万萬亿億kKmMbB]"#
+        let update = #"(?:更新至|更新到|已更新至?)\s*第?\s*[0-9]+\s*[集话話]"#
+        let statusWords = #"(?:完结|完結|全集|连载|連載|新)"#
+        func consume(_ pattern: String) -> String? {
+            guard let expression = try? NSRegularExpression(pattern: pattern),
+                  let match = expression.firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest)),
+                  let range = Range(match.range, in: rest),
+                  let value = Range(match.range(at: 1), in: rest) else { return nil }
+            let result = String(rest[value])
+            rest.removeSubrange(range)
+            rest = rest.trimmingCharacters(in: .whitespacesAndNewlines)
+            return result
+        }
+        // 例如「新5.1W更新至第8集 剧名」和「完结5.8W播放 剧名」。
+        for _ in 0..<6 {
+            if progress == nil, let value = consume("^(" + update + ")") {
+                progress = value.replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
+            } else if badge == nil, let value = consume("^(" + statusWords + #")(?=\s*(?:"# + number + #"\s*"# + unit + #"?\s*\+?\s*播放|"# + number + #"\s*"# + unit + #"\s*\+?\s*"# + update + "|" + update + #")|[\r\n]|$)"#) {
+                badge = value
+            } else if play == nil, let value = consume("^(" + number + #"\s*"# + unit + #"?\s*\+?)\s*播放"#) {
+                play = value.replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
+            } else if play == nil, let value = consume("^(" + number + #"\s*"# + unit + #"\s*\+?)\s*(?="# + update + #"|[\r\n])"#) {
+                play = value.replacingOccurrences(of: #"\s+"#, with: "", options: .regularExpression)
+            } else {
+                break
+            }
+        }
+        let clean = rest.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        title = clean.isEmpty ? nil : clean
+        playCountText = SDDramaCardMetadata(playCountText: play).playCountText
+        status = badge ?? progress
+    }
+}
+
+extension SDRecommendation {
+    /// 同时修复已有缓存与新收割数据；不修改剧号、封面或真实标签。
+    public var normalizedCard: SDRecommendation {
+        let parsed = SDRecommendationCardText(title)
+        let supplied = SDDramaCardMetadata.parseCount(playCountText) != nil ? playCountText : nil
+        let meta = SDDramaCardMetadata(playCount: playCount, playCountText: supplied ?? parsed.playCountText)
+        let badge = serializeStatusText?.trimmingCharacters(in: .whitespacesAndNewlines)
+        return SDRecommendation(videoID: videoID, title: parsed.title, cover: cover, tags: tags,
+                                playCount: meta.playCount, playCountText: meta.playCountText,
+                                serializeStatusText: badge?.isEmpty == false ? badge : parsed.status,
+                                contentAccessType: contentAccessType)
+    }
+}
+
 /// 同一套海报角标数据：最多两行，按真实场景决定内容，不虚构下载量或集数。
 public struct SDPosterBadge: Equatable, Sendable {
     public let primary: String
@@ -123,7 +184,8 @@ extension SDDramaCache {
             item.videoID.map { (site, String($0)) }
         }
         let values = cardMetadata(for: keys, dbURL: dbURL)
-        return items.map { item in
+        return items.map { raw in
+            let item = raw.normalizedCard
             let current = SDDramaCardMetadata(playCount: item.playCount, playCountText: item.playCountText, tags: item.tags)
             let cached = item.videoID.flatMap { values["\(site)#\($0)"] }
             return SDRecommendation(videoID: item.videoID, title: item.title, cover: item.cover,
@@ -159,12 +221,16 @@ extension SDDramaCache {
             if detail.playCount == nil || detail.tags == nil, let numericID = Int(key.dramaID) {
                 stmt = nil
                 if sqlite3_prepare_v2(db, """
-                    SELECT play_count,play_count_text,tags FROM drama_related
+                    SELECT play_count,play_count_text,tags,title FROM drama_related
                     WHERE site=? AND related_video_id=? ORDER BY updated_at DESC
                     """, -1, &stmt, nil) == SQLITE_OK {
                     SDBind.text(stmt, 1, key.site); SDBind.int(stmt, 2, numericID)
                     while sqlite3_step(stmt) == SQLITE_ROW, detail.playCount == nil || detail.tags == nil {
-                        let related = SDDramaCardMetadata(playCount: SDBind.columnInt(stmt, 0), playCountText: SDBind.columnText(stmt, 1), tags: SDBind.columnText(stmt, 2))
+                        let rawCount = SDBind.columnText(stmt, 1)
+                        let parsed = SDRecommendationCardText(SDBind.columnText(stmt, 3))
+                        let related = SDDramaCardMetadata(playCount: SDBind.columnInt(stmt, 0),
+                            playCountText: SDDramaCardMetadata.parseCount(rawCount) != nil ? rawCount : parsed.playCountText,
+                            tags: SDBind.columnText(stmt, 2))
                         detail = SDDramaCardMetadata(playCount: detail.playCount ?? related.playCount,
                             playCountText: detail.playCount != nil ? detail.playCountText : related.playCountText,
                             tags: detail.tags ?? related.tags)

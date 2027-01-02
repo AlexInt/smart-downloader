@@ -155,13 +155,12 @@ enum MacRelatedHarvester {
                 print("MAC_DBG [Related] diag=\(root["diag"] as? String ?? "-") items=\(rawItems.count) "
                       + "source=\(self.tag == nil ? "detail" : "tag")")
                 let cards: [Card] = rawItems.compactMap { raw in
-                    guard let idText = raw["id"] as? String, let title = raw["title"] as? String,
-                          !title.isEmpty else { return nil }
+                    guard let idText = raw["id"] as? String, let text = raw["text"] as? String else { return nil }
+                    let parsed = SDRecommendationCardText(text)
+                    guard let title = parsed.title, !title.isEmpty else { return nil }
                     let cover = (raw["cover"] as? String).flatMap(Self.decodeDataURL)
-                    return Card(hrefID: idText, title: title,
-                                play: raw["play"] as? String,
-                                badge: raw["badge"] as? String,
-                                cover: cover)
+                    return Card(hrefID: idText, title: title, play: parsed.playCountText,
+                                badge: parsed.status, cover: cover)
                 }
                 if self.tag != nil {
                     // 标签页 id/标题/海报自洽，直接落库
@@ -285,8 +284,7 @@ enum MacRelatedHarvester {
         }
 
         /// 抓卡片的 JS。主路径（标签页）扫整页；兜底路径（详情页）先定位「猜你喜欢」区块。
-        /// 标题/播放量从卡片 innerText 里按站点文案拆：实测形如 `11W播放 时间停止`、
-        /// `完结5.8W播放 杭州东渡…`、`新6.6W播放 舅妈的寒假`。
+        /// 原样提取卡片 innerText；元数据拆分统一交给 SDRecommendationCardText。
         private static func collectJS(ownID: String, isTagPage: Bool) -> String {
             """
             (function(){
@@ -331,18 +329,10 @@ enum MacRelatedHarvester {
                 if (id === ownID || seen[id]) continue;
                 var img = a.querySelector('img');
                 if (!img) continue;
-                seen[id] = 1;
-                var raw = (a.innerText || '').replace(/\\s+/g, ' ').trim();
+                var raw = (a.innerText || '').trim();
                 if (!raw) continue;
-                var badge = null;
-                var bm = raw.match(/^(完结|连载|更新至[^ ]*|全集|新)/);
-                if (bm) { badge = bm[1]; raw = raw.slice(badge.length).trim(); }
-                var play = null;
-                var pm = raw.match(/([\\d.]+\\s*[Ww万万]?)\\s*播放/);
-                if (pm) { play = pm[1].replace(/\\s+/g, '') + '播放'; raw = raw.replace(pm[0], ' ').trim(); }
-                var title = raw.replace(/\\s+/g, ' ').trim();
-                if (!title) continue;
-                out.push({ id: id, title: title, play: play, badge: badge, cover: cover(img) });
+                seen[id] = 1;
+                out.push({ id: id, text: raw, cover: cover(img) });
                 if (out.length >= 10) break;
               }
               diag.push('cards:' + out.length);

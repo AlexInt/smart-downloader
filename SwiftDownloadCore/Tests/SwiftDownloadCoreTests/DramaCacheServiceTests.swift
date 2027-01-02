@@ -362,6 +362,51 @@ final class DramaCacheServiceTests: XCTestCase {
         XCTAssertNil(items[1].tags)
     }
 
+    func testLegacyRecommendationCardMetadataDoesNotReplaceTitle() {
+        let site = "https://smoke.test"
+        let values: [(Int, String, String?, String, Int?, String?)] = [
+            (101, "5.1W更新至第8集 样例甲", "新", "样例甲", 51_000, "新"),
+            (102, "3.5W更新至第3集 样例乙", "新", "样例乙", 35_000, "新"),
+            (103, "4.9W更新至第10集 样例丙", nil, "样例丙", 49_000, "更新至第10集"),
+            (104, "完结5.8W播放 样例丁", nil, "样例丁", 58_000, "完结"),
+            (105, "新世界", nil, "新世界", nil, nil),
+            (106, "2027年的旅行", nil, "2027年的旅行", nil, nil),
+            (107, "新2027年的旅行", nil, "新2027年的旅行", nil, nil),
+            (108, "5W日记", nil, "5W日记", nil, nil),
+            (109, "新\n8.2W\n更新至第12集\n多行样例", nil, "多行样例", 82_000, "新")
+        ]
+        let items = values.map { id, raw, badge, _, _, _ in
+            SDRecommendation(videoID: id, title: raw, cover: "cover-\(id)", tags: "悬疑",
+                             playCount: nil, playCountText: nil, serializeStatusText: badge, contentAccessType: nil)
+        }
+        SDDramaCache.saveRelated(site: site, dramaID: "1", items: items, dbURL: dbURL)
+        XCTAssertEqual(SDDramaCache.relatedDramas(site: site, dramaID: "1", dbURL: dbURL).first?.title, "样例甲")
+        // 模拟新版首次打开旧数据库：直接写回污染字段，验证读取层也能恢复，无需用户清缓存。
+        if let db = SDDramaDatabase.open(dbURL: dbURL) {
+            defer { sqlite3_close(db) }
+            var stmt: OpaquePointer?
+            XCTAssertEqual(sqlite3_prepare_v2(db, "UPDATE drama_related SET title=?, play_count=NULL, play_count_text=NULL, serialize_status_text=? WHERE related_video_id=?", -1, &stmt, nil), SQLITE_OK)
+            for row in values {
+                sqlite3_reset(stmt); sqlite3_clear_bindings(stmt)
+                SDBind.text(stmt, 1, row.1); SDBind.text(stmt, 2, row.2); SDBind.int(stmt, 3, row.0)
+                XCTAssertEqual(sqlite3_step(stmt), SQLITE_DONE)
+            }
+            sqlite3_finalize(stmt)
+        }
+        let fallback = SDDramaCache.cardMetadata(for: [(site, "101")], dbURL: dbURL)
+        XCTAssertEqual(fallback["\(site)#101"]?.playCount, 51_000)
+        let rows = SDDramaCache.relatedDramas(site: site, dramaID: "1", dbURL: dbURL)
+        let rendered = SDDramaCache.enrichedRecommendations(site: site, items: rows, dbURL: dbURL)
+        XCTAssertEqual(rendered.map(\.title), values.map { Optional($0.3) })
+        XCTAssertEqual(rendered.map(\.playCount), values.map { $0.4 })
+        XCTAssertEqual(rendered.map(\.serializeStatusText), values.map { $0.5 })
+        XCTAssertEqual(rendered.map(\.videoID), values.map { Optional($0.0) })
+        XCTAssertEqual(rendered.map(\.cover), items.map(\.cover))
+        XCTAssertEqual(rendered[0].playCountText, "5.1万")
+        XCTAssertEqual(rendered[0].tags, "悬疑")
+        XCTAssertNil(rendered[4].playCount)
+    }
+
     func testPlayCountParsingAndUnknownLast() {
         XCTAssertEqual(SDDramaCardMetadata.parseCount("2.3亿"), 230_000_000)
         XCTAssertEqual(SDDramaCardMetadata.parseCount("1.2K+"), 1200)

@@ -690,7 +690,8 @@ public enum SDDramaCache {
                 SDBind.text(stmt, 2, dramaID)
             }) else { return false }
             var saved = 0
-            for (index, item) in items.enumerated() where item.videoID != nil {
+            for (index, raw) in items.enumerated() where raw.videoID != nil {
+                let item = raw.normalizedCard
                 guard SDDramaDatabase.execWrite(db, """
                 INSERT INTO drama_related (
                   site, drama_id, related_video_id, title, cover, tags, play_count,
@@ -752,7 +753,7 @@ public enum SDDramaCache {
                 playCount: SDBind.columnInt(stmt, 4),
                 playCountText: SDBind.columnText(stmt, 5),
                 serializeStatusText: SDBind.columnText(stmt, 6),
-                contentAccessType: SDBind.columnText(stmt, 7)))
+                contentAccessType: SDBind.columnText(stmt, 7)).normalizedCard)
         }
         return result
     }
